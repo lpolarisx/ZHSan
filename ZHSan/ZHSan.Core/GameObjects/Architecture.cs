@@ -35,11 +35,37 @@ namespace GameObjects
 
         private static ILogger logger;
 
+        private static int CompareSimulatedTroops(Troop x, Troop y, bool useFightingForce)
+        {
+            if (ReferenceEquals(x, y)) return 0;
+            if (x == null) return 1;
+            if (y == null) return -1;
+
+            int scoreX = useFightingForce ? x.FightingForce : x.SimulatingFightingForce;
+            int scoreY = useFightingForce ? y.FightingForce : y.SimulatingFightingForce;
+            int cmp = scoreY.CompareTo(scoreX);
+            if (cmp != 0) return cmp;
+
+            int leaderX = x.Leader?.FightingForce ?? 0;
+            int leaderY = y.Leader?.FightingForce ?? 0;
+            cmp = leaderY.CompareTo(leaderX);
+            if (cmp != 0) return cmp;
+
+            cmp = (x.Army?.ID ?? -1).CompareTo(y.Army?.ID ?? -1);
+            if (cmp != 0) return cmp;
+
+            cmp = (x.Leader?.ID ?? -1).CompareTo(y.Leader?.ID ?? -1);
+            if (cmp != 0) return cmp;
+
+            return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(x)
+                .CompareTo(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(y));
+        }
+
         class SimulatingFightingForceComparer : IComparer<Troop>
         {
             public int Compare(Troop x, Troop y)
             {
-                return y.SimulatingFightingForce - x.SimulatingFightingForce;
+                return CompareSimulatedTroops(x, y, false);
             }
         }
 
@@ -47,7 +73,7 @@ namespace GameObjects
         {
             public int Compare(Troop x, Troop y)
             {
-                return y.SimulatingFightingForce - x.SimulatingFightingForce;
+                return CompareSimulatedTroops(x, y, true);
             }
         }
 
@@ -6431,7 +6457,21 @@ namespace GameObjects
 
         private bool isPersonAllowedIntoTroop(Person person, Military military, bool offensive)
         {
-            bool r = person.LocationArchitecture == this && !person.TooTiredToBattle && GameObject.Random(person.Tiredness / 5) == 0 && (person.Command >= military.Kind.MinCommand);
+            if (person.LocationArchitecture != this) return false;
+
+            if (offensive)
+            {
+                if (person.TooTiredToBattle || GameObject.Random(person.Tiredness / 5) != 0) return false;
+                if (person.Command < military.Kind.MinCommand) return false;
+            }
+            else
+            {
+                // 守城时不随机因轻度疲劳拒绝出战；城墙危急时放宽疲劳与最低统率限制
+                bool inCrisis = Endurance <= EnduranceCeiling * 0.4f || Endurance <= 150;
+                if (!inCrisis && person.TooTiredToBattle) return false;
+                if (!inCrisis && person.Command < military.Kind.MinCommand) return false;
+            }
+
             foreach (KeyValuePair<Condition, float> c in military.Kind.AILeaderConditionWeight)
             {
                 if (c.Key.CheckCondition(person) && c.Value <= 0)
@@ -6439,59 +6479,117 @@ namespace GameObjects
                     return false;
                 }
             }
-            return r;
+            return true;
         }
 
         private List<Troop> AISelectPersonIntoTroop(Architecture from, Military military, bool offensive)
         {
             var result = new List<Troop>();
+            var addedLeaders = new HashSet<Person>();
 
             var followedLeader = military.FollowedLeader;
             var leader = military.Leader;
             var allPersons = from.GetPersonsExcludeNvGuan();
 
+            // 模拟阶段不提前把武将标成 Selected，避免某支编队被淘汰或排名靠后时把全城强将永久锁死
             if (followedLeader != null 
                 && allPersons.Contains(followedLeader) 
                 && followedLeader.LocationTroop == null
+                && !followedLeader.Selected
                 && from.isPersonAllowedIntoTroop(followedLeader, military, offensive))
             {
-                var persons = AISelectPersonIntoTroop_inner(followedLeader);
+                var persons = AISelectPersonIntoTroop_inner(followedLeader, false);
                 result.Add(Troop.CreateSimulateTroop(persons, military, from.Position));
+                addedLeaders.Add(followedLeader);
             }
             else if (leader != null 
                      && military.LeaderExperience >= 10 
                      && (leader.Strength >= 80 || leader.Command >= 80 || leader.HasLeaderValidTitle)
                      && allPersons.Contains(leader) 
                      && leader.LocationTroop == null 
+                     && !leader.Selected
                      && from.isPersonAllowedIntoTroop(leader, military, offensive))
             {
-                var persons = AISelectPersonIntoTroop_inner(leader);
+                var persons = AISelectPersonIntoTroop_inner(leader, false);
                 result.Add(Troop.CreateSimulateTroop(persons, military, from.Position));
+                addedLeaders.Add(leader);
             }
-            else
-            {
-                var persons = allPersons;
-                persons.Sort((a, b) => b.FightingForce.CompareTo(a.FightingForce));
-               
-                foreach (var person in persons)
-                {
-                    if (!person.Selected && (!offensive || from.isPersonAllowedIntoTroop(person, military, offensive)))
-                    {
-                        var selectedPersons = AISelectPersonIntoTroop_inner(person, false);
 
-                        if (person.HasMilitaryKindTitle(military.Kind) 
-                            || person.HasMilitaryTypeTitle(military.Kind.Type)
-                            || (from.BelongedFaction.AvailableMilitaryKinds.ContainsKey(military.KindID) 
-                                && military.Kind.RecruitLimit > 10) 
-                                || person.FightingForce >= Session.Parameters.AIUniqueTroopFightingForceThreshold
-                                || (from.Endurance < 30 && !offensive))
-                        {
-                            result.Add(Troop.CreateSimulateTroop(selectedPersons, military, from.Position));
-                        }
+            var personsSorted = allPersons;
+            personsSorted.Sort((a, b) => b.FightingForce.CompareTo(a.FightingForce));
+
+            bool defendInCrisis = !offensive && (from.Endurance <= from.EnduranceCeiling * 0.4f || from.Endurance <= 150);
+            int maxGeneralCandidates = Math.Max(6, from.MilitaryCount + 3);
+            int generalCandidatesAdded = 0;
+
+            foreach (var person in personsSorted)
+            {
+                if (person.Selected || person.LocationTroop != null || addedLeaders.Contains(person)) continue;
+                if (!from.isPersonAllowedIntoTroop(person, military, offensive)) continue;
+
+                bool hasSpecialtyTitle = person.HasMilitaryKindTitle(military.Kind) || person.HasMilitaryTypeTitle(military.Kind.Type);
+                if (!hasSpecialtyTitle && generalCandidatesAdded >= maxGeneralCandidates) continue;
+
+                bool canLeadKind = !offensive
+                    || hasSpecialtyTitle
+                    || (from.BelongedFaction.AvailableMilitaryKinds.ContainsKey(military.KindID) && military.Kind.RecruitLimit > 10)
+                    || person.FightingForce >= Session.Parameters.AIUniqueTroopFightingForceThreshold
+                    || defendInCrisis;
+
+                if (canLeadKind)
+                {
+                    var selectedPersons = AISelectPersonIntoTroop_inner(person, false);
+                    result.Add(Troop.CreateSimulateTroop(selectedPersons, military, from.Position));
+                    addedLeaders.Add(person);
+                    if (!hasSpecialtyTitle)
+                    {
+                        generalCandidatesAdded++;
                     }
                 }
             }
+
+            // 危急守城若按常规条件一个将都挑不出，放开兜底确保有将可派
+            if (result.Count == 0 && !offensive)
+            {
+                foreach (var person in personsSorted)
+                {
+                    if (person.Selected || person.LocationTroop != null || person.LocationArchitecture != from) continue;
+                    var selectedPersons = AISelectPersonIntoTroop_inner(person, false);
+                    result.Add(Troop.CreateSimulateTroop(selectedPersons, military, from.Position));
+                    break;
+                }
+            }
+
             return result;
+        }
+
+        private bool HasNeighborReinforcements()
+        {
+            foreach (LinkNode node in this.AIAllLinkNodes.Values)
+            {
+                if (node.Level > 1) break;
+
+                var arch = node.A;
+                if (arch.actuallyUnreachableArch.Contains(this)) continue;
+                if (BelongedFaction != arch.BelongedFaction
+                    || !arch.HasPerson()
+                    || arch.BelongedSection?.AIDetail == null
+                    || !arch.BelongedSection.AIDetail.AutoRun)
+                {
+                    continue;
+                }
+                if (arch.TotalHostileForce > arch.TotalFriendlyForce) continue;
+
+                foreach (var military in arch.Militaries)
+                {
+                    if (military.IsFewScaleNeedRetreat || military.IsTransport) continue;
+                    if (this.isArmyNavigableTo(node, military) && military.Morale >= 75 && military.InjuryQuantity < military.Kind.MinScale && military.Scales >= 5)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private void DefensiveCampaign(List<Troop> quickBattleList)
@@ -6534,7 +6632,8 @@ namespace GameObjects
                         opFactor = 1;
                     }
 
-                    if (Endurance <= EnduranceCeiling * 0.2f || TotalFriendlyForce <= TotalHostileForce * opFactor || troops.Count < 4)
+                    bool inCrisis = Endurance <= EnduranceCeiling * 0.4f || Endurance <= 150;
+                    if (inCrisis || TotalFriendlyForce <= TotalHostileForce * opFactor || troops.Count < 4)
                     {
                         Troop troop2;
                         SortedBoundedSet<Troop> list4 = new SortedBoundedSet<Troop>(Session.Parameters.MaxAITroopCountCandidates, new FightingForceComparer());
@@ -6542,26 +6641,33 @@ namespace GameObjects
 
                         ClearPersonsSelected();
 
-                        foreach (var military in StaticMethods.GetRandomList(Militaries))
-                        {
-                            if (military.IsFewScaleNeedRetreat && Endurance >= 30) continue;
+                        var sortedMilitaries = Militaries.ToList();
+                        sortedMilitaries.Sort((a, b) => b.FightingForce.CompareTo(a.FightingForce));
 
-                            if ((isBesideWater || (military.Kind.Type != MilitaryType.Navy)) && (((((this.Endurance < 30) || military.Kind.AirOffence) || (military.Scales >= 2)) && (military.Morale > 0x2d)) && ((this.Endurance < 30) || (military.InjuryQuantity < military.Kind.MinScale))))
+                        foreach (var military in sortedMilitaries)
+                        {
+                            if (military.IsTransport || military.Quantity <= 0) continue;
+                            if (!inCrisis && military.IsFewScaleNeedRetreat && military.Scales < 5) continue;
+
+                            bool moraleOk = inCrisis ? military.Morale > 15 : military.Morale > 30;
+                            bool injuryOk = inCrisis || military.InjuryQuantity < military.Quantity;
+                            bool scaleOk = inCrisis || military.Kind.AirOffence || military.Scales >= 2;
+                            if ((isBesideWater || (military.Kind.Type != MilitaryType.Navy)) && scaleOk && moraleOk && injuryOk)
                             {
                                 var candidates = AISelectPersonIntoTroop(this, military, false);
                                 foreach (Troop t in candidates)
                                 {
-                                    if (t.FightingForce < 10000 && t.FightingForce < (this.TotalHostileForce * opFactor - this.TotalFriendlyForce) / 25)
+                                    if (!inCrisis && t.FightingForce < 3000 && t.FightingForce < (this.TotalHostileForce * opFactor - this.TotalFriendlyForce) / 25)
                                     {
                                         t.Destroy(true, false);
                                         continue;
                                     }
-                                    if (t.Army.Scales < 5 && this.Endurance > 30)
+                                    if (!inCrisis && t.Army.Scales < 3)
                                     {
                                         t.Destroy(true, false);
                                         continue;
                                     }
-                                    if (t.FoodMax / 2 > this.Food)
+                                    if (t.FoodCostPerDay * 3 > this.Food)
                                     {
                                         t.Destroy(true, false);
                                         continue;
@@ -6579,57 +6685,130 @@ namespace GameObjects
 
                         if (list4.Count > 0)
                         {
-                            foreach (Troop troop in list4)
+                            // 评估固守待援：城墙尚稳且敌强我弱时，若有援军在途或邻城可援，先依托城墙固守，避免零星出城送死
+                            bool holdBehindWalls = false;
+                            if (!inCrisis && quickBattleList == null && TotalHostileForce > 0)
                             {
-                                bool personAlreadyOut = false;
-                                foreach (Person p in troop.Candidates)
+                                long nearbyFriendlyForce = 0;
+                                foreach (var point in ViewArea.Area)
                                 {
-                                    if (p.LocationTroop != null)
+                                    var friendly = Session.Current.Scenario.GetTroopByPosition(point);
+                                    if (friendly != null && friendly.IsFriendly(BelongedFaction))
                                     {
-                                        personAlreadyOut = true;
-                                        break;
+                                        nearbyFriendlyForce += friendly.FightingForce;
                                     }
                                 }
-                                if (personAlreadyOut) continue;
-                                bool militaryOut = true;
-                                foreach (var military in Militaries)
+
+                                long incomingReinforcementForce = 0;
+                                if (DefensiveLegion != null)
                                 {
-                                    if (troop.Army == military)
+                                    foreach (var friendly in DefensiveLegion.Troops)
                                     {
-                                        militaryOut = false;
-                                        break;
+                                        if (!ViewArea.HasPoint(friendly.Position))
+                                        {
+                                            incomingReinforcementForce += friendly.FightingForce;
+                                        }
                                     }
                                 }
-                                if (militaryOut) continue;
 
-                                Point? nullable = this.GetCampaignPosition(troop, orientations, troop.Army.Scales > 0);
-                                if (!nullable.HasValue)
+                                long plannedOwnForce = 0;
+                                var previewPersons = new HashSet<Person>();
+                                var previewMilitaries = new HashSet<Military>();
+                                foreach (Troop troop in list4)
                                 {
-                                    break;
+                                    if (previewMilitaries.Contains(troop.Army)) continue;
+                                    bool used = false;
+                                    foreach (Person p in troop.Candidates)
+                                    {
+                                        if (p.LocationTroop != null || previewPersons.Contains(p))
+                                        {
+                                            used = true;
+                                            break;
+                                        }
+                                    }
+                                    if (used) continue;
+
+                                    previewMilitaries.Add(troop.Army);
+                                    foreach (Person p in troop.Candidates)
+                                    {
+                                        previewPersons.Add(p);
+                                    }
+                                    plannedOwnForce += troop.FightingForce;
                                 }
 
-                                Person leader = troop.Candidates[0] as Person;
-                                leader.Selected = true;
-                                var candidates = SelectSubOfficersToTroop(troop);
+                                bool hasReinforcementHope = incomingReinforcementForce > 0 || HasNeighborReinforcements();
+                                long immediateForce = nearbyFriendlyForce + plannedOwnForce;
 
-                                troop2 = this.CreateTroop(candidates, leader, troop.Army, -1, nullable.Value);
-                                foreach (var person in candidates)
+                                if (hasReinforcementHope && immediateForce < TotalHostileForce * 0.75)
                                 {
-                                    person.Selected = false;
+                                    // 有援军可等且当下硬拼处于劣势：先固守待援，等援军抵达近视野后再内外夹击
+                                    holdBehindWalls = true;
                                 }
-                                troop2.WillArchitecture = this;
-                                if (this.DefensiveLegion == null)
+                                else if (!hasReinforcementHope && Endurance > EnduranceCeiling * 0.6f && immediateForce < TotalHostileForce * 0.4)
                                 {
-                                    this.CreateDefensiveLegion();
+                                    // 孤城无援但敌我悬殊、城墙还很厚：先借城墙消耗敌军，不急着送死
+                                    holdBehindWalls = true;
                                 }
-                                this.DefensiveLegion.AddTroop(troop2);
-                                //this.PostCreateTroop(troop2, false);
-                                this.TotalFriendlyForce += troop2.FightingForce;
-                                troopSent++;
+                            }
 
-                                if (this.TotalFriendlyForce > this.TotalHostileForce * opFactor && troops.Count + troopSent >= 4)
+                            if (!holdBehindWalls)
+                            {
+                                foreach (Troop troop in list4)
                                 {
-                                    break;
+                                    bool personAlreadyOut = false;
+                                    foreach (Person p in troop.Candidates)
+                                    {
+                                        if (p.LocationTroop != null)
+                                        {
+                                            personAlreadyOut = true;
+                                            break;
+                                        }
+                                    }
+                                    if (personAlreadyOut) continue;
+                                    bool militaryOut = true;
+                                    foreach (var military in Militaries)
+                                    {
+                                        if (troop.Army == military)
+                                        {
+                                            militaryOut = false;
+                                            break;
+                                        }
+                                    }
+                                    if (militaryOut) continue;
+
+                                    Point? nullable = this.GetCampaignPosition(troop, orientations, troop.Army.Scales > 0);
+                                    if (!nullable.HasValue)
+                                    {
+                                        if (GetAllAvailableArea().Count == 0)
+                                        {
+                                            break;
+                                        }
+                                        continue;
+                                    }
+
+                                    Person leader = troop.Candidates[0] as Person;
+                                    leader.Selected = true;
+                                    var candidates = SelectSubOfficersToTroop(troop);
+
+                                    troop2 = this.CreateTroop(candidates, leader, troop.Army, -1, nullable.Value);
+                                    foreach (var person in candidates)
+                                    {
+                                        person.Selected = false;
+                                    }
+                                    troop2.WillArchitecture = this;
+                                    if (this.DefensiveLegion == null)
+                                    {
+                                        this.CreateDefensiveLegion();
+                                    }
+                                    this.DefensiveLegion.AddTroop(troop2);
+                                    //this.PostCreateTroop(troop2, false);
+                                    this.TotalFriendlyForce += troop2.FightingForce;
+                                    troopSent++;
+
+                                    if (this.TotalFriendlyForce > this.TotalHostileForce * opFactor && troops.Count + troopSent >= 4)
+                                    {
+                                        break;
+                                    }
                                 }
                             }
 
@@ -6677,7 +6856,9 @@ namespace GameObjects
 
                     if (BelongedFaction == architecture.BelongedFaction 
                         && architecture.HasPerson()
-                        && architecture.BelongedSection.AIDetail.AutoRun)
+                        && architecture.BelongedSection?.AIDetail != null
+                        && architecture.BelongedSection.AIDetail.AutoRun
+                        && architecture.TotalHostileForce <= architecture.TotalFriendlyForce)
                     {
 
                         SortedBoundedSet<Troop> supportList = new SortedBoundedSet<Troop>(Session.Parameters.MaxAITroopCountCandidates, new FightingForceComparer());
@@ -6685,11 +6866,14 @@ namespace GameObjects
 
                         architecture.ClearPersonsSelected();
 
-                        foreach (var military in StaticMethods.GetRandomList(architecture.Militaries))
+                        var sortedSupportMilitaries = architecture.Militaries.ToList();
+                        sortedSupportMilitaries.Sort((a, b) => b.FightingForce.CompareTo(a.FightingForce));
+
+                        foreach (var military in sortedSupportMilitaries)
                         {
                             if (military.IsFewScaleNeedRetreat || military.IsTransport) continue;
 
-                            if (this.isArmyNavigableTo(i, military) && (military.Morale > 90) && (military.InjuryQuantity < military.Kind.MinScale))
+                            if (this.isArmyNavigableTo(i, military) && (military.Morale >= 75) && (military.InjuryQuantity < military.Kind.MinScale))
                             {
                                 var candidates = architecture.AISelectPersonIntoTroop(architecture, military, true);
                                 foreach (var t in candidates)
@@ -6714,6 +6898,8 @@ namespace GameObjects
                         {
                             foreach (Troop troop in supportList)
                             {
+                                if (this.TotalFriendlyForce >= this.TotalHostileForce * rate) break;
+
                                 bool personAlreadyOut = false;
                                 foreach (Person p in troop.Candidates)
                                 {
@@ -8484,7 +8670,7 @@ namespace GameObjects
 
                 if (!troop.IsFriendly(BelongedFaction) && troop.Status != TroopStatus.Ambushing)
                 {
-                    int days = 1;
+                    int days = 2;
 
                     if (BelongedFaction != null && troop.BelongedFaction != null && RecentlyAttacked <= 0 && Session.Current.Scenario.GetDiplomaticRelation(BelongedFaction.ID, troop.BelongedFaction.ID) >= 0)
                     {
@@ -9234,7 +9420,7 @@ namespace GameObjects
         {
             foreach (var military in Militaries)
             {
-                if (military.Quantity > 0 && military.Morale > 0 && military.InjuryQuantity < military.Kind.MinScale)
+                if (!military.IsTransport && military.Quantity > 0 && military.Morale > 0)
                 {
                     return true;
                 }
@@ -11442,8 +11628,23 @@ namespace GameObjects
                 TotalHostileForce += troop.FightingForce;
             }
 
-            var troops = DefensiveLegion != null ? DefensiveLegion.Troops : GetFriendlyTroopsInView();
-            foreach (var troop in GetFriendlyTroopsInView())
+            var friendlyTroops = new HashSet<Troop>();
+            if (DefensiveLegion != null)
+            {
+                foreach (var troop in DefensiveLegion.Troops)
+                {
+                    friendlyTroops.Add(troop);
+                }
+            }
+            foreach (var point in ViewArea.Area)
+            {
+                var troop = Session.Current.Scenario.GetTroopByPosition(point);
+                if (troop != null && troop.IsFriendly(BelongedFaction))
+                {
+                    friendlyTroops.Add(troop);
+                }
+            }
+            foreach (var troop in friendlyTroops)
             {
                 TotalFriendlyForce += troop.FightingForce;
             }

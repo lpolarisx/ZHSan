@@ -1265,8 +1265,12 @@ namespace GameObjects
                     }
                 }
                 //earlier retreat if losing this troop is costly
-                if (this.Army.IsFewScaleNeedRetreat && (this.BelongedLegion == null || this.BelongedLegion.Kind == LegionKind.Offensive ||
-                        (this.BelongedLegion.Kind == LegionKind.Defensive && this.StartingArchitecture.Endurance > 30)))
+                var defendArch = this.WillArchitecture ?? this.StartingArchitecture;
+                bool defendInCrisis = defendArch != null && (defendArch.Endurance <= defendArch.EnduranceCeiling * 0.4f || defendArch.Endurance <= 150);
+                bool shouldEarlyRetreat = this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Defensive
+                    ? (this.Army.Scales < 3 && !defendInCrisis)
+                    : this.Army.IsFewScaleNeedRetreat;
+                if (shouldEarlyRetreat)
                 {
                     this.GoBack();
                     this.AttackTargetKind = TroopAttackTargetKind.NoCounterattackDefault;
@@ -3780,12 +3784,22 @@ namespace GameObjects
         public static Troop CreateSimulateTroop(List<Person> persons, Military military, Point startPosition)
         {
             var troop = new Troop { Simulating = true };
+            if (military != null)
+            {
+                troop.BelongedFaction = military.BelongedFaction;
+                troop.StartingArchitecture = military.BelongedArchitecture;
+                if (military.BelongedArchitecture != null)
+                {
+                    troop.TechnologyIncrement = military.BelongedArchitecture.Technology / 50;
+                }
+            }
             
-            if (persons != null)
+            if (persons != null && persons.Count > 0)
             {
                 foreach (var person in persons)
                 {
                     person.LocationTroop = troop;
+                    troop.persons.Add(person);
                 }
                 troop.SetLeader(persons[0]);
                 troop.BackupArmyLeaderID = military.Leader?.ID ?? -1;
@@ -3797,13 +3811,21 @@ namespace GameObjects
             troop.Simulating = false;
             troop.Candidates = persons;
 
-            foreach (var person in persons)
+            if (persons != null)
             {
-                person.LocationTroop = null;
+                foreach (var person in persons)
+                {
+                    person.LocationTroop = null;
+                }
             }
-            military.Leader = troop.BackupArmyLeader;
-            military.LeaderExperience = troop.BackupArmyLeaderExperience;
-            military.LeaderID = troop.BackupArmyLeaderID;
+            // 清空模拟部队的 persons，避免后续 Destroy(true, false) 误把已实际出征的武将重置回城
+            troop.persons.Clear();
+            if (military != null)
+            {
+                military.Leader = troop.BackupArmyLeader;
+                military.LeaderExperience = troop.BackupArmyLeaderExperience;
+                military.LeaderID = troop.BackupArmyLeaderID;
+            }
             return troop;
         }
 
@@ -12050,37 +12072,38 @@ namespace GameObjects
         {
             get
             {
-                return Math.Max(1, (this.Offence + this.Defence) *
-                    (1
-                        + (this.CurrentArchitecture != null && this.CurrentArchitecture.Endurance > 0 ? 10 : 0)
-                        + this.TroopIntelligence / 2 + this.Quantity / 500 + this.Combativity / 4 + this.Leader.TitleFightingMerit
-                        + this.CombatMethods.Count * 5 + Stunts.Count * 20
-                        + this.CriticalStrikeChance + this.AntiCriticalStrikeChance + this.ChaosAfterCriticalStrikeChance
-                        + this.AvoidSurroundedChance / 2 + this.ChaosAfterSurroundAttackChance
-                        + this.StratagemChanceIncrement + this.AntiStratagemChanceIncrement + this.ChaosAfterStratagemSuccessChance
-                        + this.ChanceIncrementOfCriticalStrikeInViewArea * 4 + this.ChanceDecrementOfCriticalStrikeInViewArea * 4
-                        + this.CombativityIncrementPerDayInViewArea * 4 + this.CombativityDecrementPerDayInViewArea * 4
-                        + this.ChanceIncrementOfStratagemInViewArea * 4 + this.ChanceDecrementOfStratagemInViewArea * 4
-                        + (int)(this.OffenceRateIncrementInViewArea * 100f) + (int)(this.OffenceRateDecrementInViewArea * 100f)
-                        + (int)(this.DefenceRateIncrementInViewArea * 100f) + (int)(this.DefenceRateDecrementInViewArea * 100f)
-                        + this.chanceTirednessStopIncrease / 10
-                        + (int)(this.reduceInjuredOnAttack * 20f)
-                        + (int)(this.reduceInjuredOnCritical * 10f)
-                        + (int)(this.StealTroop * 200f) + (int)(this.StealInjured * 160f)
-                        + (int)(this.TirednessIncreaseOnAttack * 5)
-                        + stratagemTirednessIncrease * 5
-                        + stratagemStealTroop * 20
-                        + stratagemStealInjury * 10
-                        + stratagemMoraleDecrease * 8
-                        + stratagemCombativityDecrease * 3
-                        + stratagemTroopDecrease * 10
-                        + stratagemInjuryDecrease * 5
-                        + stratagemLoyaltyDecrease * 10
-                        + this.TirednessIncreaseChanceInViewArea / 4 + this.TirednessDecreaseChanceInViewArea / 4
-                        + this.InjuryRecoverInViewArea / 20 + this.InjuryLostInViewArea / 20
-                        + this.TroopRecoverInViewArea / 2 + this.TroopLostInViewArea / 2
-                        + this.MoraleIncreaseInViewArea + this.MoraleDecreaseInViewArea
-                        + this.ChaosRecoverInViewArea / 10 + this.ChaosInViewArea / 3));
+                long basePower = (long)this.Offence + this.Defence;
+                long multiplier = 1L
+                    + (this.CurrentArchitecture != null && this.CurrentArchitecture.Endurance > 0 ? 10 : 0)
+                    + this.TroopIntelligence / 2 + this.Quantity / 500 + this.Combativity / 4 + this.Leader.TitleFightingMerit
+                    + this.CombatMethods.Count * 5 + Stunts.Count * 20
+                    + this.CriticalStrikeChance + this.AntiCriticalStrikeChance + this.ChaosAfterCriticalStrikeChance
+                    + this.AvoidSurroundedChance / 2 + this.ChaosAfterSurroundAttackChance
+                    + this.StratagemChanceIncrement + this.AntiStratagemChanceIncrement + this.ChaosAfterStratagemSuccessChance
+                    + this.ChanceIncrementOfCriticalStrikeInViewArea * 4 + this.ChanceDecrementOfCriticalStrikeInViewArea * 4
+                    + this.CombativityIncrementPerDayInViewArea * 4 + this.CombativityDecrementPerDayInViewArea * 4
+                    + this.ChanceIncrementOfStratagemInViewArea * 4 + this.ChanceDecrementOfStratagemInViewArea * 4
+                    + (int)(this.OffenceRateIncrementInViewArea * 100f) + (int)(this.OffenceRateDecrementInViewArea * 100f)
+                    + (int)(this.DefenceRateIncrementInViewArea * 100f) + (int)(this.DefenceRateDecrementInViewArea * 100f)
+                    + this.chanceTirednessStopIncrease / 10
+                    + (int)(this.reduceInjuredOnAttack * 20f)
+                    + (int)(this.reduceInjuredOnCritical * 10f)
+                    + (int)(this.StealTroop * 200f) + (int)(this.StealInjured * 160f)
+                    + (int)(this.TirednessIncreaseOnAttack * 5)
+                    + stratagemTirednessIncrease * 5
+                    + stratagemStealTroop * 20
+                    + stratagemStealInjury * 10
+                    + stratagemMoraleDecrease * 8
+                    + stratagemCombativityDecrease * 3
+                    + stratagemTroopDecrease * 10
+                    + stratagemInjuryDecrease * 5
+                    + stratagemLoyaltyDecrease * 10
+                    + this.TirednessIncreaseChanceInViewArea / 4 + this.TirednessDecreaseChanceInViewArea / 4
+                    + this.InjuryRecoverInViewArea / 20 + this.InjuryLostInViewArea / 20
+                    + this.TroopRecoverInViewArea / 2 + this.TroopLostInViewArea / 2
+                    + this.MoraleIncreaseInViewArea + this.MoraleDecreaseInViewArea
+                    + this.ChaosRecoverInViewArea / 10 + this.ChaosInViewArea / 3;
+                return (int)Math.Clamp(basePower * Math.Max(1L, multiplier), 1L, int.MaxValue);
             }
         }
 
@@ -12822,25 +12845,52 @@ namespace GameObjects
         {
             get
             {
-                return (((1 + this.Offence) + this.Defence) * ((((((((((((((((((((((((((1 + (((this.CurrentArchitecture != null) && (this.CurrentArchitecture.Endurance > 0)) ? 10 : 0)) + (this.TroopIntelligence / 2)) + (this.Quantity / 500)) + (this.Combativity / 4)) + this.Leader.TitleMerit)) + (this.CombatMethods.Count * 5)) + (Stunts.Count * 20)) + this.CriticalStrikeChance) + this.AntiCriticalStrikeChance) + this.ChaosAfterCriticalStrikeChance) + (this.AvoidSurroundedChance / 2)) + this.ChaosAfterSurroundAttackChance) + this.StratagemChanceIncrement) + this.AntiStratagemChanceIncrement) + this.ChaosAfterStratagemSuccessChance) + (this.ChanceIncrementOfCriticalStrikeInViewArea * 4)) + (this.ChanceDecrementOfCriticalStrikeInViewArea * 4)) + (this.CombativityIncrementPerDayInViewArea * 4)) + (this.CombativityDecrementPerDayInViewArea * 4)) + (this.ChanceIncrementOfStratagemInViewArea * 4)) + (this.ChanceDecrementOfStratagemInViewArea * 4)) + ((int)(this.OffenceRateIncrementInViewArea * 100f))) + ((int)(this.OffenceRateDecrementInViewArea * 100f))) + ((int)(this.DefenceRateIncrementInViewArea * 100f))) + ((int)(this.DefenceRateDecrementInViewArea * 100f))
-                        + this.chanceTirednessStopIncrease / 10
-                        + (int)(this.reduceInjuredOnAttack * 20f)
-                        + (int)(this.reduceInjuredOnCritical * 10f)
-                        + (int)(this.StealTroop * 200f) + (int)(this.StealInjured * 160f)
-                        + (int)(this.TirednessIncreaseOnAttack * 5)
-                        + stratagemTirednessIncrease * 5
-                        + stratagemStealTroop * 20
-                        + stratagemStealInjury * 10
-                        + stratagemMoraleDecrease * 8
-                        + stratagemCombativityDecrease * 3
-                        + stratagemTroopDecrease * 10
-                        + stratagemInjuryDecrease * 5
-                        + stratagemLoyaltyDecrease * 10
-                        + this.TirednessIncreaseChanceInViewArea / 4 + this.TirednessDecreaseChanceInViewArea / 4
-                        + this.InjuryRecoverInViewArea / 20 + this.InjuryLostInViewArea / 20
-                        + this.TroopRecoverInViewArea / 2 + this.TroopLostInViewArea / 2
-                        + this.MoraleIncreaseInViewArea + this.MoraleDecreaseInViewArea
-                        + this.ChaosRecoverInViewArea / 10 + this.ChaosInViewArea / 3));
+                long basePower = 1L + this.Offence + this.Defence;
+                long multiplier = 1L
+                    + (((this.CurrentArchitecture != null) && (this.CurrentArchitecture.Endurance > 0)) ? 10 : 0)
+                    + (this.TroopIntelligence / 2)
+                    + (this.Quantity / 500)
+                    + (this.Combativity / 4)
+                    + this.Leader.TitleFightingMerit
+                    + (this.CombatMethods.Count * 5)
+                    + (Stunts.Count * 20)
+                    + this.CriticalStrikeChance
+                    + this.AntiCriticalStrikeChance
+                    + this.ChaosAfterCriticalStrikeChance
+                    + (this.AvoidSurroundedChance / 2)
+                    + this.ChaosAfterSurroundAttackChance
+                    + this.StratagemChanceIncrement
+                    + this.AntiStratagemChanceIncrement
+                    + this.ChaosAfterStratagemSuccessChance
+                    + (this.ChanceIncrementOfCriticalStrikeInViewArea * 4)
+                    + (this.ChanceDecrementOfCriticalStrikeInViewArea * 4)
+                    + (this.CombativityIncrementPerDayInViewArea * 4)
+                    + (this.CombativityDecrementPerDayInViewArea * 4)
+                    + (this.ChanceIncrementOfStratagemInViewArea * 4)
+                    + (this.ChanceDecrementOfStratagemInViewArea * 4)
+                    + ((int)(this.OffenceRateIncrementInViewArea * 100f))
+                    + ((int)(this.OffenceRateDecrementInViewArea * 100f))
+                    + ((int)(this.DefenceRateIncrementInViewArea * 100f))
+                    + ((int)(this.DefenceRateDecrementInViewArea * 100f))
+                    + this.chanceTirednessStopIncrease / 10
+                    + (int)(this.reduceInjuredOnAttack * 20f)
+                    + (int)(this.reduceInjuredOnCritical * 10f)
+                    + (int)(this.StealTroop * 200f) + (int)(this.StealInjured * 160f)
+                    + (int)(this.TirednessIncreaseOnAttack * 5)
+                    + stratagemTirednessIncrease * 5
+                    + stratagemStealTroop * 20
+                    + stratagemStealInjury * 10
+                    + stratagemMoraleDecrease * 8
+                    + stratagemCombativityDecrease * 3
+                    + stratagemTroopDecrease * 10
+                    + stratagemInjuryDecrease * 5
+                    + stratagemLoyaltyDecrease * 10
+                    + this.TirednessIncreaseChanceInViewArea / 4 + this.TirednessDecreaseChanceInViewArea / 4
+                    + this.InjuryRecoverInViewArea / 20 + this.InjuryLostInViewArea / 20
+                    + this.TroopRecoverInViewArea / 2 + this.TroopLostInViewArea / 2
+                    + this.MoraleIncreaseInViewArea + this.MoraleDecreaseInViewArea
+                    + this.ChaosRecoverInViewArea / 10 + this.ChaosInViewArea / 3;
+                return (int)Math.Clamp(basePower * Math.Max(1L, multiplier), 1L, int.MaxValue);
             }
         }
 
