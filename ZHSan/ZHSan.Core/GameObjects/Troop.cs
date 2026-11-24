@@ -2016,7 +2016,7 @@ namespace GameObjects
         */
         // 是否有伤害或计略效果尚未结算（在SetNotShowing或动画结束时结算）
         public bool HasPendingEffect => TroopDamageList.Count > 0 || ArchitectureDamageList.Count > 0
-            || (CurrentStratagem != null && (StratagemApplyed || WaitForDeepChaos));
+            || (CurrentStratagem != null && StratagemApplyed) || WaitForDeepChaos;
 
         public void ApplyDamageList()
         {
@@ -2087,17 +2087,20 @@ namespace GameObjects
 
         private void ApplyStratagemEffect()
         {
-            if (this.CurrentStratagem != null)
+            if (this.StratagemApplyed)
             {
-                if (this.StratagemApplyed)
+                if (this.CurrentStratagem != null)
                 {
                     this.CurrentStratagem.Apply(this);
-                    this.StratagemApplyed = false;
-                    AreaStratagemTroops.Clear();
                 }
-                else if (this.WaitForDeepChaos)
+                this.StratagemApplyed = false;
+                AreaStratagemTroops.Clear();
+            }
+            else if (this.WaitForDeepChaos)
+            {
+                this.WaitForDeepChaos = false;
+                if (this.OrientationTroop != null && !this.OrientationTroop.Destroyed)
                 {
-                    this.WaitForDeepChaos = false;
                     this.OrientationTroop.SetChaos(this.GenerateCastChaosDay(2));
                 }
             }
@@ -4681,6 +4684,13 @@ namespace GameObjects
                 this.CurrentCombatMethod.Purify(this);
                 this.CurrentCombatMethod = null;
             }
+            if (!this.Destroyed && this.WaitForDeepChaos)
+            {
+                this.ApplyStratagemEffect();
+            }
+            this.StratagemApplyed = false;
+            this.WaitForDeepChaos = false;
+            this.waitForDeepChaosFrameCount = 0;
             if (this.CurrentStratagem != null)
             {
                 this.CurrentStratagem = null;
@@ -5957,7 +5967,10 @@ namespace GameObjects
                     {
                         WaitForDeepChaos = !troop.NeverBeIntoChaos &&
                             (GameObject.GetChance(ChaosAfterStratagemSuccessChance) || GameObject.GetChance((TroopIntelligence - troop.TroopIntelligence) / 2));
-                        WaitForDeepChaosFrameCount = 100;
+                        if (WaitForDeepChaos)
+                        {
+                            WaitForDeepChaosFrameCount = 100;
+                        }
                     }
                  
                     eventManager.Publish(new StratagemSuccessedEvent(this, troop, CurrentStratagem, true));
@@ -8081,6 +8094,8 @@ namespace GameObjects
                 this.CurrentCombatMethod.Apply(this);
             }
             this.StratagemApplyed = false;
+            this.WaitForDeepChaos = false;
+            this.waitForDeepChaosFrameCount = 0;
             if (this.CurrentStratagem != null)
             {
                 this.DecreaseCombativity(this.CurrentStratagem.Combativity - this.DecrementOfStratagemCombativityConsuming);
@@ -10730,11 +10745,22 @@ namespace GameObjects
         public void SetNotShowing()
         {
             this.Action = TroopAction.Stop;
-            this.WaitForDeepChaosFrameCount = 0;
             this.ShowNumber = false;
             this.PreAction = TroopPreAction.None;
             this.ApplyDamageList();
-            this.ApplyStratagemEffect();
+            if (this.StratagemApplyed)
+            {
+                this.ApplyStratagemEffect();
+            }
+            if (this.WaitForDeepChaos)
+            {
+                if (this.OrientationTroop != null && !this.OrientationTroop.Destroyed)
+                {
+                    eventManager.Publish(new CastDeepChaosEvent(this, this.OrientationTroop));
+                }
+                this.ApplyStratagemEffect();
+            }
+            this.waitForDeepChaosFrameCount = 0;
         }
 
         public void SetOnFire(float scale)
