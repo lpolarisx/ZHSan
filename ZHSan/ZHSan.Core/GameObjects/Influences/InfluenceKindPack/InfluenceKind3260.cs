@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
@@ -19,7 +19,8 @@ public class InfluenceKind3260 : InfluenceKind
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
         if (!arch.Kind.HasPopulation) return -1;
-
-        return (1 - Math.Pow((double)arch.Population / arch.PopulationCeiling, 0.5)) * (0.001 / arch.PopulationDevelopingRate) * (influence.GetFloatParam() * 10000);
+        var popRatio = Math.Clamp((double)arch.Population / Math.Max(1, arch.PopulationCeiling), 0.0, 1.0);
+        var popGap = 1.0 - Math.Sqrt(popRatio);
+        return Math.Clamp(influence.GetFloatParam() / 0.00001, 0.3, 4.0) * popGap * 14.0;
     }
 }

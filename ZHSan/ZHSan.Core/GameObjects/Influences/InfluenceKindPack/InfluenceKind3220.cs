@@ -1,4 +1,4 @@
-﻿using System.Runtime.Serialization;
+using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
 
@@ -18,7 +18,6 @@ public class InfluenceKind3220 : InfluenceKind
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
         if (!arch.Kind.HasTechnology) return -1;
-
-        return (arch.TechnologyCeiling - arch.Technology) * influence.GetIntParam() + 1;
+        return GetDailyGrowthFacilityScore(arch.Technology, arch.TechnologyCeiling, influence.GetIntParam());
     }
 }

@@ -1,4 +1,5 @@
-﻿using System.Runtime.Serialization;
+using System;
+using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
 
@@ -33,6 +34,6 @@ public class InfluenceKind6420 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        return influence.GetIntParam2() / 10;
+        return Math.Clamp(influence.GetIntParam2() * 0.3, 2.0, 20.0);
     }
 }

@@ -1,4 +1,4 @@
-﻿using System.Runtime.Serialization;
+using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
 
@@ -18,7 +18,6 @@ public class InfluenceKind3250 : InfluenceKind
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
         if (!arch.Kind.HasEndurance) return -1;
-
-        return (arch.EnduranceCeiling - arch.Endurance) * influence.GetIntParam() + 1;
+        return GetDailyGrowthFacilityScore(arch.Endurance, arch.EnduranceCeiling, influence.GetIntParam(), arch.FrontLine ? 1.35 : 0.8);
     }
 }

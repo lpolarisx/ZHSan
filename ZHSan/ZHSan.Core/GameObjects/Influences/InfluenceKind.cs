@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using GameEnums;
 using Microsoft.Xna.Framework;
 
@@ -68,6 +69,52 @@ public class InfluenceKind : GameObject
     public virtual double AIFacilityValue(Influence influence, Architecture arch)
     {
         return 0;
+    }
+
+    /// <summary>
+    /// 统一前线军事权重（核心交战区 1.8 / 敌对前线 1.5 / 一般前线 1.2 / 后方 0.25）
+    /// </summary>
+    protected static double GetFrontlineWeight(Architecture arch)
+    {
+        if (arch.CriticalHostile) return 1.8;
+        if (arch.HostileLine) return 1.5;
+        if (arch.FrontLine) return 1.2;
+        return 0.25;
+    }
+
+    /// <summary>
+    /// 统一内政每日自动增长类设施评分（归一化到 0~55 区间，避免旧版动辄数百分碾压其余设施）
+    /// </summary>
+    protected static double GetDailyGrowthFacilityScore(int current, int ceiling, int increment, double bonusWeight = 1.0)
+    {
+        if (ceiling <= 0) return -1;
+        var gapRatio = Math.Clamp((double)(ceiling - current) / ceiling, 0.0, 1.0);
+        // 已满时保留低额维持分，避免刚开发满就被 AI 立即拆掉
+        var baseScore = gapRatio <= 0.01
+            ? 2.0 + Math.Min(increment, 5) * 0.6
+            : gapRatio * (20.0 + Math.Min(increment, 10) * 3.0) + 3.0;
+        return baseScore * bonusWeight;
+    }
+
+    /// <summary>
+    /// 统一城池上限提升类设施评分（归一化到 0~45 区间，当前值越接近上限得分越高）
+    /// </summary>
+    protected static double GetCeilingBoostFacilityScore(int current, int ceiling, double boost, double unit, double bonusWeight = 1.0)
+    {
+        if (ceiling <= 0 || boost <= 0) return 0;
+        var fillRatio = Math.Clamp((double)current / ceiling, 0.0, 1.0);
+        var scale = Math.Clamp(boost / unit, 0.5, 3.0);
+        return (0.3 + 0.7 * fillRatio * fillRatio) * scale * 16.0 * bonusWeight;
+    }
+
+    /// <summary>
+    /// 统一武将属性/兵种修练设施评分（按城内武将数量与富裕程度归一化到 4~32 区间）
+    /// </summary>
+    protected static double GetTrainingFacilityScore(Architecture arch, double rate = 1.0)
+    {
+        var officerScore = Math.Clamp(arch.PersonCount * 2.5, 4.0, 26.0);
+        var abundance = arch.IsFundAbundant ? 1.2 : 0.7;
+        return officerScore * abundance * Math.Clamp(rate, 0.5, 1.5);
     }
 
     #region 应用影响

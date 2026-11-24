@@ -1,4 +1,4 @@
-﻿using System.Runtime.Serialization;
+using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
 
@@ -18,7 +18,6 @@ public class InfluenceKind3240 : InfluenceKind
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
         if (!arch.Kind.HasMorale) return -1;
-
-        return (arch.MoraleCeiling - arch.Morale) * influence.GetIntParam() + 1;
+        return GetDailyGrowthFacilityScore(arch.Morale, arch.MoraleCeiling, influence.GetIntParam());
     }
 }

@@ -1,4 +1,4 @@
-﻿using System.Runtime.Serialization;
+using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
 
@@ -15,9 +15,9 @@ public class InfluenceKind3230 : InfluenceKind
         architecture.IncrementOfDominationPerDay -= influence.GetIntParam();
     }
 
-    public override double AIFacilityValue(Influence influence, Architecture a)
+    public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        if (!a.Kind.HasDomination) return -1;
-        return (a.DominationCeiling - a.Domination) * influence.GetIntParam() + 1;
+        if (!arch.Kind.HasDomination) return -1;
+        return GetDailyGrowthFacilityScore(arch.Domination, arch.DominationCeiling, influence.GetIntParam());
     }
 }

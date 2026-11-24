@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
@@ -18,10 +18,14 @@ public class InfluenceKind3000 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        var fundEnoughRate = arch.IsFundEnough ? 0 : 0.5;
-        var fundAbundantRate = arch.IsFundAbundant ? 0 : 0.5;
-        var fundIncomeEnoughRate = arch.IsFundIncomeEnough ? 0 : 1000;
-
-        return (1 - Math.Pow((double)arch.Fund / arch.FundCeiling, 0.5) + fundEnoughRate + fundAbundantRate + fundIncomeEnoughRate) * influence.GetIntParam() / 1000.0;
+        var inc = influence.GetIntParam();
+        if (!arch.IsFundIncomeEnough)
+        {
+            return 42.0 + Math.Clamp(inc / 200.0, 0.0, 35.0);
+        }
+        var fundRatio = Math.Clamp((double)arch.Fund / Math.Max(1, arch.FundCeiling), 0.0, 1.0);
+        var need = (1.0 - Math.Sqrt(fundRatio)) * 16.0 + (arch.IsFundEnough ? 0.0 : 12.0) + (arch.IsFundAbundant ? 0.0 : 6.0);
+        var frontPenalty = arch.HostileLine ? 0.7 : 1.0;
+        return Math.Clamp(need * Math.Clamp(inc / 500.0, 0.4, 3.0) * frontPenalty, 3.0, 50.0);
     }
 }

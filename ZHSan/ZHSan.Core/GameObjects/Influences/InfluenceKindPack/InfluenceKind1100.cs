@@ -1,4 +1,4 @@
-﻿using System.Runtime.Serialization;
+using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
 
@@ -57,10 +57,6 @@ public class InfluenceKind1100 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        var frontLine = arch.FrontLine ? 2 : 1;
-        var hostileLine = arch.HostileLine ? 2 : 1;
-        var criticalHostile = arch.CriticalHostile ? 2 : 1;
-
-        return influence.GetFloatParam2() * frontLine * hostileLine * criticalHostile;
+        return influence.GetFloatParam2() * 32.0 * GetFrontlineWeight(arch);
     }
 }

@@ -1,4 +1,5 @@
-﻿using GameManager;
+using System;
+using GameManager;
 using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
@@ -18,8 +19,7 @@ public class InfluenceKind3300 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        var isReputationEnough = arch.BelongedFaction.Reputation >= Session.Current.Scenario.Parameters.MaxReputationForRecruit;
-
-        return isReputationEnough ? 0.001 : influence.GetIntParam() / 5.0;
+        var isReputationEnough = arch.BelongedFaction != null && arch.BelongedFaction.Reputation >= Session.Current.Scenario.Parameters.MaxReputationForRecruit;
+        return isReputationEnough ? 2.0 : Math.Min(40.0, influence.GetIntParam() * 3.0);
     }
 }

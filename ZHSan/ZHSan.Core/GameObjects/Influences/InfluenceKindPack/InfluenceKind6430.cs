@@ -1,4 +1,5 @@
-﻿using System.Runtime.Serialization;
+using System;
+using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
 
@@ -8,7 +9,7 @@ public class InfluenceKind6430 : InfluenceKind
     public override void ApplyInfluenceKind(Influence influence, Architecture arch)
     {
         var disasterId = influence.GetIntParam();
-        var increment = influence.GetIntParam2();
+        var increment = influence.GetFloatParam2();
 
         if (arch.disasterDamageRateDecrease.ContainsKey(disasterId))
         {
@@ -23,7 +24,7 @@ public class InfluenceKind6430 : InfluenceKind
     public override void PurifyInfluenceKind(Influence influence, Architecture arch)
     {
         var disasterId = influence.GetIntParam();
-        var increment = influence.GetIntParam2();
+        var increment = influence.GetFloatParam2();
 
         if (arch.disasterDamageRateDecrease.ContainsKey(disasterId))
         {
@@ -33,6 +34,8 @@ public class InfluenceKind6430 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        return influence.GetIntParam2() / 10;
+        var p = influence.GetFloatParam2();
+        var ratio = p > 1f ? p / 100.0 : p;
+        return Math.Clamp(ratio * 28.0, 2.0, 28.0);
     }
 }

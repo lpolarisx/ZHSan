@@ -1,4 +1,4 @@
-﻿using GameManager;
+using GameManager;
 using Microsoft.Xna.Framework;
 using System.Runtime.Serialization;
 
@@ -101,12 +101,6 @@ public class InfluenceKind3050 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        var increment = influence.GetIntParam();
-        var frontLineFirst = arch.FrontLine ? 1 : 0.001;
-        var frontLineSecond = arch.FrontLine ? 2 : 1;
-        var hostileLine = arch.HostileLine ? 2 : 1;
-        var criticalHostile = arch.CriticalHostile ? 2 : 1;
-
-        return increment * increment * frontLineFirst * frontLineSecond * hostileLine * criticalHostile;
+        return influence.GetIntParam() * 16.0 * GetFrontlineWeight(arch);
     }
 }

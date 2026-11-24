@@ -11059,7 +11059,7 @@ namespace GameObjects
                     { "command",  LocationArchitecture.CommandTrainingFacilityRate > 0 && Tiredness < 5 ? Command * 10000 / (CommandExperience + 1000) : 0 },
                     { "strength", LocationArchitecture.StrengthTrainingFacilityRate > 0 && Tiredness < 5 ? Strength * 10000 / (StrengthExperience + 1000) : 0 },
                     { "intelligence", LocationArchitecture.IntelligenceTrainingFacilityRate > 0 && Tiredness < 5 ? Intelligence * 10000 / (IntelligenceExperience + 1000) : 0 },
-                    { "politics", LocationArchitecture.IntelligenceTrainingFacilityRate > 0 && Tiredness < 5 ? Intelligence * 10000 / (IntelligenceExperience + 1000) : 0 },
+                    { "politics", LocationArchitecture.PoliticsTrainingFacilityRate > 0 && Tiredness < 5 ? Politics * 10000 / (PoliticsExperience + 1000) : 0 },
                     { "glamour", LocationArchitecture.GlamourTrainingFacilityRate > 0 && Tiredness < 5 ? Glamour * 10000 / (GlamourExperience + 1000) : 0 },
                     { "infantry", LocationArchitecture.InfantryTrainingFacilityRate > 0 && Tiredness < 5 ? Command * 10000 / (BubingExperience + 1000) : 0 },
                     { "cavalry", LocationArchitecture.CavalryTrainingFacilityRate > 0 && Tiredness < 5 ? Command * 10000 / (QibingExperience + 1000) : 0 },

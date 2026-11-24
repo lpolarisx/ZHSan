@@ -114,7 +114,7 @@ namespace GameObjects
 
         public float AILevel => facilityLevel.AILevel;
 
-        public float AiValue(Architecture architecture) => facilityLevel.AiValue(architecture);
+        public float AiValue(Architecture architecture) => facilityLevel.AiValue(architecture, forExisting: true);
 
         public int TechnologyNeeded => facilityLevel.TechnologyNeeded;
 

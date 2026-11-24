@@ -1,4 +1,4 @@
-﻿using System.Runtime.Serialization;
+using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
 
@@ -53,5 +53,10 @@ public class InfluenceKind1300 : InfluenceKind
                 architecture.RateIncrementOfNewQixieTroopDefence -= rate;
                 break;
         }
-    }
+    }
+
+    public override double AIFacilityValue(Influence influence, Architecture arch)
+    {
+        return (influence.GetFloatParam2() / 0.1) * 26.0 * GetFrontlineWeight(arch);
+    }
 }

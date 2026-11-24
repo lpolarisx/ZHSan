@@ -1546,10 +1546,10 @@ namespace GameObjects
                         }
                     }
 
-                    // 如果资金不足以维持，则拆徐设施
+                    // 如果资金不足以维持，则拆除设施
                     var facilityCost = FacilityMaintenanceCost * 30 + 100;
 
-                    if (facilityCost > ExpectedFund && BelongedSection.AIDetail.AllowFacilityRemoval)
+                    if (facilityCost > ExpectedFund && BelongedSection?.AIDetail?.AllowFacilityRemoval == true)
                     {
                         var facilityToRemove = new List<Facility>();
 
@@ -1561,7 +1561,7 @@ namespace GameObjects
                             {
                                 facilityToRemove.Add(facility);
 
-                                facilityCost -= facility.MaintenanceCost;
+                                facilityCost -= facility.MaintenanceCost * 30;
                                 
                                 if (facilityCost <= ExpectedFund) break;
                             }
@@ -1584,7 +1584,7 @@ namespace GameObjects
 
                         if (facilityLevel == null) continue;
 
-                        if (facilityLevel.IsExtension || !facilityLevel.CanBuild(this) || facilityLevel.ConcubineCapacity > 0) continue;
+                        if (facilityLevel.IsExtension || !facilityLevel.CanBuild(this) || (facilityLevel.ConcubineCapacity > 0 && facilityLevel.Influences.Count == 0)) continue;
               
                         if ((facilityLevel.MaintenanceCost + FacilityMaintenanceCost) * 30 + 2000 > ExpectedFund && !facilityLevel.IsProfitable) continue;
 
@@ -1612,12 +1612,29 @@ namespace GameObjects
                                         int fpl = FacilityPositionLeft;
                                         toDestroy.Clear();
 
-                                        foreach (var facility in StaticMethods.GetRandomList(Facilities))
-                                        {
-                                            if (value > facility.AiValue(this) * Session.Parameters.AIFacilityDestroyValueRate && CanRemoveFacility(facility) && facility.rongna == 0)
+                                        var removableFacilities = Facilities
+                                            .Where(f => CanRemoveFacility(f) && (f.rongna == 0 || f.Influences.Count > 0))
+                                            .Select(f =>
                                             {
-                                                toDestroy.Add(facility);
-                                                fpl += facility.PositionOccupied;
+                                                float existingVal = f.AiValue(this);
+                                                foreach (var (cond, w) in f.AIBuildConditionWeight)
+                                                {
+                                                    if (cond.CheckCondition(this))
+                                                    {
+                                                        existingVal *= w;
+                                                    }
+                                                }
+                                                return (Facility: f, Value: existingVal);
+                                            })
+                                            .OrderBy(x => x.Value)
+                                            .ToList();
+
+                                        foreach (var entry in removableFacilities)
+                                        {
+                                            if (value > entry.Value * Session.Parameters.AIFacilityDestroyValueRate)
+                                            {
+                                                toDestroy.Add(entry.Facility);
+                                                fpl += entry.Facility.PositionOccupied;
                                                 if (fpl >= facilityLevel.PositionOccupied)
                                                 {
                                                     break;
@@ -1629,7 +1646,7 @@ namespace GameObjects
                                         {
                                             maxValue = value;
                                             toBuild = facilityLevel;
-                                            realToDestroy = toDestroy;
+                                            realToDestroy = new List<Facility>(toDestroy);
                                         }
                                         else
                                         {
@@ -6563,11 +6580,11 @@ namespace GameObjects
         {
             var disasterId = zainan.ID;
 
-            float rate = 1;
+            float rate = 1f;
             if (disasterDamageRateDecrease.TryGetValue(disasterId, out var val))
             {
-                rate -= val / 100;
-                rate = Math.Min(0, rate);
+                var reduction = val > 1f ? val / 100f : val;
+                rate = Math.Max(0f, rate - reduction);
             }
 
             var disasterKind = zainan.DisasterKind;

@@ -125,18 +125,62 @@ public class FacilityKindLevel : GameObject
     private FacilityKind facilityKind => Session.Current.Scenario.GameCommonData.AllFacilityKinds.GetValueOrDefault(KindId);
 
     /// <summary>
-    /// 获取AI值
+    /// 获取AI值（统一 0~100 量纲后的综合评分）
     /// </summary>
     /// <param name="architecture"></param>
+    /// <param name="forExisting">是否为评估已建设施的保留价值</param>
     /// <returns></returns>
-    public float AiValue(Architecture architecture)
+    public float AiValue(Architecture architecture, bool forExisting = false)
     {
-        // TODO:影响为空时返回一个很小的负数，是否调整为0
-        var value = Influences.Any() ? Influences.Max(x => x.AIFacilityValue(architecture)) : double.MinValue;
-
-        if (value >= 0)
+        if (!Influences.Any())
         {
-            value = (value - MaintenanceCost / architecture.ExpectedFund * 30.0) * facilityKind.AILevel / PositionOccupied;
+            return float.MinValue;
+        }
+
+        var scores = Influences.Select(x => x.AIFacilityValue(architecture)).ToList();
+        var maxScore = scores.Max();
+
+        // 若所有影响均 <= 0，保留负值信号供 AI 决定拆除
+        if (maxScore <= 0)
+        {
+            return (float)maxScore;
+        }
+
+        // 多效果复合设施：主影响 + 其余正向影响 35% 叠加，避免复合设施被白板碾压
+        var positiveScores = scores.Where(s => s > 0).OrderByDescending(s => s).ToList();
+        var combined = positiveScores[0];
+        for (int i = 1; i < positiveScores.Count; i++)
+        {
+            combined += positiveScores[i] * 0.35;
+        }
+
+        // 维护费负担惩罚（按月维持占月预期收入比例扣分，盈利类设施减半惩罚）
+        if (MaintenanceCost > 0)
+        {
+            var maintRatio = (MaintenanceCost * 30.0) / System.Math.Max(1.0, architecture.ExpectedFund);
+            var maintPenalty = maintRatio * (IsProfitable ? 15.0 : 35.0);
+            combined -= maintPenalty;
+        }
+
+        if (combined <= 0)
+        {
+            return (float)combined;
+        }
+
+        // 亚线性空间惩罚（Pos^0.7），兼顾紧凑效率又不至于把中大型功能设施直接抹零
+        var spaceFactor = System.Math.Pow(System.Math.Max(1, PositionOccupied), 0.7);
+        var aiWeight = facilityKind.AILevel / 30.0;
+        var value = combined * aiWeight / spaceFactor;
+
+        // 可重复建造设施（如市集/农田）边际递减，防止单个城池无脑堆爆同一种设施
+        if (facilityKind.ArchitectureLimit > 1)
+        {
+            var existingCount = architecture.GetFacilityKindCount(KindId, includeBuilding: !forExisting);
+            var effectiveCopies = forExisting ? System.Math.Max(0, existingCount - 1) : existingCount;
+            if (effectiveCopies > 0)
+            {
+                value /= 1.0 + 0.65 * effectiveCopies;
+            }
         }
 
         return (float)value;

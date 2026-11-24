@@ -1,4 +1,5 @@
-﻿using System.Runtime.Serialization;
+using System;
+using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
 
@@ -17,7 +18,7 @@ public class InfluenceKind3080 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        if (!arch.FrontLine) return -1;
+        if (!arch.FrontLine) return 2.0;
 
         int count = 0;
         foreach (Military m in arch.Militaries)
@@ -28,10 +29,7 @@ public class InfluenceKind3080 : InfluenceKind
             }
         }
 
-        var frontLine = arch.FrontLine ? 2 : 1;
-        var hostileLine = arch.HostileLine ? 2 : 1;
-        var criticalHostile = arch.CriticalHostile ? 2 : 1;
-
-        return (double)count / arch.EffectiveMilitaryCount * 2 * frontLine * hostileLine * criticalHostile;
+        var ratio = (double)count / Math.Max(1, arch.EffectiveMilitaryCount);
+        return (12.0 + ratio * 14.0) * GetFrontlineWeight(arch);
     }
 }

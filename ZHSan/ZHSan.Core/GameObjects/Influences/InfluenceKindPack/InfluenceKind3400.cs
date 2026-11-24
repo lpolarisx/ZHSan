@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
@@ -18,6 +18,7 @@ public class InfluenceKind3400 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        return (arch.Food * Math.Pow(1 - arch.FoodReduceDayRate, 30) - arch.ExpectedFood) / 100000.0;
+        var storageRatio = Math.Clamp((double)arch.Food / Math.Max(1, arch.FoodCeiling), 0.1, 1.0);
+        return storageRatio * 35.0 * Math.Clamp(influence.GetFloatParam() / 0.5, 0.5, 2.0);
     }
 }
