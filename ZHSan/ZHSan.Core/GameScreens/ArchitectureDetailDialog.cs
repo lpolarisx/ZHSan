@@ -20,8 +20,8 @@ using System.Runtime.CompilerServices;
 namespace WorldOfTheThreeKingdoms.GameScreens
 {
     /// <summary>
-    /// 建筑详情，只用来查看。顶栏是建筑图和资金、军粮、人口（含上限），左列是发展和特色，右侧页签切换设施、政务与军备、收支与运输三页。
-    /// 设施采用带图卡片，点卡片在右边看说明。
+    /// 建筑详情。顶栏是建筑图和资金、军粮、人口（含上限），左列是发展和特色，右侧页签切换设施、政务与军备、收支与运输三页。
+    /// 设施采用带图卡片，点卡片在右边看说明；查看玩家当前可操作的己方城池时，可直接新建、升级、停工或拆除设施。
     /// </summary>
     internal class ArchitectureDetailDialog
     {
@@ -82,6 +82,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private const int FilterButtonWidth = 44;
         private const int FilterButtonHeight = 22;
         private const int FacilityBodyHeight = RightBodyHeight - FilterButtonHeight - 6;
+        // 设施详情底部操作栏高度（仅己方当前操作回合显示）
+        private const int DetailActionHeight = 38;
+        private const int NewFacilityButtonWidth = 92;
+        private const int FacilityActionButtonWidth = 104;
+        private const int ConfirmDialogWidth = 420;
+        private const int ConfirmButtonWidth = 104;
         // 设施空间格子条最宽占多少（放在设施页筛选栏右侧）
         private const int SpaceBarMaxWidth = 120;
         // 按住拖动超过这个距离才算滑动列表，否则算点击卡片
@@ -103,7 +109,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private readonly Architecture architecture;
         // 正在建造的设施，没有时为null
-        private readonly FacilityKindLevel buildingLevel;
+        private FacilityKindLevel buildingLevel;
         private readonly List<FacilityItem> items = new List<FacilityItem>();
         private readonly List<Button> filterButtons = new List<Button>();
         private readonly List<ScrollViewer> dragViewers = new List<ScrollViewer>();
@@ -111,33 +117,66 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         // null表示全部
         private FacilityType? filter;
+        private int activeTabIndex;
         private FacilityItem selected;
+        private Button newFacilityButton;
         private VerticalStackPanel cardsPanel;
         private ScrollViewer cardsViewer;
         private VerticalStackPanel detailPanel;
         private ScrollViewer detailViewer;
+        private Panel detailActionPanel;
 
         // 传给MyraUI的根控件，用来判断本窗口是否在最上层
+        private Panel mask;
         private Widget root;
         private ScrollViewer dragViewer;
         private int? dragLastY;
         private int dragDistance;
 
+        private bool CanOperateFacility =>
+            this.architecture.BelongedFaction != null
+            && this.architecture.BelongedFaction == Session.Current.Scenario.CurrentPlayer
+            && Session.Current.Scenario.IsPlayerControlling();
+
         private ArchitectureDetailDialog(Architecture architecture)
         {
             this.architecture = architecture;
+            this.ReloadFacilityItems();
+        }
+
+        private void ReloadFacilityItems()
+        {
+            this.items.Clear();
+            this.buildingLevel = null;
             var common = Session.Current.Scenario.GameCommonData;
-            common.AllFacilityKindLevels.TryGetValue(architecture.BuildingFacility, out this.buildingLevel);
-            if (this.buildingLevel != null)
+            common.AllFacilityKindLevels.TryGetValue(this.architecture.BuildingFacility, out this.buildingLevel);
+
+            int upgradingId = this.architecture.IsUpgradingFacility ? this.architecture.UpgradingFacilityId : -1;
+            bool attachedUpgrade = false;
+
+            if (this.buildingLevel != null && upgradingId < 0)
             {
-                this.items.Add(new FacilityItem(null, this.buildingLevel, architecture.BuildingDaysLeft));
+                this.items.Add(new FacilityItem(null, this.buildingLevel, null, this.architecture.BuildingDaysLeft));
             }
-            foreach (Facility facility in architecture.Facilities)
+            foreach (Facility facility in this.architecture.Facilities)
             {
                 if (common.AllFacilityKindLevels.TryGetValue(facility.LevelId, out FacilityKindLevel level))
                 {
-                    this.items.Add(new FacilityItem(facility, level, 0));
+                    bool isTarget = this.buildingLevel != null && facility.ID == upgradingId;
+                    if (isTarget)
+                    {
+                        attachedUpgrade = true;
+                        this.items.Insert(0, new FacilityItem(facility, level, this.buildingLevel, this.architecture.BuildingDaysLeft));
+                    }
+                    else
+                    {
+                        this.items.Add(new FacilityItem(facility, level, null, 0));
+                    }
                 }
+            }
+            if (this.buildingLevel != null && upgradingId >= 0 && !attachedUpgrade)
+            {
+                this.items.Insert(0, new FacilityItem(null, this.buildingLevel, null, this.architecture.BuildingDaysLeft));
             }
         }
 
@@ -176,6 +215,26 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private Widget Build()
         {
+            // 半透明遮罩铺满窗口，压暗后面的游戏界面
+            this.mask = new Panel
+            {
+                Background = new SolidBrush(new Color(0, 0, 0, 150))
+            };
+            this.RebuildContent();
+            return this.mask;
+        }
+
+        // 新建、停工、拆除设施会影响顶栏资源/上限、左侧发展上限与右侧各页数据，统一原地重建内容并保留当前页签与筛选
+        private void RebuildContent(Facility preferredFacility = null, bool selectBuilding = false)
+        {
+            this.ReloadFacilityItems();
+            this.filterButtons.Clear();
+            this.dragViewers.Clear();
+            this.tabs.Clear();
+            this.newFacilityButton = null;
+            this.detailActionPanel = null;
+            this.mask.Widgets.Clear();
+
             var dialog = new VerticalStackPanel
             {
                 Width = DialogWidth,
@@ -204,16 +263,28 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             body.Widgets.Add(this.BuildRightPanel());
             dialog.Widgets.Add(body);
 
-            this.SelectTab(this.tabs[0]);
-            this.RefreshCards();
+            this.mask.Widgets.Add(dialog);
 
-            // 半透明遮罩铺满窗口，压暗后面的游戏界面
-            var mask = new Panel
+            int tabIndex = MathHelper.Clamp(this.activeTabIndex, 0, this.tabs.Count - 1);
+            this.SelectTab(this.tabs[tabIndex]);
+
+            if (selectBuilding)
             {
-                Background = new SolidBrush(new Color(0, 0, 0, 150))
-            };
-            mask.Widgets.Add(dialog);
-            return mask;
+                this.selected = this.items.FirstOrDefault(x => x.IsBuilding);
+                if (this.selected != null && this.filter != null && this.selected.Type != this.filter)
+                {
+                    this.filter = null;
+                }
+            }
+            else if (preferredFacility != null)
+            {
+                this.selected = this.items.FirstOrDefault(x => x.Facility == preferredFacility);
+            }
+            else
+            {
+                this.selected = null;
+            }
+            this.RefreshCards();
         }
 
         // 标题：城名和标签居中，右上角一个关闭按钮
@@ -436,6 +507,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.tabs.Add(new Tab("政务与军备", this.BuildAffairsPage()));
             this.tabs.Add(new Tab("收支与运输", this.BuildEconomyPage()));
 
+            var headerRow = new Panel
+            {
+                Height = PanelTitleHeight
+            };
             var tabRow = new HorizontalStackPanel
             {
                 Spacing = 6,
@@ -447,7 +522,19 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 tabRow.Widgets.Add(this.CreateTabButton(tab));
             }
-            panel.Widgets.Add(tabRow);
+            headerRow.Widgets.Add(tabRow);
+
+            if (this.CanOperateFacility)
+            {
+                this.newFacilityButton = MyraSkin.CreateButton("新建设施", NewFacilityButtonWidth, out Label newLabel);
+                newLabel.Font = TextManager.GetFont(15);
+                this.newFacilityButton.Height = PanelTitleHeight;
+                this.newFacilityButton.HorizontalAlignment = HorizontalAlignment.Right;
+                this.newFacilityButton.VerticalAlignment = VerticalAlignment.Center;
+                this.newFacilityButton.Click += (sender, args) => this.OpenBuildFacilityDialog();
+                headerRow.Widgets.Add(this.newFacilityButton);
+            }
+            panel.Widgets.Add(headerRow);
 
             var pages = new Panel
             {
@@ -498,12 +585,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private void SelectTab(Tab selected)
         {
+            this.activeTabIndex = this.tabs.IndexOf(selected);
             foreach (Tab tab in this.tabs)
             {
                 bool isSelected = tab == selected;
                 tab.Label.TextColor = isSelected ? MyraSkin.TextTitle : MyraSkin.TextSecondary;
                 tab.Line.Background = new SolidBrush(isSelected ? MyraSkin.TextHighlight : Color.Transparent);
                 tab.Page.Visible = isSelected;
+            }
+            if (this.newFacilityButton != null)
+            {
+                this.newFacilityButton.Visible = this.activeTabIndex == 0;
             }
         }
 
@@ -561,6 +653,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.dragViewers.Add(this.cardsViewer);
             body.Widgets.Add(this.cardsViewer);
 
+            bool canOperate = this.CanOperateFacility;
+            int detailViewerHeight = canOperate ? FacilityBodyHeight - DetailActionHeight : FacilityBodyHeight;
+
+            var detailColumn = new VerticalStackPanel
+            {
+                Width = FacilityDetailWidth,
+                Height = FacilityBodyHeight
+            };
             this.detailPanel = new VerticalStackPanel
             {
                 Spacing = 4
@@ -570,10 +670,23 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Content = this.detailPanel,
                 ShowHorizontalScrollBar = false,
                 Width = FacilityDetailWidth,
-                Height = FacilityBodyHeight
+                Height = detailViewerHeight
             };
             this.dragViewers.Add(this.detailViewer);
-            body.Widgets.Add(this.detailViewer);
+            detailColumn.Widgets.Add(this.detailViewer);
+
+            if (canOperate)
+            {
+                this.detailActionPanel = new Panel
+                {
+                    Width = FacilityDetailWidth,
+                    Height = DetailActionHeight,
+                    Padding = new Thickness(0, 6, 0, 0)
+                };
+                detailColumn.Widgets.Add(this.detailActionPanel);
+            }
+
+            body.Widgets.Add(detailColumn);
             page.Widgets.Add(body);
             return page;
         }
@@ -973,13 +1086,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             content.Widgets.Add(CreateFacilityPicture(item, CardPictureWidth, CardPictureHeight));
             content.Widgets.Add(new Label
             {
-                Text = item.IsBuilding ? "建造中" : item.DisplayName,
+                Text = item.IsBuilding ? "建造中" : item.IsUpgrading ? "升级中" : item.DisplayName,
                 Font = TextManager.GetFont(14),
-                TextColor = item.IsBuilding ? MyraSkin.TextWarning : MyraSkin.TextPrimary,
+                TextColor = item.IsUnderConstruction ? MyraSkin.TextWarning : MyraSkin.TextPrimary,
                 HorizontalAlignment = HorizontalAlignment.Center
             });
-            // 底下一条细条：建造中的是工程进度，建好的是耐久
-            Color barColor = item.IsBuilding ? MyraSkin.TextWarning : GetBarColor(item.BarValue, item.BarMax);
+            // 底下一条细条：建造/升级中的是工程进度，建好的是耐久
+            Color barColor = item.IsUnderConstruction ? MyraSkin.TextWarning : GetBarColor(item.BarValue, item.BarMax);
             content.Widgets.Add(CreateBar(CardPictureWidth, 4, item.BarValue, item.BarMax, barColor));
 
             var card = new Button
@@ -1017,6 +1130,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             this.detailPanel.Widgets.Clear();
             this.detailViewer.ScrollPosition = Point.Zero;
+            BuildFacilityDialog.UpgradeCheckResult upgradeCheck = item != null && !item.IsUnderConstruction && item.NextLevel != null && this.CanOperateFacility
+                ? BuildFacilityDialog.EvaluateUpgrade(this.architecture, item.Facility)
+                : null;
+            this.RefreshDetailActions(item, upgradeCheck);
             if (item == null)
             {
                 return;
@@ -1032,6 +1149,27 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 int daysLeft = this.architecture.BuildingDaysLeft * Session.Parameters.DayInTurn;
                 this.detailPanel.Widgets.Add(CreateWrappedLabel("建造中，剩余" + daysLeft + "天（工期" + level.DaysText + "天）", 15, MyraSkin.TextWarning, textWidth));
+            }
+            else if (item.IsUpgrading)
+            {
+                int daysLeft = this.architecture.BuildingDaysLeft * Session.Parameters.DayInTurn;
+                this.detailPanel.Widgets.Add(CreateWrappedLabel($"升级中 → Lv{item.UpgradingLevel.Level}，剩余{daysLeft}天（工期{item.UpgradingLevel.DaysText}天）", 15, MyraSkin.TextWarning, textWidth));
+            }
+            else if (item.NextLevel != null)
+            {
+                if (upgradeCheck == null)
+                {
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel($"可升级至 Lv{item.NextLevel.Level}", 14, MyraSkin.TextSecondary, textWidth));
+                }
+                else if (upgradeCheck.CanUpgradeNow)
+                {
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel($"可升级至 Lv{item.NextLevel.Level}", 14, MyraSkin.TextHighlight, textWidth));
+                }
+                else
+                {
+                    Color reasonColor = upgradeCheck.IsOnlyBlockedByBuilding ? MyraSkin.TextWarning : MyraSkin.TextHostile;
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel($"暂不可升级至 Lv{item.NextLevel.Level}：{string.Join("；", upgradeCheck.Blockers)}", 14, reasonColor, textWidth));
+                }
             }
             this.detailPanel.Widgets.Add(CreateDetailRow("类别", GetTypeName(item.Type)));
             this.detailPanel.Widgets.Add(CreateDetailRow("占用空间", level.PositionOccupied.ToString()));
@@ -1052,6 +1190,203 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 this.detailPanel.Widgets.Add(CreateWrappedLabel("• " + influence.Description, 15, MyraSkin.TextPrimary, textWidth));
             }
+        }
+
+        private void RefreshDetailActions(FacilityItem item, BuildFacilityDialog.UpgradeCheckResult upgradeCheck)
+        {
+            if (this.detailActionPanel == null)
+            {
+                return;
+            }
+            this.detailActionPanel.Widgets.Clear();
+            if (item == null || !this.CanOperateFacility)
+            {
+                return;
+            }
+
+            if (item.IsUnderConstruction)
+            {
+                Button stopButton = MyraSkin.CreateButton("停工", FacilityActionButtonWidth, out _);
+                stopButton.HorizontalAlignment = HorizontalAlignment.Left;
+                stopButton.VerticalAlignment = VerticalAlignment.Center;
+                stopButton.Click += (sender, args) => this.ConfirmStopBuilding(item);
+                this.detailActionPanel.Widgets.Add(stopButton);
+                return;
+            }
+
+            bool hasUpgrade = item.NextLevel != null;
+            bool canRemove = this.architecture.CanRemoveFacility(item.Facility);
+
+            if (!hasUpgrade && !canRemove)
+            {
+                Label note = CreateLabel("此设施不可拆除", 14, MyraSkin.TextDisabled, HorizontalAlignment.Left);
+                note.VerticalAlignment = VerticalAlignment.Center;
+                this.detailActionPanel.Widgets.Add(note);
+                return;
+            }
+
+            var actions = new HorizontalStackPanel
+            {
+                Spacing = 10,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            if (hasUpgrade)
+            {
+                bool canUpgrade = upgradeCheck != null && upgradeCheck.CanUpgradeNow;
+                Button upgradeButton = MyraSkin.CreateButton("升级", FacilityActionButtonWidth, out Label upgradeLabel);
+                upgradeButton.Enabled = canUpgrade;
+                upgradeLabel.TextColor = canUpgrade ? MyraSkin.TextPrimary : MyraSkin.TextSecondary;
+                upgradeButton.Click += (sender, args) => this.OpenUpgradeFacilityDialog(item);
+                actions.Widgets.Add(upgradeButton);
+            }
+
+            if (canRemove)
+            {
+                Button demolishButton = MyraSkin.CreateButton(hasUpgrade ? "拆除" : "拆除设施", FacilityActionButtonWidth, out _);
+                demolishButton.Click += (sender, args) => this.ConfirmDemolish(item);
+                actions.Widgets.Add(demolishButton);
+            }
+
+            this.detailActionPanel.Widgets.Add(actions);
+        }
+
+        private void OpenUpgradeFacilityDialog(FacilityItem item)
+        {
+            if (!this.CanOperateFacility || item == null || item.IsUnderConstruction || item.NextLevel == null || !this.architecture.CanUpgradeFacility(item.Facility))
+            {
+                return;
+            }
+            Facility facility = item.Facility;
+            BuildFacilityDialog.ShowUpgrade(this.architecture, facility, nextLevel =>
+            {
+                if (this.CanOperateFacility && this.architecture.CanUpgradeFacility(facility))
+                {
+                    this.architecture.BeginToUpgradeFacility(facility, nextLevel);
+                }
+                this.RebuildContent(preferredFacility: facility);
+            });
+        }
+
+        private void OpenBuildFacilityDialog()
+        {
+            if (!this.CanOperateFacility)
+            {
+                return;
+            }
+            BuildFacilityDialog.Show(this.architecture, level =>
+            {
+                if (!this.CanOperateFacility || !this.architecture.BuildFacilityAvail())
+                {
+                    this.RebuildContent();
+                    return;
+                }
+                if (level.CanBuild(this.architecture)
+                    && this.architecture.Fund >= level.FundCost
+                    && this.architecture.FacilityPositionLeft >= level.PositionOccupied)
+                {
+                    this.architecture.BeginToBuildAFacility(level);
+                }
+                this.RebuildContent(selectBuilding: true);
+            });
+        }
+
+        private void ConfirmDemolish(FacilityItem item)
+        {
+            if (!this.CanOperateFacility || item == null || item.IsBuilding || !this.architecture.CanRemoveFacility(item.Facility))
+            {
+                return;
+            }
+            Facility facility = item.Facility;
+            ShowConfirmDialog(
+                "拆除设施",
+                $"确定要拆除「{item.DisplayName}」吗？\n拆除后设施效果将立即失效，且不退还建造费用。",
+                "确认拆除",
+                () =>
+                {
+                    if (this.CanOperateFacility && this.architecture.Facilities.Contains(facility) && this.architecture.CanRemoveFacility(facility))
+                    {
+                        this.architecture.DemolishFacility(facility);
+                    }
+                    this.RebuildContent();
+                });
+        }
+
+        private void ConfirmStopBuilding(FacilityItem item)
+        {
+            if (!this.CanOperateFacility || item == null || !item.IsUnderConstruction || !this.architecture.StopBuildingFacilityAvail())
+            {
+                return;
+            }
+            FacilityKindLevel targetLevel = item.IsUpgrading ? item.UpgradingLevel : item.Level;
+            int refund = targetLevel.Days > 0 ? (int)(targetLevel.FundCost * 0.5 * this.architecture.BuildingDaysLeft / targetLevel.Days) : 0;
+            string title = item.IsUpgrading ? "停止升级" : "停止建造";
+            string message = item.IsUpgrading
+                ? $"确定要停止升级「{item.DisplayName} → Lv{targetLevel.Level}」吗？\n原设施将保留，并按剩余工期退还资金 {refund:#,0}。"
+                : $"确定要停止建造「{item.DisplayName}」吗？\n将按剩余工期退还资金 {refund:#,0}。";
+            Facility keepSelected = item.Facility;
+            ShowConfirmDialog(
+                title,
+                message,
+                "确认停工",
+                () =>
+                {
+                    if (this.CanOperateFacility && this.architecture.StopBuildingFacilityAvail())
+                    {
+                        this.architecture.StopBuildingFacility();
+                    }
+                    this.RebuildContent(preferredFacility: keepSelected);
+                });
+        }
+
+        private static void ShowConfirmDialog(string title, string message, string confirmText, Action onConfirm)
+        {
+            int contentWidth = ConfirmDialogWidth - 2 * DialogPadding;
+            var dialog = new VerticalStackPanel
+            {
+                Width = ConfirmDialogWidth,
+                Spacing = 14,
+                Padding = new Thickness(DialogPadding, 7, DialogPadding, DialogPadding),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = MyraSkin.PanelBackground
+            };
+
+            var titleRow = new Panel
+            {
+                Height = 34
+            };
+            Label titleLabel = CreateLabel(title, 20, MyraSkin.TextTitle);
+            titleLabel.VerticalAlignment = VerticalAlignment.Center;
+            titleRow.Widgets.Add(titleLabel);
+            dialog.Widgets.Add(titleRow);
+
+            dialog.Widgets.Add(CreateWrappedLabel(message, 16, MyraSkin.TextPrimary, contentWidth));
+
+            var buttons = new HorizontalStackPanel
+            {
+                Spacing = 24,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            Button okButton = MyraSkin.CreateButton(confirmText, ConfirmButtonWidth, out _);
+            okButton.Click += (sender, args) =>
+            {
+                MyraUI.Close();
+                onConfirm?.Invoke();
+            };
+            Button cancelButton = MyraSkin.CreateButton("取消", ConfirmButtonWidth, out _);
+            cancelButton.Click += (sender, args) => MyraUI.Close();
+            buttons.Widgets.Add(okButton);
+            buttons.Widgets.Add(cancelButton);
+            dialog.Widgets.Add(buttons);
+
+            var overlay = new Panel
+            {
+                Background = new SolidBrush(new Color(0, 0, 0, 120))
+            };
+            overlay.Widgets.Add(dialog);
+            MyraUI.Show(overlay, () => MyraUI.Close());
         }
 
         internal static string GetTypeName(FacilityType type)
@@ -1299,21 +1634,25 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
         }
 
-        // 一张设施卡片对应的数据：已建好的设施，或者正在建造的设施（Facility为null）
+        // 一张设施卡片对应的数据：已建好的设施（可能正在升级），或者正在新建的设施（Facility为null）
         private class FacilityItem
         {
             public readonly Facility Facility;
             public readonly FacilityKindLevel Level;
+            public readonly FacilityKindLevel UpgradingLevel;
+            public readonly FacilityKindLevel NextLevel;
             public readonly FacilityType Type;
             public readonly string DisplayName;
             public Button Card;
 
             private readonly int buildingDaysLeft;
 
-            public FacilityItem(Facility facility, FacilityKindLevel level, int buildingDaysLeft)
+            public FacilityItem(Facility facility, FacilityKindLevel level, FacilityKindLevel upgradingLevel, int buildingDaysLeft)
             {
                 this.Facility = facility;
                 this.Level = level;
+                this.UpgradingLevel = upgradingLevel;
+                this.NextLevel = facility?.NextLevel;
                 this.buildingDaysLeft = buildingDaysLeft;
                 var kinds = Session.Current.Scenario.GameCommonData.AllFacilityKinds;
                 this.Type = kinds.TryGetValue(level.KindId, out FacilityKind kind) ? kind.Type : FacilityType.General;
@@ -1324,10 +1663,22 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             public bool IsBuilding => this.Facility == null;
 
-            // 建造中的是已过的工期，建好的是耐久
-            public int BarValue => this.IsBuilding ? Math.Max(0, this.Level.Days - this.buildingDaysLeft) : this.Facility.Endurance;
+            public bool IsUpgrading => this.Facility != null && this.UpgradingLevel != null;
 
-            public int BarMax => this.IsBuilding ? this.Level.Days : this.Facility.EnduranceCeiling;
+            public bool IsUnderConstruction => this.IsBuilding || this.IsUpgrading;
+
+            // 建造/升级中的是已过的工期，建好的是耐久
+            public int BarValue => this.IsBuilding
+                ? Math.Max(0, this.Level.Days - this.buildingDaysLeft)
+                : this.IsUpgrading
+                    ? Math.Max(0, this.UpgradingLevel.Days - this.buildingDaysLeft)
+                    : this.Facility.Endurance;
+
+            public int BarMax => this.IsBuilding
+                ? this.Level.Days
+                : this.IsUpgrading
+                    ? this.UpgradingLevel.Days
+                    : this.Facility.EnduranceCeiling;
         }
 
         // 按需加载的图片。材质可能被游戏的缓存清理掉，所以每次画之前检查一下，失效了就重新取

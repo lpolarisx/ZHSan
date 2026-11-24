@@ -195,6 +195,7 @@ namespace GameObjects
             AutoRecruiting = config.AutoRecruiting;
             BuildingDaysLeft = config.BuildingDaysLeft;
             BuildingFacility = config.BuildingFacility;
+            UpgradingFacilityId = config.UpgradingFacilityId;
             Commerce = config.Commerce;
             Domination = config.Domination;
             Endurance = config.Endurance;
@@ -265,6 +266,7 @@ namespace GameObjects
                 AutoRecruiting = AutoRecruiting,
                 BuildingDaysLeft = BuildingDaysLeft,
                 BuildingFacility = BuildingFacility,
+                UpgradingFacilityId = UpgradingFacilityId,
                 Commerce = Commerce,
                 Domination = Domination,
                 Endurance = Endurance,
@@ -458,6 +460,8 @@ namespace GameObjects
 
         [DataMember]
         public int PlanFacilityKindID;
+
+        public int PlanUpgradeFacilityId = -1;
 
         [DataMember]
         public string PopulationPacksString { get; set; }
@@ -1046,7 +1050,17 @@ namespace GameObjects
             }
         }
 
-        public string BuildingFacilityName => Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.GetValueOrDefault(BuildingFacility)?.Name ?? "——";
+        public string BuildingFacilityName
+        {
+            get
+            {
+                if (!Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.TryGetValue(BuildingFacility, out var facilityLevel))
+                {
+                    return "——";
+                }
+                return facilityLevel.Level > 1 ? $"{facilityLevel.Name} Lv{facilityLevel.Level}" : facilityLevel.Name;
+            }
+        }
 
         public string SheshiMiaoshu
         {
@@ -1054,7 +1068,7 @@ namespace GameObjects
             {
                 if (Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.TryGetValue(BuildingFacility, out var facilityLevel))
                 {
-                    return facilityLevel.Name;
+                    return facilityLevel.Level > 1 ? $"{facilityLevel.Name} Lv{facilityLevel.Level}" : facilityLevel.Name;
                 }
                 else if (FacilityPositionCount > 0 && FacilityPositionLeft <= 0)
                 {
@@ -1446,11 +1460,42 @@ namespace GameObjects
 
             var commonData = Session.Current.Scenario.GameCommonData;
 
+            // 先检查已有增筑设施是否可升级
+            foreach (var facility in StaticMethods.GetRandomList(Facilities))
+            {
+                var nextLevel = facility.NextLevel;
+                if (nextLevel == null || !nextLevel.IsExtension || !nextLevel.CanUpgrade(this, facility)) continue;
+
+                int extraSpace = GetUpgradeExtraSpace(facility, nextLevel);
+                if (extraSpace > FacilityPositionLeft) continue;
+
+                var fundCost = nextLevel.FundCost;
+                var pointCost = nextLevel.PointCost;
+                var days = nextLevel.Days;
+
+                if (fundCost <= Fund)
+                {
+                    BelongedFaction.DepositTechniquePointForFacility(pointCost);
+                    BeginToUpgradeFacility(facility, nextLevel);
+                    return true;
+                }
+                else if (ExpectedFund != 0 && (fundCost - (Fund - EnoughFund)) / ExpectedFund + 1 <= days / 15)
+                {
+                    if (GameObject.GetChance(33) && days != 0 && ((BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility) < pointCost))
+                    {
+                        BelongedFaction.SaveTechniquePointForFacility(pointCost / days);
+                    }
+                    PlanFacilityKind = nextLevel;
+                    PlanUpgradeFacilityId = facility.ID;
+                    return true;
+                }
+            }
+
             var allFacilityKinds = commonData.AllFacilityKinds.Values.ToList();
             foreach (var kind in StaticMethods.GetRandomList(allFacilityKinds))
             {
                 var facilityKindLevels = commonData.GroupedFacilityKindLevels.GetValueOrDefault(kind.ID);
-                var facilityLevel = facilityKindLevels.FirstOrDefault();
+                var facilityLevel = facilityKindLevels?.FirstOrDefault();
 
                 if (facilityLevel == null) continue;
                 
@@ -1473,6 +1518,7 @@ namespace GameObjects
                         BelongedFaction.SaveTechniquePointForFacility(pointCost / days);
                     }
                     PlanFacilityKind = facilityLevel;
+                    PlanUpgradeFacilityId = -1;
                     return true;
                 }
             }
@@ -1487,30 +1533,63 @@ namespace GameObjects
                 if (PlanFacilityKind != null && BelongedFaction != null)
                 {
                     var pointCost = PlanFacilityKind.PointCost;
-
                     var factionTechiquePoint = BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility;
 
-                    if (Technology >= PlanFacilityKind.TechnologyNeeded && PlanFacilityKind.PositionOccupied <= FacilityPositionLeft)
+                    if (PlanUpgradeFacilityId >= 0)
                     {
-                        if (Fund >= PlanFacilityKind.FundCost && factionTechiquePoint >= pointCost)
+                        var planTarget = Facilities.FirstOrDefault(x => x.ID == PlanUpgradeFacilityId);
+                        int extraSpace = planTarget != null ? GetUpgradeExtraSpace(planTarget, PlanFacilityKind) : int.MaxValue;
+                        if (planTarget != null
+                            && planTarget.NextLevel == PlanFacilityKind
+                            && Technology >= PlanFacilityKind.TechnologyNeeded
+                            && extraSpace <= FacilityPositionLeft
+                            && Condition.CheckConditionList(PlanFacilityKind.Conditions, this))
                         {
-                            BelongedFaction.DepositTechniquePointForFacility(pointCost);
-                            BeginToBuildAFacility(PlanFacilityKind);
-                            PlanFacilityKind = null;
+                            if (Fund >= PlanFacilityKind.FundCost && factionTechiquePoint >= pointCost)
+                            {
+                                BelongedFaction.DepositTechniquePointForFacility(pointCost);
+                                BeginToUpgradeFacility(planTarget, PlanFacilityKind);
+                                PlanFacilityKind = null;
+                                PlanUpgradeFacilityId = -1;
+                            }
+                            else if (GameObject.GetChance(33) && factionTechiquePoint < pointCost && PlanFacilityKind.Days > 0)
+                            {
+                                BelongedFaction.SaveTechniquePointForFacility(pointCost / PlanFacilityKind.Days);
+                            }
                         }
-                        else if (GameObject.GetChance(33) && factionTechiquePoint < pointCost)
+                        else
                         {
-                            BelongedFaction.SaveTechniquePointForFacility(pointCost / PlanFacilityKind.Days);
+                            PlanFacilityKind = null;
+                            PlanUpgradeFacilityId = -1;
                         }
                     }
                     else
                     {
-                        PlanFacilityKind = null;
+                        if (Technology >= PlanFacilityKind.TechnologyNeeded && PlanFacilityKind.PositionOccupied <= FacilityPositionLeft)
+                        {
+                            if (Fund >= PlanFacilityKind.FundCost && factionTechiquePoint >= pointCost)
+                            {
+                                BelongedFaction.DepositTechniquePointForFacility(pointCost);
+                                BeginToBuildAFacility(PlanFacilityKind);
+                                PlanFacilityKind = null;
+                                PlanUpgradeFacilityId = -1;
+                            }
+                            else if (GameObject.GetChance(33) && factionTechiquePoint < pointCost && PlanFacilityKind.Days > 0)
+                            {
+                                BelongedFaction.SaveTechniquePointForFacility(pointCost / PlanFacilityKind.Days);
+                            }
+                        }
+                        else
+                        {
+                            PlanFacilityKind = null;
+                            PlanUpgradeFacilityId = -1;
+                        }
                     }
 
                     if (PlanFacilityKind != null && PlanFacilityKind.FundCost > FundCeiling / 2)
                     {
                         PlanFacilityKind = null;
+                        PlanUpgradeFacilityId = -1;
                     }
                 }
                 else
@@ -1570,13 +1649,102 @@ namespace GameObjects
                         DemolishFacility(facilityToRemove);
                     }
 
-                    //choose facilities
+                    // 选择新建设施或升级已有设施
                     double maxValue = double.MinValue;
                     FacilityKindLevel toBuild = null;
+                    Facility toUpgrade = null;
                     var toDestroy = new List<Facility>();
                     var realToDestroy = new List<Facility>();
 
                     var commonData = Session.Current.Scenario.GameCommonData;
+
+                    void EvaluateCandidate(FacilityKindLevel candidateLevel, Facility upgradeTarget)
+                    {
+                        int deltaMaintenance = upgradeTarget != null
+                            ? Math.Max(0, candidateLevel.MaintenanceCost - upgradeTarget.MaintenanceCost)
+                            : candidateLevel.MaintenanceCost;
+
+                        if ((deltaMaintenance + FacilityMaintenanceCost) * 30 + 2000 > ExpectedFund && !candidateLevel.IsProfitable) return;
+
+                        if (candidateLevel.FundCost > FundCeiling / 2) return;
+
+                        float value = candidateLevel.AiValue(this, forExisting: upgradeTarget != null);
+                        foreach (var (condition, weight) in candidateLevel.AIBuildConditionWeight)
+                        {
+                            if (condition.CheckCondition(this))
+                            {
+                                value *= weight;
+                            }
+                        }
+
+                        if (value <= 0 || ExpectedFund == 0) return;
+
+                        int fundMonthToWait = (candidateLevel.FundCost - (Fund - EnoughFund)) / ExpectedFund + 1;
+                        if (!(value > maxValue && GameObject.GetChance((int)(100 - fundMonthToWait * Session.Parameters.AIFacilityFundMonthWaitParam)) && Fund - candidateLevel.FundCost > EnoughFund))
+                        {
+                            return;
+                        }
+
+                        int neededSpace = upgradeTarget != null
+                            ? GetUpgradeExtraSpace(upgradeTarget, candidateLevel)
+                            : candidateLevel.PositionOccupied;
+
+                        if (FacilityPositionLeft < neededSpace)
+                        {
+                            var maxFacilityPosition = GetMaxPositionOccupied();
+
+                            if (BelongedSection != null && BelongedSection.AIDetail != null && BelongedSection.AIDetail.AllowFacilityRemoval && FacilityPositionLeft < maxFacilityPosition)
+                            {
+                                int fpl = FacilityPositionLeft;
+                                toDestroy.Clear();
+
+                                var removableFacilities = Facilities
+                                    .Where(f => f != upgradeTarget && CanRemoveFacility(f) && (f.rongna == 0 || f.Influences.Count > 0))
+                                    .Select(f =>
+                                    {
+                                        float existingVal = f.AiValue(this);
+                                        foreach (var (cond, w) in f.AIBuildConditionWeight)
+                                        {
+                                            if (cond.CheckCondition(this))
+                                            {
+                                                existingVal *= w;
+                                            }
+                                        }
+                                        return (Facility: f, Value: existingVal);
+                                    })
+                                    .OrderBy(x => x.Value)
+                                    .ToList();
+
+                                foreach (var entry in removableFacilities)
+                                {
+                                    if (value > entry.Value * Session.Parameters.AIFacilityDestroyValueRate)
+                                    {
+                                        toDestroy.Add(entry.Facility);
+                                        fpl += entry.Facility.PositionOccupied;
+                                        if (fpl >= neededSpace)
+                                        {
+                                            break;
+                                        }
+                                    }
+                                }
+
+                                if (fpl >= neededSpace)
+                                {
+                                    maxValue = value;
+                                    toBuild = candidateLevel;
+                                    toUpgrade = upgradeTarget;
+                                    realToDestroy = new List<Facility>(toDestroy);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            maxValue = value;
+                            toBuild = candidateLevel;
+                            toUpgrade = upgradeTarget;
+                            realToDestroy.Clear();
+                        }
+                    }
 
                     foreach (var item in commonData.GroupedFacilityKindLevels)
                     {
@@ -1585,104 +1753,50 @@ namespace GameObjects
                         if (facilityLevel == null) continue;
 
                         if (facilityLevel.IsExtension || !facilityLevel.CanBuild(this) || (facilityLevel.ConcubineCapacity > 0 && facilityLevel.Influences.Count == 0)) continue;
-              
-                        if ((facilityLevel.MaintenanceCost + FacilityMaintenanceCost) * 30 + 2000 > ExpectedFund && !facilityLevel.IsProfitable) continue;
 
-                        if (facilityLevel.FundCost > FundCeiling / 2) continue;
-
-                        float value = facilityLevel.AiValue(this);
-                        foreach (var (condition, weight) in facilityLevel.AIBuildConditionWeight)
-                        {
-                            if (condition.CheckCondition(this))
-                            {
-                                value *= weight;
-                            }
-                        }
-                        if (value > 0 && ExpectedFund != 0)
-                        {
-                            int fundMonthToWait = (facilityLevel.FundCost - (Fund - EnoughFund)) / ExpectedFund + 1;
-                            if (value > maxValue && GameObject.GetChance((int)(100 - fundMonthToWait * Session.Parameters.AIFacilityFundMonthWaitParam)) && Fund - facilityLevel.FundCost > EnoughFund)
-                            {
-                                if (FacilityPositionLeft < facilityLevel.PositionOccupied)
-                                {
-                                    var maxFacilityPosition = GetMaxPositionOccupied();
-
-                                    if (BelongedSection != null && BelongedSection.AIDetail != null && BelongedSection.AIDetail.AllowFacilityRemoval && FacilityPositionLeft < maxFacilityPosition)
-                                    {
-                                        int fpl = FacilityPositionLeft;
-                                        toDestroy.Clear();
-
-                                        var removableFacilities = Facilities
-                                            .Where(f => CanRemoveFacility(f) && (f.rongna == 0 || f.Influences.Count > 0))
-                                            .Select(f =>
-                                            {
-                                                float existingVal = f.AiValue(this);
-                                                foreach (var (cond, w) in f.AIBuildConditionWeight)
-                                                {
-                                                    if (cond.CheckCondition(this))
-                                                    {
-                                                        existingVal *= w;
-                                                    }
-                                                }
-                                                return (Facility: f, Value: existingVal);
-                                            })
-                                            .OrderBy(x => x.Value)
-                                            .ToList();
-
-                                        foreach (var entry in removableFacilities)
-                                        {
-                                            if (value > entry.Value * Session.Parameters.AIFacilityDestroyValueRate)
-                                            {
-                                                toDestroy.Add(entry.Facility);
-                                                fpl += entry.Facility.PositionOccupied;
-                                                if (fpl >= facilityLevel.PositionOccupied)
-                                                {
-                                                    break;
-                                                }
-                                            }
-                                        }
-
-                                        if (fpl >= facilityLevel.PositionOccupied)
-                                        {
-                                            maxValue = value;
-                                            toBuild = facilityLevel;
-                                            realToDestroy = new List<Facility>(toDestroy);
-                                        }
-                                        else
-                                        {
-                                            continue;
-                                        }
-                                    } else
-                                    {
-                                        continue;
-                                    }
-                                }
-                                else
-                                {
-                                    maxValue = value;
-                                    toBuild = facilityLevel;
-                                    realToDestroy.Clear();
-                                }
-                            }
-                        }
+                        EvaluateCandidate(facilityLevel, null);
                     }
+
+                    // 同步评估已有设施的升级候选
+                    foreach (var facility in Facilities)
+                    {
+                        var nextLevel = facility.NextLevel;
+                        if (nextLevel == null) continue;
+
+                        if (nextLevel.IsExtension || !nextLevel.CanUpgrade(this, facility) || (nextLevel.ConcubineCapacity > 0 && nextLevel.Influences.Count == 0)) continue;
+
+                        EvaluateCandidate(nextLevel, facility);
+                    }
+
                     if (toBuild != null)
                     {
                         // 替换更好的设施
                         DemolishFacility(realToDestroy);
 
-                        if (toBuild.PositionOccupied <= FacilityPositionLeft)
+                        int neededSpace = toUpgrade != null
+                            ? GetUpgradeExtraSpace(toUpgrade, toBuild)
+                            : toBuild.PositionOccupied;
+
+                        if (neededSpace <= FacilityPositionLeft)
                         {
-                            //actually build it, or put to plan if fund is not enough
+                            //actually build/upgrade it, or put to plan if fund is not enough
                             if (BelongedFaction != null && Fund >= toBuild.FundCost && BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility >= toBuild.PointCost)
                             {
                                 BelongedFaction.DepositTechniquePointForFacility(toBuild.PointCost);
-                                BeginToBuildAFacility(toBuild);
+                                if (toUpgrade != null)
+                                {
+                                    BeginToUpgradeFacility(toUpgrade, toBuild);
+                                }
+                                else
+                                {
+                                    BeginToBuildAFacility(toBuild);
+                                }
                             }
                             else
                             {
                                 PlanFacilityKind = toBuild;
-                                if (BelongedFaction != null && GameObject.GetChance(33) && BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility < PlanFacilityKind.PointCost)
+                                PlanUpgradeFacilityId = toUpgrade?.ID ?? -1;
+                                if (BelongedFaction != null && GameObject.GetChance(33) && PlanFacilityKind.Days > 0 && BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility < PlanFacilityKind.PointCost)
                                 {
                                     BelongedFaction.SaveTechniquePointForFacility(PlanFacilityKind.PointCost / PlanFacilityKind.Days);
                                 }
@@ -4339,7 +4453,7 @@ namespace GameObjects
         {
             var count = Facilities.Count(x => x.KindID == facilityKindId);
 
-            if (includeBuilding && Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.TryGetValue(BuildingFacility, out var facilityLevel))
+            if (includeBuilding && UpgradingFacilityId < 0 && Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.TryGetValue(BuildingFacility, out var facilityLevel))
             {
                 var buildingCount = facilityLevel.KindId == facilityKindId ? 1 : 0;
 
@@ -4507,6 +4621,7 @@ namespace GameObjects
 
         public void BeginToBuildAFacility(FacilityKindLevel facilityLevel)
         {
+            UpgradingFacilityId = -1;
             BuildingFacility = facilityLevel.Id;
             BuildingDaysLeft = Math.Max(1, (int)(facilityLevel.Days * (1 - facilityConstructionTimeRateDecrease)));
             DecreaseFund(facilityLevel.FundCost);
@@ -4528,17 +4643,63 @@ namespace GameObjects
              */
             PlanFacilityKind = null;
             PlanFacilityKindID = -1;
+            PlanUpgradeFacilityId = -1;
             ExtensionInterface.call("StartBuildFacility", new Object[] { Session.Current.Scenario, this, facilityLevel });
+        }
+
+        public int GetUpgradeExtraSpace(Facility facility, FacilityKindLevel nextLevel)
+        {
+            if (facility == null || nextLevel == null) return 0;
+            return Math.Max(0, nextLevel.PositionOccupied - facility.PositionOccupied);
+        }
+
+        public bool CanUpgradeFacility(Facility facility)
+        {
+            if (BuildingFacility >= 0 || facility == null || !Facilities.Contains(facility)) return false;
+            var nextLevel = facility.NextLevel;
+            if (nextLevel == null) return false;
+            int extraSpace = GetUpgradeExtraSpace(facility, nextLevel);
+            return nextLevel.CanUpgrade(this, facility)
+                && Fund >= nextLevel.FundCost
+                && FacilityPositionLeft >= extraSpace;
+        }
+
+        public void BeginToUpgradeFacility(Facility facility, FacilityKindLevel nextLevel = null)
+        {
+            if (facility == null || !Facilities.Contains(facility)) return;
+            nextLevel ??= facility.NextLevel;
+            if (nextLevel == null) return;
+
+            UpgradingFacilityId = facility.ID;
+            BuildingFacility = nextLevel.Id;
+            BuildingDaysLeft = Math.Max(1, (int)(nextLevel.Days * (1 - facilityConstructionTimeRateDecrease)));
+            DecreaseFund(nextLevel.FundCost);
+
+            if (BelongedFaction.TechniquePoint < nextLevel.PointCost)
+            {
+                BelongedFaction.DepositTechniquePointForFacility(nextLevel.PointCost - BelongedFaction.TechniquePoint);
+                if (BelongedFaction.TechniquePoint < nextLevel.PointCost)
+                {
+                    BelongedFaction.DepositTechniquePointForTechnique(nextLevel.PointCost - BelongedFaction.TechniquePoint);
+                }
+            }
+            BelongedFaction.DecreaseTechniquePoint(nextLevel.PointCost);
+
+            PlanFacilityKind = null;
+            PlanFacilityKindID = -1;
+            PlanUpgradeFacilityId = -1;
+            ExtensionInterface.call("StartBuildFacility", new Object[] { Session.Current.Scenario, this, nextLevel });
         }
 
         public void StopBuildingFacility()
         {
             if (Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.TryGetValue(BuildingFacility, out var facilityLevel))
             {
-                var fund = (int)(facilityLevel.FundCost * 0.5 * BuildingDaysLeft / facilityLevel.Days);
+                var fund = facilityLevel.Days > 0 ? (int)(facilityLevel.FundCost * 0.5 * BuildingDaysLeft / facilityLevel.Days) : 0;
                 IncreaseFund(fund);
                 BuildingFacility = -1;
                 BuildingDaysLeft = 0;
+                UpgradingFacilityId = -1;
             }
         }
 
@@ -4554,13 +4715,36 @@ namespace GameObjects
             Facilities.Add(facility);
 
             Session.Current.Scenario.Facilities.Add(facility.ID, facility);
-            if (FacilityEnabled)
+            if (FacilityEnabled || facility.MaintenanceCost <= 0)
             {
                 Influence.ApplyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
             }
             
             eventManager.Publish(new FacilityCompletedEvent(this, facility));
             ExtensionInterface.call("BuiltFacility", new Object[] { Session.Current.Scenario, this, facilityLevel });
+        }
+
+        /// <summary>
+        /// 完成设施升级：先移除旧等级影响，替换等级后再施加新等级影响
+        /// </summary>
+        public void UpgradeFacility(Facility facility, FacilityKindLevel nextLevel)
+        {
+            if (facility == null || nextLevel == null) return;
+
+            if (FacilityEnabled || facility.MaintenanceCost <= 0)
+            {
+                Influence.PurifyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
+            }
+
+            facility.UpgradeTo(nextLevel);
+
+            if (FacilityEnabled || facility.MaintenanceCost <= 0)
+            {
+                Influence.ApplyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
+            }
+
+            eventManager.Publish(new FacilityCompletedEvent(this, facility));
+            ExtensionInterface.call("BuiltFacility", new Object[] { Session.Current.Scenario, this, nextLevel });
         }
 
         public bool BuildFacilityAvail()
@@ -5390,8 +5574,21 @@ namespace GameObjects
             BuildingDaysLeft -= 1;
             if (BuildingDaysLeft <= 0 && Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.TryGetValue(BuildingFacility, out var facilityLevel))
             {
-                BuildFacility(facilityLevel);
-                BuildingFacility = -1;
+                if (UpgradingFacilityId >= 0)
+                {
+                    var target = Facilities.FirstOrDefault(x => x.ID == UpgradingFacilityId);
+                    UpgradingFacilityId = -1;
+                    BuildingFacility = -1;
+                    if (target != null)
+                    {
+                        UpgradeFacility(target, facilityLevel);
+                    }
+                }
+                else
+                {
+                    BuildingFacility = -1;
+                    BuildFacility(facilityLevel);
+                }
             }
         }
 
@@ -7323,6 +7520,13 @@ namespace GameObjects
 
             Facilities.Remove(facility);
             Session.Current.Scenario.Facilities.Remove(facility.ID);
+
+            if (facility.ID == UpgradingFacilityId)
+            {
+                BuildingFacility = -1;
+                BuildingDaysLeft = 0;
+                UpgradingFacilityId = -1;
+            }
 
             ExtensionInterface.call("FacilityDemolished", new Object[] { Session.Current.Scenario, this, facility });
         }
@@ -12649,6 +12853,7 @@ namespace GameObjects
             this.ResetAuto();
             this.PlanFacilityKind = null;
             this.PlanFacilityKindID = -1;
+            this.PlanUpgradeFacilityId = -1;
             this.SuspendTroopTransfer = 0;
             if ((faction != null) && Session.Current.Scenario.IsPlayer(faction))
             {
@@ -13676,6 +13881,11 @@ namespace GameObjects
         [DataMember]
         public int BuildingFacility { get; set; }
 
+        [DataMember]
+        public int UpgradingFacilityId { get; set; } = -1;
+
+        public bool IsUpgradingFacility => BuildingFacility >= 0 && UpgradingFacilityId >= 0;
+
         public int CaptiveCount => Captives.Count;
 
         public int ChangeCapitalCost => Session.Parameters.ChangeCapitalCost * AreaCount;
@@ -14001,10 +14211,21 @@ namespace GameObjects
                     positionOccupied += facility.PositionOccupied;
                 }
 
-                // 在建的设施空间
+                // 在建或升级中的设施占用空间
                 if (Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.TryGetValue(BuildingFacility, out var facilityLevel))
                 {
-                    positionOccupied += facilityLevel.PositionOccupied;
+                    if (UpgradingFacilityId >= 0)
+                    {
+                        var upgrading = Facilities.FirstOrDefault(x => x.ID == UpgradingFacilityId);
+                        if (upgrading != null)
+                        {
+                            positionOccupied += GetUpgradeExtraSpace(upgrading, facilityLevel);
+                        }
+                    }
+                    else
+                    {
+                        positionOccupied += facilityLevel.PositionOccupied;
+                    }
                 }
 
                 return FacilityPositionCount - positionOccupied;
@@ -15173,7 +15394,7 @@ namespace GameObjects
 
         public bool CanRemoveFacility(Facility facility)
         {
-            if (facility.IsDemolishable) return false;
+            if (facility.IsDemolishable || facility.ID == UpgradingFacilityId) return false;
             // if (this.Meinvkongjian - GetConcubines().Count < f.Kind.rongna && this.BelongedFaction != null && !this.BelongedFaction.IsAlien) return false;
             return true;
         }

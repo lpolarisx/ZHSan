@@ -283,4 +283,37 @@ public class FacilityKindLevel : GameObject
 
         return true;
     }
+
+    /// <summary>
+    /// 是否可由已有设施升级到当前等级（不含资金、剩余空间差值与在建互斥检查）
+    /// </summary>
+    public bool CanUpgrade(Architecture architecture, Facility currentFacility)
+    {
+        if (architecture == null || currentFacility == null || currentFacility.KindID != KindId || Level <= currentFacility.Level)
+            return false;
+
+        // 建筑总空间不足
+        if (PositionOccupied > 0 && architecture.FacilityPositionCount == 0)
+            return false;
+
+        // 设施人口相关不匹配
+        if (facilityKind.PopulationRelated && !architecture.Kind.HasPopulation)
+            return false;
+
+        // 建筑技术不足
+        if (TechnologyNeeded > architecture.Technology)
+            return false;
+
+        if (!Condition.CheckConditionList(Conditions, architecture))
+            return false;
+
+        var faction = architecture.BelongedFaction;
+
+        // 势力技巧不足
+        var factionPoint = faction != null ? faction.TechniquePoint + faction.TechniquePointForFacility + faction.TechniquePointForTechnique : 0;
+        if (PointCost > factionPoint)
+            return false;
+
+        return true;
+    }
 }

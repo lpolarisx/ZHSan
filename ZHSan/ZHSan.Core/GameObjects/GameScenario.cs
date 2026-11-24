@@ -2875,7 +2875,9 @@ namespace GameObjects
                 facilityLevel.Influences = StaticMethods.LoadFromString(allInfluences, facilityLevel.InfluencesString).Values.ToList();
                 facilityLevel.Conditions = StaticMethods.LoadFromString(allConditions, facilityLevel.ConditionTableString).Values.ToList();
             }
-            commonData.GroupedFacilityKindLevels = commonData.AllFacilityKindLevels.Values.GroupBy(x => x.KindId).ToDictionary(g => g.Key, g => g.ToList());
+            commonData.GroupedFacilityKindLevels = commonData.AllFacilityKindLevels.Values
+                .GroupBy(x => x.KindId)
+                .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Level).ToList());
 
             foreach (var technique in commonData.AllTechniques.Values)
             {

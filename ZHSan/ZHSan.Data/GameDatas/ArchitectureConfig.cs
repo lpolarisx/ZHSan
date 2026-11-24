@@ -110,6 +110,8 @@ public class ArchitectureConfig : BaseConfig
 
     public int BuildingFacility { get; set; }
 
+    public int UpgradingFacilityId { get; set; } = -1;
+
     public int Commerce { get; set; }
 
     public int Domination { get; set; }

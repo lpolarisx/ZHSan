@@ -21,6 +21,30 @@ namespace GameObjects
 
         public int LevelId { get; set; }
 
+        public int Level => facilityLevel?.Level ?? 1;
+
+        public FacilityKindLevel CurrentLevel => facilityLevel;
+
+        public FacilityKindLevel NextLevel
+        {
+            get
+            {
+                if (facilityLevel == null) return null;
+                var levels = Session.Current.Scenario.GameCommonData.GroupedFacilityKindLevels.GetValueOrDefault(facilityLevel.KindId);
+                return levels?.OrderBy(x => x.Level).FirstOrDefault(x => x.Level > facilityLevel.Level);
+            }
+        }
+
+        /// <summary>
+        /// 升级到指定等级
+        /// </summary>
+        public void UpgradeTo(FacilityKindLevel nextLevel)
+        {
+            if (nextLevel == null) return;
+            LevelId = nextLevel.Id;
+            Endurance = nextLevel.Endurance;
+        }
+
         /// <summary>
         /// 耐久
         /// </summary>

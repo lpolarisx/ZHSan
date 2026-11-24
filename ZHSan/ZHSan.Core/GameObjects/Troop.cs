@@ -8760,6 +8760,7 @@ namespace GameObjects
 
                 currentArchitecture.BuildingFacility = -1;
                 currentArchitecture.BuildingDaysLeft = 0;
+                currentArchitecture.UpgradingFacilityId = -1;
                 currentArchitecture.RemoveAllInformations();
                 if (currentArchitecture.IsCapital)
                 {

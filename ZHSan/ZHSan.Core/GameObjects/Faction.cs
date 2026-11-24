@@ -1464,6 +1464,7 @@ namespace GameObjects
                                 else
                                 {
                                     buildAt.PlanFacilityKind = hougong;
+                                    buildAt.PlanUpgradeFacilityId = -1;
                                     if (GameObject.GetChance(0x21) && ((buildAt.BelongedFaction.TechniquePoint + buildAt.BelongedFaction.TechniquePointForFacility) < buildAt.PlanFacilityKind.PointCost))
                                     {
                                         buildAt.BelongedFaction.SaveTechniquePointForFacility(buildAt.PlanFacilityKind.PointCost / buildAt.PlanFacilityKind.Days);
