@@ -2672,15 +2672,15 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     break;
                 case Difficulty.easy:
 
-                    this.nstDianNaoZiJing1.NowNumber = 1.0f;
+                    this.nstDianNaoZiJing1.NowNumber = 1.5f;
                     this.nstDianNaoLiangCao1.NowNumber = 1.0f;
                     this.nstDianNaoShangHai1.NowNumber = 1.0f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.0f;
                     this.nstDianNaoFangYu1.NowNumber = 1.0f;
-                    this.nstDianNaoZhengBing1.NowNumber = 1.0f;
-                    this.nstDianNaoXunLian1.NowNumber = 1.0f;
+                    this.nstDianNaoZhengBing1.NowNumber = 1.2f;
+                    this.nstDianNaoXunLian1.NowNumber = 1.3f;
                     this.nstDianNaoWuJiangJingYan1.NowNumber = 1.0f;
-                    this.nstDianNaoBuDuiJingYan1.NowNumber = 1.0f;
+                    this.nstDianNaoBuDuiJingYan1.NowNumber = 1.5f;
                     this.nstDianNaoKangJi1.NowNumber = 0;
                     this.nstDianNaoKangWei1.NowNumber = 0;
                     this.nstDianNaoZiJing2.NowNumber = 0.0f;
@@ -2691,7 +2691,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.nstDianNaoZhengBing2.NowNumber = 0.0f;
                     this.nstDianNaoXunLian2.NowNumber = 0.0f;
                     this.nstDianNaoWuJiangJingYan2.NowNumber = 0.0f;
-                    this.nstDianNaoBuDuiJingYan2.NowNumber = 0.0f;
+                    this.nstDianNaoBuDuiJingYan2.NowNumber = 0.02f;
                     this.nstDianNaoKangJi2.NowNumber = 0.0f;
                     this.nstDianNaoKangWei2.NowNumber = 0.0f;
 
@@ -2722,25 +2722,25 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 case Difficulty.normal:
 
                     this.nstDianNaoZiJing1.NowNumber = 3.0f;
-                    this.nstDianNaoLiangCao1.NowNumber = 3.0f;
-                    this.nstDianNaoShangHai1.NowNumber = 1.2f;
+                    this.nstDianNaoLiangCao1.NowNumber = 2.0f;
+                    this.nstDianNaoShangHai1.NowNumber = 1.1f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.0f;
-                    this.nstDianNaoFangYu1.NowNumber = 1.2f;
-                    this.nstDianNaoZhengBing1.NowNumber = 1.5f;
-                    this.nstDianNaoXunLian1.NowNumber = 1.5f;
+                    this.nstDianNaoFangYu1.NowNumber = 1.1f;
+                    this.nstDianNaoZhengBing1.NowNumber = 1.8f;
+                    this.nstDianNaoXunLian1.NowNumber = 1.8f;
                     this.nstDianNaoWuJiangJingYan1.NowNumber = 1.0f;
-                    this.nstDianNaoBuDuiJingYan1.NowNumber = 2.0f;
+                    this.nstDianNaoBuDuiJingYan1.NowNumber = 2.5f;
                     this.nstDianNaoKangJi1.NowNumber = 0f;
                     this.nstDianNaoKangWei1.NowNumber = 0f;
                     this.nstDianNaoZiJing2.NowNumber = 0.05f;
-                    this.nstDianNaoLiangCao2.NowNumber = 0.05f;
+                    this.nstDianNaoLiangCao2.NowNumber = 0.03f;
                     this.nstDianNaoShangHai2.NowNumber = 0.005f;
                     this.nstDianNaoBuDuiGongJi2.NowNumber = 0.0f;
                     this.nstDianNaoFangYu2.NowNumber = 0.01f;
                     this.nstDianNaoZhengBing2.NowNumber = 0.05f;
                     this.nstDianNaoXunLian2.NowNumber = 0.05f;
                     this.nstDianNaoWuJiangJingYan2.NowNumber = 0.0f;
-                    this.nstDianNaoBuDuiJingYan2.NowNumber = 0.02f;
+                    this.nstDianNaoBuDuiJingYan2.NowNumber = 0.05f;
                     this.nstDianNaoKangJi2.NowNumber = 0.0f;
                     this.nstDianNaoKangWei2.NowNumber = 0.0f;
 
@@ -2774,14 +2774,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 case Difficulty.hard:
 
                     this.nstDianNaoZiJing1.NowNumber = 5.0f;
-                    this.nstDianNaoLiangCao1.NowNumber = 5.0f;
+                    this.nstDianNaoLiangCao1.NowNumber = 3.0f;
                     this.nstDianNaoShangHai1.NowNumber = 1.5f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.2f;
                     this.nstDianNaoFangYu1.NowNumber = 1.5f;
                     this.nstDianNaoZhengBing1.NowNumber = 3.0f;
                     this.nstDianNaoXunLian1.NowNumber = 3.0f;
                     this.nstDianNaoWuJiangJingYan1.NowNumber = 1.0f;
-                    this.nstDianNaoBuDuiJingYan1.NowNumber = 3.0f;
+                    this.nstDianNaoBuDuiJingYan1.NowNumber = 3.5f;
                     this.nstDianNaoKangJi1.NowNumber = 0f;
                     this.nstDianNaoKangWei1.NowNumber = 0f;
                     this.nstDianNaoZiJing2.NowNumber = 0.05f;

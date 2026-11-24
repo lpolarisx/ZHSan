@@ -2396,7 +2396,7 @@ namespace GameObjects
 
                     bool needRecruit = false;
                     bool lotsOfPopulation = GameObject.GetChance((int)((((float)this.Population / (float)this.PopulationCeiling) * 100f - 50f) * 2.5));
-                    if ((recentlyAttacked || this.BelongedFaction.PlanTechniqueArchitecture != this) && _architectureKind.HasPopulation && ((recentlyAttacked || GameObject.Random((int)this.BelongedFaction.Leader.StrategyTendency + 1) == 0) && this.RecruitmentAvail()))
+                    if ((recentlyAttacked || !IsBlockedByPlanTechnique(2000, true)) && _architectureKind.HasPopulation && ((recentlyAttacked || GameObject.Random((int)this.BelongedFaction.Leader.StrategyTendency + 1) == 0) && this.RecruitmentAvail()))
                     {
                         if (this.ArmyScale < this.FewArmyScale || lotsOfPopulation)
                         {
@@ -2474,6 +2474,167 @@ namespace GameObjects
             }
         }
 
+        private static bool IsBasicLowTierKind(MilitaryKind mk)
+        {
+            return mk != null
+                && !mk.IsTransport
+                && mk.Type != MilitaryType.Navy
+                && mk.Type != MilitaryType.SiegeEquipment
+                && mk.Merit <= 20;
+        }
+
+        private bool IsKindLinkCompatible(MilitaryKind mk)
+        {
+            if (mk == null || mk.IsTransport) return false;
+            if (mk.Type == MilitaryType.Navy && this.AIWaterLinks.Count == 0) return false;
+            if (mk.Type != MilitaryType.Navy && this.AILandLinks.Count == 0) return false;
+            return true;
+        }
+
+        private bool HasCreatableEliteMilitaryKind()
+        {
+            if (BelongedFaction == null) return false;
+
+            foreach (var mk in privateMilitaryKinds.Values)
+            {
+                if (IsKindLinkCompatible(mk)
+                    && mk.Type != MilitaryType.Navy
+                    && mk.Type != MilitaryType.SiegeEquipment
+                    && mk.Merit >= 50
+                    && mk.CreateAvail(this))
+                {
+                    return true;
+                }
+            }
+
+            foreach (var mk in BelongedFaction.AvailableMilitaryKinds.Values)
+            {
+                if (IsKindLinkCompatible(mk)
+                    && mk.Type != MilitaryType.Navy
+                    && mk.Type != MilitaryType.SiegeEquipment
+                    && mk.Merit >= 50
+                    && mk.CreateAvail(this))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public int GetDesiredPrivateEliteFund()
+        {
+            if (BelongedFaction == null || !_architectureKind.HasPopulation || Population <= RecruitmentPopulationBoundary)
+            {
+                return 0;
+            }
+
+            int minCost = int.MaxValue;
+            foreach (var mk in privateMilitaryKinds.Values)
+            {
+                if (mk == null || mk.IsShell || !IsKindLinkCompatible(mk)) continue;
+                if (mk.Type == MilitaryType.Navy || mk.Type == MilitaryType.SiegeEquipment) continue;
+                if (mk.Merit < 80) continue;
+                if (BelongedFaction.IsMilitaryKindOverLimit(mk.ID)) continue;
+                if (mk.RecruitLimit > 15 && EffectiveMilitaryCount >= 3) continue;
+                if (Technology < mk.CreateTechnology) continue;
+                if (mk.CreateBesideWater && !IsBesideWater) continue;
+                if (!mk.CheckConditions(this)) continue;
+
+                int cost = (int)(mk.CreateCost * mk.GetRateOfNewMilitary(this));
+                if (cost > 0 && cost < minCost)
+                {
+                    minCost = cost;
+                }
+            }
+
+            return minCost == int.MaxValue ? 0 : minCost;
+        }
+
+        private bool IsFactionOverMilitaryCap()
+        {
+            if (BelongedFaction == null || BelongedFaction.IsAlien) return false;
+
+            int factionCombatCount = 0;
+            foreach (var military in BelongedFaction.Militaries)
+            {
+                if (!military.IsTransport)
+                {
+                    factionCombatCount++;
+                }
+            }
+
+            int maxRecommendedSquads = Math.Max(4, (int)(BelongedFaction.PersonCount * 1.2f));
+            return factionCombatCount >= maxRecommendedSquads;
+        }
+
+        private bool ShouldRestrictBasicMilitaryCreation(bool recentlyAttacked, int unfullArmyCount)
+        {
+            if (recentlyAttacked || this.HasHostileTroopsInView() || this.EffectiveMilitaryCount == 0)
+            {
+                return false;
+            }
+
+            int combatCount = 0;
+            float totalFillRate = 0f;
+            foreach (var military in Militaries)
+            {
+                if (military.IsTransport || military.Kind == null || military.Kind.MaxScale <= 0) continue;
+                combatCount++;
+                totalFillRate += (float)military.Quantity / military.Kind.MaxScale;
+            }
+
+            if (combatCount > 0 && (unfullArmyCount >= 1 || (totalFillRate / combatCount) < 0.70f))
+            {
+                return true;
+            }
+
+            return IsFactionOverMilitaryCap();
+        }
+
+        private int GetReservedPlanTechniqueFund()
+        {
+            if (BelongedFaction == null
+                || BelongedFaction.PlanTechniqueArchitecture != this
+                || BelongedFaction.PlanTechnique == null)
+            {
+                return 0;
+            }
+
+            if (BelongedFaction.Reputation < BelongedFaction.getTechniqueActualReputation(BelongedFaction.PlanTechnique)
+                || BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForTechnique < BelongedFaction.getTechniqueActualPointCost(BelongedFaction.PlanTechnique))
+            {
+                return 0;
+            }
+
+            return BelongedFaction.getTechniqueActualFundCost(BelongedFaction.PlanTechnique);
+        }
+
+        private bool IsBlockedByPlanTechnique(int extraFundCost = 0, bool checkTechniquePoint = false)
+        {
+            int reservedFund = GetReservedPlanTechniqueFund();
+            if (reservedFund <= 0)
+            {
+                return false;
+            }
+
+            if (this.Fund - extraFundCost < reservedFund)
+            {
+                return true;
+            }
+
+            if (checkTechniquePoint && BelongedFaction != null && BelongedFaction.PlanTechnique != null)
+            {
+                int reservedPoint = BelongedFaction.getTechniqueActualPointCost(BelongedFaction.PlanTechnique);
+                if (BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForTechnique < reservedPoint + 5000)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private void AIRecruitMilitary()
         {
             bool flag2 = RecentlyAttacked > 0;
@@ -2481,7 +2642,7 @@ namespace GameObjects
             float strategyRate = 1 + (int)BelongedFaction.Leader.StrategyTendency * 0.5f;
             float recruitmentPopulation = RecruitmentPopulationBoundary * strategyRate + GameObject.Random(RecruitmentPopulationBoundary);
 
-            if ((_architectureKind.HasPopulation && (flag2 || BelongedFaction.PlanTechniqueArchitecture != this)) 
+            if ((_architectureKind.HasPopulation && (flag2 || !IsBlockedByPlanTechnique())) 
                 && (flag2 || Population > recruitmentPopulation))
             {
                 int unfullArmyCount = 0;
@@ -2502,6 +2663,9 @@ namespace GameObjects
                     }
                 }
 
+                bool hasCreatableElite = HasCreatableEliteMilitaryKind();
+                bool allowBasic = !ShouldRestrictBasicMilitaryCreation(flag2, unfullArmyCount);
+
                 int unfullArmyCountThreshold;
                 if (this.IsFoodAbundant && this.IsFundAbundant)
                 {
@@ -2512,16 +2676,26 @@ namespace GameObjects
                 {
                     unfullArmyCountThreshold = 1;
                 }
+
+                if (!flag2 && !hasCreatableElite && unfullArmyCountThreshold > 1)
+                {
+                    unfullArmyCountThreshold = 1;
+                }
+                else if (hasCreatableElite && unfullArmyCount >= unfullArmyCountThreshold && unfullArmyCount <= 2)
+                {
+                    unfullArmyCountThreshold = unfullArmyCount + 1;
+                }
+
                 if (unfullArmyCount < unfullArmyCountThreshold)
                 {
                     if (this.AIWaterLinks.Count > 0 && this.IsBesideWater && this.HasShuijunMilitaryKind() && 
                         (this.EffectiveMilitaryCount == 0 || GameObject.GetChance((int)(100 - this.ShuijunMilitaryCount / (double)this.EffectiveMilitaryCount * 100))))
                     {
-                        this.AIRecruitment(true, false);
+                        this.AIRecruitment(true, false, allowBasic);
                     }
                     else if (this.AILandLinks.Count <= 0)
                     {
-                        this.AIRecruitment(true, false);
+                        this.AIRecruitment(true, false, allowBasic);
                     }
                     else
                     {
@@ -2537,7 +2711,7 @@ namespace GameObjects
                         int besideWaterCount = IsBesideWater ? 6 : 3;
                         bool siege = siegeCount < Militaries.Count / besideWaterCount;
 
-                        AIRecruitment(false, siege);
+                        AIRecruitment(false, siege, allowBasic);
                     }
                 }
             }
@@ -3198,24 +3372,27 @@ namespace GameObjects
                 Dictionary<MilitaryKind, float> upgradable = new Dictionary<MilitaryKind, float>();
                 foreach (MilitaryKind mk in candidates)
                 {
-                    if (military.Kind.LevelUpAvail(this))
+                    if (military.Kind.LevelUpAvail(this) && mk.CheckConditions(this))
                     {
                         float weight = 1;
-                        foreach (KeyValuePair<Condition, float> c in military.Kind.AIUpgradeArchitectureConditionWeight)
+                        foreach (KeyValuePair<Condition, float> c in mk.AIUpgradeArchitectureConditionWeight)
                         {
                             if (c.Key.CheckCondition(this))
                             {
                                 weight *= c.Value;
                             }
                         }
-                        foreach (KeyValuePair<Condition, float> c in military.Kind.AIUpgradeLeaderConditionWeight)
+                        if (military.Leader != null)
                         {
-                            if (c.Key.CheckCondition(military.Leader))
+                            foreach (KeyValuePair<Condition, float> c in mk.AIUpgradeLeaderConditionWeight)
                             {
-                                weight *= c.Value;
+                                if (c.Key.CheckCondition(military.Leader))
+                                {
+                                    weight *= c.Value;
+                                }
                             }
                         }
-                        weight *= military.Kind.Merit;
+                        weight *= Math.Max(1, mk.Merit);
                         upgradable.Add(mk, weight);
                     }
                 }
@@ -3229,28 +3406,40 @@ namespace GameObjects
             bool merged = false;
 
             var mergerMilitaries = GetMergeMilitaryList();
-            mergerMilitaries.Sort((a, b) => b.LeaderFightingForce.CompareTo(a.LeaderFightingForce));
+            mergerMilitaries.Sort((a, b) =>
+            {
+                int cmp = b.Experience.CompareTo(a.Experience);
+                if (cmp != 0) return cmp;
+                cmp = b.LeaderFightingForce.CompareTo(a.LeaderFightingForce);
+                if (cmp != 0) return cmp;
+                return b.Quantity.CompareTo(a.Quantity);
+            });
             
             foreach (var military in mergerMilitaries)
             {
                 var militaries = GetBeMergedMilitaryList(military);
-                militaries.Sort((a, b) => a.LeaderFightingForce.CompareTo(b.LeaderFightingForce));
-              
+                militaries.Sort((a, b) =>
+                {
+                    int cmp = a.Experience.CompareTo(b.Experience);
+                    if (cmp != 0) return cmp;
+                    cmp = a.LeaderFightingForce.CompareTo(b.LeaderFightingForce);
+                    if (cmp != 0) return cmp;
+                    return a.Quantity.CompareTo(b.Quantity);
+                });
+
+                // 优先完全合并以精简编队数量
                 foreach (var otherMilitary in militaries)
                 {
+                    if (otherMilitary.FollowedLeaderID >= 0 && otherMilitary.FollowedLeaderID != military.FollowedLeaderID) continue;
+                    if (otherMilitary.Experience > military.Experience && otherMilitary.Quantity > military.Quantity) continue;
+
                     int delta = military.Quantity + otherMilitary.Quantity - military.Kind.MaxScale;
-
-                    if (delta > 0) continue; 
-
-                    // if (increment > 0)
-                    // {
-                    //     this.IncreasePopulation(increment);
-                    //     this.IncreaseMilitaryPopulation(increment);
-                    // }
+                    if (delta > 0) continue;
 
                     int leaderExperience = otherMilitary.LeaderID == military.LeaderID ? otherMilitary.LeaderExperience : 0;
                     military.IncreaseQuantity(otherMilitary.Quantity, otherMilitary.Morale, otherMilitary.Combativity, otherMilitary.Experience, leaderExperience);
 
+                    otherMilitary.StopRecruitment();
                     RemoveMilitary(otherMilitary);
                     BelongedFaction.RemoveMilitary(otherMilitary);
                     Session.Current.Scenario.Militaries.Remove(otherMilitary.ID);
@@ -3259,6 +3448,74 @@ namespace GameObjects
                 }
 
                 if (merged) break;
+
+                // 无法完全合并时，允许将低经验残队部分并入主力队以先凑出满编
+                foreach (var otherMilitary in militaries)
+                {
+                    if (otherMilitary.Quantity <= 0) continue;
+                    if (otherMilitary.FollowedLeaderID >= 0 && otherMilitary.FollowedLeaderID != military.FollowedLeaderID) continue;
+                    if (otherMilitary.Experience > military.Experience) continue;
+
+                    int transferQty = Math.Min(otherMilitary.Quantity, military.Kind.MaxScale - military.Quantity);
+                    if (transferQty <= 0) continue;
+
+                    int leaderExperience = otherMilitary.LeaderID == military.LeaderID ? otherMilitary.LeaderExperience : 0;
+                    military.IncreaseQuantity(transferQty, otherMilitary.Morale, otherMilitary.Combativity, otherMilitary.Experience, leaderExperience);
+
+                    if (transferQty >= otherMilitary.Quantity)
+                    {
+                        otherMilitary.StopRecruitment();
+                        RemoveMilitary(otherMilitary);
+                        BelongedFaction.RemoveMilitary(otherMilitary);
+                        Session.Current.Scenario.Militaries.Remove(otherMilitary.ID);
+                    }
+                    else
+                    {
+                        otherMilitary.DecreaseQuantity(transferQty);
+                    }
+                    merged = true;
+                    break;
+                }
+
+                if (merged) break;
+            }
+
+            // 汰旧换新：和平期清理无经验残编 T1 杂兵，腾出兵役与名额
+            if (!merged
+                && BelongedFaction != null
+                && !BelongedFaction.IsAlien
+                && !Session.Current.Scenario.IsPlayer(BelongedFaction)
+                && _architectureKind.HasPopulation
+                && !HasHostileTroopsInView()
+                && RecentlyAttacked <= 0
+                && EffectiveMilitaryCount > 1)
+            {
+                bool shouldTrimLowTier = HasCreatableEliteMilitaryKind()
+                    || EffectiveMilitaryCount >= 3
+                    || IsFactionOverMilitaryCap();
+                int currentYear = Session.Current.Scenario.Date.Year;
+
+                Military toDisband = null;
+                foreach (var military in Militaries)
+                {
+                    if (!IsBasicLowTierKind(military.Kind)) continue;
+                    if (military.Experience > 0 || military.InjuryQuantity > 0) continue;
+                    if (military.FollowedLeaderID >= 0 || military.RecruitmentPerson != null) continue;
+
+                    bool staleEmpty = military.Quantity == 0 && military.YearCreated < currentYear;
+                    bool lowResidual = shouldTrimLowTier && military.Quantity > 0 && military.Quantity < military.Kind.MaxScale * 0.2f;
+                    if (!staleEmpty && !lowResidual) continue;
+
+                    if (toDisband == null || military.Quantity < toDisband.Quantity)
+                    {
+                        toDisband = military;
+                    }
+                }
+
+                if (toDisband != null)
+                {
+                    DisbandMilitary(toDisband);
+                }
             }
         }
 
@@ -3338,7 +3595,7 @@ namespace GameObjects
             }
         }
 
-        private void AIRecruitment(bool water, bool siege)
+        private void AIRecruitment(bool water, bool siege, bool allowBasic = true)
         {
             if (Session.Current.Scenario.IsPlayer(this.BelongedFaction) && this.BelongedSection != null  && this.BelongedSection.AIDetail .AutoRun && !this.BelongedSection.AIDetail.AllowNewMilitary) return;
 
@@ -3352,14 +3609,18 @@ namespace GameObjects
                 Dictionary<MilitaryKind, float> allMilitaries = new Dictionary<MilitaryKind, float>();
                 var allMilitaries2 = new List<MilitaryKind>();
 
+                int reservedTechFund = this.RecentlyAttacked > 0 || this.HasHostileTroopsInView() ? 0 : GetReservedPlanTechniqueFund();
+
                 using (enumerator = BelongedFaction.AvailableMilitaryKinds.Values.GetEnumerator())
                 {
                     while (enumerator.MoveNext())
                     {
                         current = enumerator.Current;
                         if (current.IsTransport) continue;
+                        if (!allowBasic && IsBasicLowTierKind(current)) continue;
                         if (current.Type == MilitaryType.Navy && this.AIWaterLinks.Count == 0) continue;
                         if (current.Type != MilitaryType.Navy && this.AILandLinks.Count == 0) continue;
+                        if (reservedTechFund > 0 && this.Fund - (int)(current.CreateCost * current.GetRateOfNewMilitary(this)) < reservedTechFund) continue;
 
                         float weight = 1;
                         foreach (KeyValuePair<Condition, float> c in current.AICreateArchitectureConditionWeight)
@@ -3369,6 +3630,7 @@ namespace GameObjects
                                 weight *= c.Value;
                             }
                         }
+                        weight *= Math.Max(1, current.Merit);
 
                         if (((water && current.Type == MilitaryType.Navy) || (!water && current.Type != MilitaryType.Navy))
                             && ((siege && current.Type == MilitaryType.SiegeEquipment) || (!siege && current.Type != MilitaryType.SiegeEquipment))
@@ -3394,8 +3656,10 @@ namespace GameObjects
                     {
                         current = enumerator.Current;
                         if (current.IsTransport) continue;
+                        if (!allowBasic && IsBasicLowTierKind(current)) continue;
                         if (current.Type == MilitaryType.Navy && this.AIWaterLinks.Count == 0) continue;
                         if (current.Type != MilitaryType.Navy && this.AILandLinks.Count == 0) continue;
+                        if (reservedTechFund > 0 && this.Fund - (int)(current.CreateCost * current.GetRateOfNewMilitary(this)) < reservedTechFund) continue;
 
                         float weight = 1;
                         foreach (KeyValuePair<Condition, float> c in current.AICreateArchitectureConditionWeight)
@@ -3405,7 +3669,7 @@ namespace GameObjects
                                 weight *= c.Value;
                             }
                         }
-                        weight *= current.Merit;
+                        weight *= Math.Max(1, current.Merit);
 
                         if (((water && current.Type == MilitaryType.Navy) || (!water && current.Type != MilitaryType.Navy))
                             && ((siege && current.Type == MilitaryType.SiegeEquipment) || (!siege && current.Type != MilitaryType.SiegeEquipment))
@@ -3414,7 +3678,7 @@ namespace GameObjects
                             list2.Add(current);
                             if (list.ContainsKey(current))
                             {
-                                list[current] *= weight;
+                                list[current] = Math.Max(list[current], weight);
                             }
                             else
                             {
@@ -3426,7 +3690,7 @@ namespace GameObjects
                             allMilitaries2.Add(current);
                             if (allMilitaries.ContainsKey(current))
                             {
-                                allMilitaries[current] *= weight;
+                                allMilitaries[current] = Math.Max(allMilitaries[current], weight);
                             }
                             else
                             {
@@ -5263,17 +5527,68 @@ namespace GameObjects
         {
             if (BelongedFaction != null && BelongedFaction.IsAlien && BelongedFaction.Capital == this && !IsSurrounded())
             {
+                // 异族首都编队日常整备：自然恢复士气与战意至可出征/运兵水平（兼容旧存档中已卡在0士气的部队）
+                const int alienPassiveCap = 85;
                 var militaries = new List<Military>();
                 foreach (var military in Militaries)
                 {
+                    if (!military.IsTransport)
+                    {
+                        if (military.Morale < alienPassiveCap)
+                        {
+                            military.IncreaseMorale(Math.Min(2, alienPassiveCap - military.Morale));
+                        }
+                        if (military.Combativity < alienPassiveCap)
+                        {
+                            military.IncreaseCombativity(Math.Min(2, alienPassiveCap - military.Combativity));
+                        }
+                    }
+
                     if (military.Quantity < military.Kind.MaxScale)
                     {
                         militaries.Add(military);
                     }
                 }
 
-                var targetMilitary = militaries.Count == 0 ? CreateMilitary(BelongedFaction.GetRandomMilitaryKind()) : StaticMethods.GetRandomItem(militaries);
-                targetMilitary.Quantity = (int)Math.Min(targetMilitary.Quantity + Session.Parameters.AlienTroopGain * Session.Parameters.AIRecruitmentSpeedRate, targetMilitary.Kind.MaxScale);
+                Military targetMilitary = null;
+                if (militaries.Count > 0)
+                {
+                    targetMilitary = StaticMethods.GetRandomItem(militaries);
+                }
+                else
+                {
+                    // 限制异族首都无限堆队，并遵守兵种编队上限
+                    int maxCapitalSquads = Math.Max(6, BelongedFaction.PersonCount + 4);
+                    if (EffectiveMilitaryCount < maxCapitalSquads)
+                    {
+                        var creatableKinds = new List<MilitaryKind>();
+                        foreach (var mk in BelongedFaction.GetMilitaryKinds())
+                        {
+                            if (mk == null || mk.IsTransport || mk.IsShell) continue;
+                            if (!BelongedFaction.IsMilitaryKindOverLimit(mk.ID))
+                            {
+                                creatableKinds.Add(mk);
+                            }
+                        }
+
+                        if (creatableKinds.Count > 0)
+                        {
+                            targetMilitary = CreateMilitary(StaticMethods.GetRandomItem(creatableKinds));
+                        }
+                    }
+                }
+
+                if (targetMilitary != null)
+                {
+                    int gain = (int)(Session.Parameters.AlienTroopGain * Session.Parameters.AIRecruitmentSpeedRate);
+                    int actualGain = Math.Min(gain, targetMilitary.Kind.MaxScale - targetMilitary.Quantity);
+                    if (actualGain > 0)
+                    {
+                        int alienMorale = Math.Max(this.MoraleOfRecruitment, 65);
+                        int alienCombativity = Math.Max(this.CombativityOfRecruitment, 65);
+                        targetMilitary.IncreaseQuantity(actualGain, alienMorale, alienCombativity, 0, 0);
+                    }
+                }
             }
         }
 

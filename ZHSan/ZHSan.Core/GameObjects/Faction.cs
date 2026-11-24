@@ -2291,6 +2291,28 @@ namespace GameObjects
                         goodFund.Add(a, Math.Min(a.FundCeiling * 9 / 10, Math.Max(a.AbundantFund, minFund[a])));
                         goodFood.Add(a, Math.Min(a.FoodCeiling * 9 / 10, Math.Max(a.AbundantFood * 2, minFood[a])));
                     }
+
+                    // 有可新编地域特产/精英兵种的城池：保底驻将并定向调入建队资金
+                    if (!IsAlien && !Session.Current.Scenario.IsPlayer(this))
+                    {
+                        int eliteFundNeed = a.GetDesiredPrivateEliteFund();
+                        if (eliteFundNeed > 0)
+                        {
+                            minPerson[a] = Math.Max(minPerson[a], 2);
+                            goodPerson[a] = Math.Max(goodPerson[a], 3);
+
+                            int desiredGoodFund = Math.Min(a.FundCeiling * 9 / 10, a.EnoughFund + eliteFundNeed);
+                            int desiredMinFund = Math.Min(a.FundCeiling * 9 / 10, (a.EnoughFund + eliteFundNeed + 1) / 2);
+                            minFund[a] = Math.Max(minFund[a], desiredMinFund);
+                            goodFund[a] = Math.Max(goodFund[a], desiredGoodFund);
+                        }
+                    }
+                    else if (IsAlien && a == Capital && PersonCount >= 2)
+                    {
+                        // 异族首都至少保留1名武将负责练兵与调度，避免被前线抽空
+                        minPerson[a] = Math.Max(minPerson[a], 1);
+                        goodPerson[a] = Math.Max(goodPerson[a], 2);
+                    }
                 }
             }
 
@@ -3109,6 +3131,7 @@ namespace GameObjects
                     }
                     else if ((this.Reputation >= this.getTechniqueActualReputation(this.PlanTechnique)) && GameObject.GetChance(0x21))
                     {
+                        this.PlanTechniqueArchitecture = null;
                         this.SaveTechniquePointForTechnique(this.getTechniqueActualPointCost(this.PlanTechnique) / this.PlanTechnique.Days);
                     }
                     else if (GameObject.GetChance(10))

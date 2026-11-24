@@ -9657,7 +9657,7 @@ namespace GameObjects
                 }
             }
             int rel = Math.Max(-5000, Math.Min(5000, maxRelation + minRelation * 4));
-            this.offence = (int)(this.offence * (rel / 10000.0f + 1));
+            this.defence = (int)(this.defence * (rel / 10000.0f + 1));
 
             if (this.defence <= 0)
             {
