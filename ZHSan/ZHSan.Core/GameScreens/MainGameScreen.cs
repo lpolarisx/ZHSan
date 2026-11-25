@@ -274,7 +274,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.architectureLayer.Draw(base.viewportSize, gameTime);
             this.routewayLayer.Draw(base.viewportSize);
 
-            if (!Session.GlobalVariables.SkyEyeSimpleNotification)
+            if (this.dantiaoLayer != null || !(Session.GlobalVariables.SkyEye && Session.GlobalVariables.SkyEyeSimpleNotification))
             { this.cloudLayer.Draw(); }
 
             if (this.dantiaoLayer != null)
@@ -2951,17 +2951,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (cloudLayer.IsVisible)
             {
-                if (cloudLayer.IsStart)
+                if (!cloudLayer.IsStart && !cloudLayer.IsFinished)
                 {
-
-                }
-                else
-                {
-                    if (this.mainMapLayer.DisplayingMapTiles.Exists(ma => ma == null || ma.TileTexture == null))
-                    {
-
-                    }
-                    else
+                    if (!this.mainMapLayer.DisplayingMapTiles.Exists(ma => ma == null || ma.TileTexture == null))
                     {
                         cloudLayer.IsStart = true;
                     }

@@ -60,10 +60,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 {
                     globalVariables.SkyEye = true;
                 }
-                else
-                {
-                    globalVariables.SkyEye = false;
-                }
 
                 Session.Current.Scenario.GlobalVariables = globalVariables;
                 Session.Current.Scenario.Parameters = gameParameters;

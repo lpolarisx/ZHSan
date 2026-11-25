@@ -1925,6 +1925,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
             screen.cloudLayer.IsStart = false;
             screen.cloudLayer.IsVisible = false;
             screen.cloudLayer.Reverse = false;
+            screen.cloudLayer.IsFinished = false;
 
             CommitBout(Result, endRescued);
 
