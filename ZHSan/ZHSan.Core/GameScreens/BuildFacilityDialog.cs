@@ -179,14 +179,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 int archCount = this.architecture.GetFacilityKindCount(level.KindId);
                 int factionCount = faction?.GetFacilityKindCount(level.KindId) ?? 0;
 
+                int fundCost = this.architecture.GetFacilityFundCost(level);
+                int pointCost = this.architecture.GetFacilityPointCost(level);
+
                 bool noSpaceTotal = level.PositionOccupied > 0 && this.architecture.FacilityPositionCount == 0;
                 bool populationBlocked = kind != null && kind.PopulationRelated && !this.architecture.Kind.HasPopulation;
                 bool archLimitReached = level.ArchitectureLimit < NoLimit && level.ArchitectureLimit <= archCount;
                 bool factionLimitReached = level.FactionLimit < NoLimit && level.FactionLimit <= factionCount;
                 bool spaceInsufficient = !noSpaceTotal && this.architecture.FacilityPositionLeft < level.PositionOccupied;
                 bool techInsufficient = this.architecture.Technology < level.TechnologyNeeded;
-                bool fundInsufficient = this.architecture.Fund < level.FundCost;
-                bool pointInsufficient = this.availableTechniquePoint < level.PointCost;
+                bool fundInsufficient = this.architecture.Fund < fundCost;
+                bool pointInsufficient = this.availableTechniquePoint < pointCost;
                 bool conditionsFailed = !Condition.CheckConditionList(level.Conditions, this.architecture);
 
                 var blockers = new List<string>();
@@ -231,11 +234,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 }
                 if (pointInsufficient)
                 {
-                    AddBlocker("技巧不足", $"势力技巧不足（需 {level.PointCost}，当前 {this.availableTechniquePoint}）");
+                    AddBlocker("技巧不足", $"势力技巧不足（需 {pointCost}，当前 {this.availableTechniquePoint}）");
                 }
                 if (fundInsufficient)
                 {
-                    AddBlocker("资金不足", $"资金不足（需 {level.FundCost:#,0}，当前 {this.architecture.Fund:#,0}）");
+                    AddBlocker("资金不足", $"资金不足（需 {fundCost:#,0}，当前 {this.architecture.Fund:#,0}）");
                 }
                 if (isBuildingOther)
                 {
@@ -251,8 +254,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 }
 
                 // 严格以游戏底层方法为准，确保不会绕过任何建造校验
-                bool meetsFacilityRules = level.CanBuild(this.architecture)
-                    && this.architecture.Fund >= level.FundCost
+                bool meetsFacilityRules = level.CanBuild(this.architecture, isUpgrade: false)
+                    && this.architecture.Fund >= fundCost
                     && this.architecture.FacilityPositionLeft >= level.PositionOccupied;
                 bool canBuildNow = !isBuildingOther && meetsFacilityRules;
                 if (!canBuildNow && blockers.Count == 0)
@@ -260,7 +263,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     AddBlocker("不可建", "当前不满足建造条件");
                 }
 
-                int actualDays = Math.Max(1, (int)(level.Days * (1 - this.architecture.facilityConstructionTimeRateDecrease))) * Session.Parameters.DayInTurn;
+                int actualDays = this.architecture.GetFacilityDays(level) * Session.Parameters.DayInTurn;
 
                 this.candidates.Add(new Candidate
                 {
@@ -443,9 +446,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 VerticalAlignment = VerticalAlignment.Center
             };
             filters.Widgets.Add(this.CreateFilterButton("全部", null));
-            filters.Widgets.Add(this.CreateFilterButton("通用", FacilityType.General));
-            filters.Widgets.Add(this.CreateFilterButton("专用", FacilityType.Special));
-            filters.Widgets.Add(this.CreateFilterButton("军事", FacilityType.Military));
+            filters.Widgets.Add(this.CreateFilterButton(ArchitectureDetailDialog.GetTypeName(FacilityType.General), FacilityType.General));
+            filters.Widgets.Add(this.CreateFilterButton(ArchitectureDetailDialog.GetTypeName(FacilityType.Special), FacilityType.Special));
+            filters.Widgets.Add(this.CreateFilterButton(ArchitectureDetailDialog.GetTypeName(FacilityType.Military), FacilityType.Military));
             filterRow.Widgets.Add(filters);
 
             this.onlyBuildableLabel = CreateCenterLabel("仅看可建", 13, MyraSkin.TextPrimary);
@@ -681,12 +684,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Spacing = 10,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            line2.Widgets.Add(CreateLabel("资金 " + level.FundCost.ToString("#,0"), 13, candidate.FundInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
+            int fundCost = this.architecture.GetFacilityFundCost(level);
+            int pointCost = this.architecture.GetFacilityPointCost(level);
+            line2.Widgets.Add(CreateLabel("资金 " + fundCost.ToString("#,0"), 13, candidate.FundInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
             line2.Widgets.Add(CreateLabel("空间 " + level.PositionOccupied, 13, candidate.SpaceInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
             line2.Widgets.Add(CreateLabel("工期 " + candidate.ActualDaysText + "天", 13, MyraSkin.TextSecondary));
-            if (level.PointCost > 0)
+            if (pointCost > 0)
             {
-                line2.Widgets.Add(CreateLabel("技巧 " + level.PointCost, 13, candidate.PointInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
+                line2.Widgets.Add(CreateLabel("技巧 " + pointCost, 13, candidate.PointInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
             }
             if (level.TechnologyNeeded > 0)
             {
@@ -786,14 +791,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             header.Widgets.Add(names);
             this.detailPanel.Widgets.Add(header);
 
+            int fundCost = this.architecture.GetFacilityFundCost(level);
+            int pointCost = this.architecture.GetFacilityPointCost(level);
+
             // 五项核心指标卡片
             this.detailPanel.Widgets.Add(CreateCostCards(new[]
             {
                 ("空间", level.PositionOccupied.ToString(), candidate.SpaceInsufficient ? MyraSkin.TextHostile : MyraSkin.TextPrimary),
                 ("技术", level.TechnologyNeeded.ToString(), candidate.TechInsufficient ? MyraSkin.TextHostile : MyraSkin.TextPrimary),
-                ("技巧", level.PointCost.ToString(), candidate.PointInsufficient ? MyraSkin.TextHostile : MyraSkin.TextPrimary),
+                ("技巧", pointCost.ToString(), candidate.PointInsufficient ? MyraSkin.TextHostile : MyraSkin.TextPrimary),
                 ("工期", candidate.ActualDaysText + "天", MyraSkin.TextPrimary),
-                ("资金", level.FundCost.ToString(), candidate.FundInsufficient ? MyraSkin.TextHostile : MyraSkin.TextHighlight)
+                ("资金", fundCost.ToString(), candidate.FundInsufficient ? MyraSkin.TextHostile : MyraSkin.TextHighlight)
             }, textWidth));
 
             // 基础参数
@@ -834,7 +842,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.buildButtonLabel.TextColor = candidate.CanBuildNow ? MyraSkin.TextPrimary : MyraSkin.TextSecondary;
             if (candidate.CanBuildNow)
             {
-                this.actionHintLabel.Text = $"确认后将立即扣除资金 {level.FundCost:#,0}" + (level.PointCost > 0 ? $"、技巧 {level.PointCost}" : "") + " 并开始建造";
+                this.actionHintLabel.Text = $"确认后将立即扣除资金 {fundCost:#,0}" + (pointCost > 0 ? $"、技巧 {pointCost}" : "") + " 并开始建造";
                 this.actionHintLabel.TextColor = MyraSkin.TextSecondary;
             }
             else
@@ -928,15 +936,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 ? faction.TechniquePoint + faction.TechniquePointForFacility + faction.TechniquePointForTechnique
                 : 0;
             int extraSpace = architecture.GetUpgradeExtraSpace(facility, nextLevel);
-            int actualDays = Math.Max(1, (int)(nextLevel.Days * (1 - architecture.facilityConstructionTimeRateDecrease))) * Session.Parameters.DayInTurn;
+            int actualDays = architecture.GetFacilityDays(nextLevel) * Session.Parameters.DayInTurn;
+            int fundCost = architecture.GetFacilityFundCost(nextLevel);
+            int pointCost = architecture.GetFacilityPointCost(nextLevel);
 
             bool isBuildingOther = architecture.BuildingFacility >= 0;
             bool noSpaceTotal = nextLevel.PositionOccupied > 0 && architecture.FacilityPositionCount == 0;
             bool populationBlocked = kind != null && kind.PopulationRelated && !architecture.Kind.HasPopulation;
             bool spaceInsufficient = !noSpaceTotal && architecture.FacilityPositionLeft < extraSpace;
             bool techInsufficient = architecture.Technology < nextLevel.TechnologyNeeded;
-            bool fundInsufficient = architecture.Fund < nextLevel.FundCost;
-            bool pointInsufficient = availablePoints < nextLevel.PointCost;
+            bool fundInsufficient = architecture.Fund < fundCost;
+            bool pointInsufficient = availablePoints < pointCost;
             bool conditionsFailed = !Condition.CheckConditionList(nextLevel.Conditions, architecture);
 
             var blockers = new List<string>();
@@ -954,8 +964,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
             if (spaceInsufficient) blockers.Add($"剩余空间不足（需新增 {extraSpace}，余 {architecture.FacilityPositionLeft}）");
             if (techInsufficient) blockers.Add($"技术不足（需 {nextLevel.TechnologyNeeded}，当前 {architecture.Technology}）");
-            if (pointInsufficient) blockers.Add($"势力技巧不足（需 {nextLevel.PointCost}，当前 {availablePoints}）");
-            if (fundInsufficient) blockers.Add($"资金不足（需 {nextLevel.FundCost:#,0}，当前 {architecture.Fund:#,0}）");
+            if (pointInsufficient) blockers.Add($"势力技巧不足（需 {pointCost}，当前 {availablePoints}）");
+            if (fundInsufficient) blockers.Add($"资金不足（需 {fundCost:#,0}，当前 {architecture.Fund:#,0}）");
             if (isBuildingOther)
             {
                 string currentName = common.AllFacilityKindLevels.TryGetValue(architecture.BuildingFacility, out FacilityKindLevel bLevel)
@@ -1096,17 +1106,22 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 VerticalAlignment = VerticalAlignment.Center
             };
             names.Widgets.Add(CreateLabel("设施 · " + ArchitectureDetailDialog.GetTypeName(type), 13, MyraSkin.TextSecondary));
-            names.Widgets.Add(CreateWrappedLabel($"{facility.Name}  Lv{facility.Level} → Lv{nextLevel.Level}", 20, MyraSkin.TextTitle, scrollTextWidth - DetailPictureWidth - 12));
+            string upgradeHeaderTitle = facility.Name != nextLevel.Name
+                ? $"{facility.Name} Lv{facility.Level} → {nextLevel.Name} Lv{nextLevel.Level}"
+                : $"{facility.Name}  Lv{facility.Level} → Lv{nextLevel.Level}";
+            names.Widgets.Add(CreateWrappedLabel(upgradeHeaderTitle, 20, MyraSkin.TextTitle, scrollTextWidth - DetailPictureWidth - 12));
             header.Widgets.Add(names);
             content.Widgets.Add(header);
 
+            int fundCost = architecture.GetFacilityFundCost(nextLevel);
+            int pointCost = architecture.GetFacilityPointCost(nextLevel);
             content.Widgets.Add(CreateCostCards(new[]
             {
                 ("新增空间", extraSpace.ToString(), (noSpaceTotal || spaceInsufficient) ? MyraSkin.TextHostile : MyraSkin.TextPrimary),
                 ("技术", nextLevel.TechnologyNeeded.ToString(), techInsufficient ? MyraSkin.TextHostile : MyraSkin.TextPrimary),
-                ("技巧", nextLevel.PointCost.ToString(), pointInsufficient ? MyraSkin.TextHostile : MyraSkin.TextPrimary),
+                ("技巧", pointCost.ToString(), pointInsufficient ? MyraSkin.TextHostile : MyraSkin.TextPrimary),
                 ("工期", actualDays + "天", MyraSkin.TextPrimary),
-                ("资金", nextLevel.FundCost.ToString(), fundInsufficient ? MyraSkin.TextHostile : MyraSkin.TextHighlight)
+                ("资金", fundCost.ToString(), fundInsufficient ? MyraSkin.TextHostile : MyraSkin.TextHighlight)
             }, scrollTextWidth));
 
             var stats = new List<(string Name, string Value, Color ValueColor)>
@@ -1158,7 +1173,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             });
 
             string hintText = canUpgradeNow
-                ? $"确认后将扣除资金 {nextLevel.FundCost:#,0}" + (nextLevel.PointCost > 0 ? $"、技巧 {nextLevel.PointCost}" : "") + "，原设施效果在升级期间继续生效"
+                ? $"确认后将扣除资金 {fundCost:#,0}" + (pointCost > 0 ? $"、技巧 {pointCost}" : "") + "，原设施效果在升级期间继续生效"
                 : "不可升级：" + string.Join("；", blockers);
             Color hintColor = canUpgradeNow ? MyraSkin.TextSecondary : (isBuildingOther && blockers.Count == 1 ? MyraSkin.TextWarning : MyraSkin.TextHostile);
             actionArea.Widgets.Add(new Label

@@ -166,6 +166,7 @@ namespace FactionTechniquesPlugin
                                 {
                                     CommentsText.AddText($"，前提条件：{technique.Name}", CommentsText.DefaultColor);
                                 }
+                                this.AppendTechniqueConditions(item.LinkedTechnique);
                                 this.CommentsText.AddNewLine();
                                 this.CommentsText.AddText("请单击鼠标左键开始升级", this.CommentsText.SubTitleColor2);
                             }
@@ -214,15 +215,7 @@ namespace FactionTechniquesPlugin
                                     CommentsText.AddText($"前提条件：{technique.Name}", color);
                                 }
 
-                                foreach (Condition condition in item.LinkedTechnique.Conditions)
-                                {
-                                    CommentsText.AddNewLine();
-
-                                    var text = $"条件：{condition.Name}";
-                                    var textColor = condition.CheckCondition(ShowingFaction) ? CommentsText.PositiveColor : CommentsText.NegativeColor;
-
-                                    CommentsText.AddText(text, textColor);
-                                }
+                                this.AppendTechniqueConditions(item.LinkedTechnique);
 
                                 if (this.ShowingFaction.UpgradingTechnique >= 0)
                                 {
@@ -230,6 +223,11 @@ namespace FactionTechniquesPlugin
                                     this.CommentsText.AddText("已经有技巧正在升级中", this.CommentsText.NegativeColor);
                                 }
                             }
+                            this.CommentsText.AddNewLine();
+                        }
+                        else if (item.LinkedTechnique.Conditions.Count > 0)
+                        {
+                            this.AppendTechniqueConditions(item.LinkedTechnique);
                             this.CommentsText.AddNewLine();
                         }
                         this.CommentsText.ResortTexts();
@@ -244,6 +242,72 @@ namespace FactionTechniquesPlugin
                 this.CommentsText.Clear();
             }
             CacheManager.Scale = Vector2.One;
+        }
+
+        private void AppendTechniqueConditions(Technique technique)
+        {
+            if (technique == null || technique.Conditions == null || technique.Conditions.Count == 0)
+            {
+                return;
+            }
+
+            // 按 OR(997) 拆分组展示，避免把逻辑运算符本身当普通条件标红
+            var groups = new List<List<Condition>>();
+            var currentGroup = new List<Condition>();
+            foreach (Condition condition in technique.Conditions)
+            {
+                if (condition.Kind != null && condition.Kind.ID == ConditionKindIds.Or)
+                {
+                    if (currentGroup.Count > 0)
+                    {
+                        groups.Add(currentGroup);
+                        currentGroup = new List<Condition>();
+                    }
+                }
+                else
+                {
+                    currentGroup.Add(condition);
+                }
+            }
+            if (currentGroup.Count > 0)
+            {
+                groups.Add(currentGroup);
+            }
+
+            if (groups.Count == 0)
+            {
+                return;
+            }
+
+            if (groups.Count == 1)
+            {
+                foreach (Condition condition in groups[0])
+                {
+                    CommentsText.AddNewLine();
+                    var color = ShowingFaction != null
+                        ? (condition.CheckCondition(ShowingFaction) ? CommentsText.PositiveColor : CommentsText.NegativeColor)
+                        : CommentsText.DefaultColor;
+                    CommentsText.AddText($"条件：{condition.Name}", color);
+                }
+                return;
+            }
+
+            bool anyGroupPassed = ShowingFaction != null && technique.CanResearch(ShowingFaction);
+            CommentsText.AddNewLine();
+            CommentsText.AddText("条件（满足其一）：", anyGroupPassed ? CommentsText.PositiveColor : CommentsText.SubTitleColor);
+            for (int i = 0; i < groups.Count; i++)
+            {
+                var groupText = string.Join(" 且 ", groups[i].ConvertAll(c => c.Name));
+                bool groupPassed = ShowingFaction != null && Condition.CheckConditionList(groups[i], ShowingFaction);
+                var color = ShowingFaction != null
+                    ? (groupPassed ? CommentsText.PositiveColor : CommentsText.NegativeColor)
+                    : CommentsText.DefaultColor;
+                if (i > 0)
+                {
+                    CommentsText.AddText(" 或 ", CommentsText.DefaultColor);
+                }
+                CommentsText.AddText(groupText, color);
+            }
         }
 
         private void screen_OnMouseRightUp(Microsoft.Xna.Framework.Point position)

@@ -670,7 +670,10 @@ public class MilitaryKind : GameObject
         List<MilitaryKind> result = new List<MilitaryKind>();
         foreach (int id in LevelUpKindID)
         {
-            if (!arch.BelongedFaction.IsMilitaryKindOverLimit(id) && militaryKinds.TryGetValue(id, out var militaryKind))
+            if (arch?.BelongedFaction != null
+                && !arch.BelongedFaction.IsMilitaryKindOverLimit(id)
+                && militaryKinds.TryGetValue(id, out var militaryKind)
+                && militaryKind.CheckConditions(arch))
             {
                 result.Add(militaryKind);
             }

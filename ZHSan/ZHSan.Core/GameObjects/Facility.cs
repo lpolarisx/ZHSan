@@ -25,6 +25,8 @@ namespace GameObjects
 
         public FacilityKindLevel CurrentLevel => facilityLevel;
 
+        public FacilityKindLevel KindLevel => facilityLevel;
+
         public FacilityKindLevel NextLevel
         {
             get
@@ -36,13 +38,21 @@ namespace GameObjects
         }
 
         /// <summary>
-        /// 升级到指定等级
+        /// 原地升级到指定等级
         /// </summary>
         public void UpgradeTo(FacilityKindLevel nextLevel)
         {
             if (nextLevel == null) return;
+            int oldCeiling = facilityLevel?.Endurance ?? 0;
             LevelId = nextLevel.Id;
-            Endurance = nextLevel.Endurance;
+            if (oldCeiling > 0)
+            {
+                Endurance = Math.Min(nextLevel.Endurance, Endurance + Math.Max(0, nextLevel.Endurance - oldCeiling));
+            }
+            else
+            {
+                Endurance = nextLevel.Endurance;
+            }
         }
 
         /// <summary>

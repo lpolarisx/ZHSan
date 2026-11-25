@@ -18,6 +18,11 @@ public class FacilityKindLevelConfig
     public int Level { get; set; } = 1;
 
     /// <summary>
+    /// 等级独立名称（为空时回退使用 FacilityKind.Name）
+    /// </summary>
+    public string Name { get; set; }
+
+    /// <summary>
     /// 占用位置
     /// </summary>
     public int PositionOccupied { get; set; }

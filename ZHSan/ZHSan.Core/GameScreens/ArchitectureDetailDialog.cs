@@ -95,6 +95,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private const string KindPicturePath = "Content/Textures/GameComponents/ArchitectureDetail/Data/TheInformationPage/ArchitectureKindPicture/";
         internal const string FacilityPicturePath = "Content/Textures/GameComponents/ArchitectureDetail/Data/TheFacilityPage/Facility/";
+        internal const string ResourcePicturePath = "Content/Textures/Resources/Architecture/Resource/";
+        private const int ResourceIconSize = 20;
 
         private static readonly Color LineColor = new Color(90, 110, 120);
         private static readonly Color DividerColor = new Color(58, 76, 86);
@@ -465,13 +467,60 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private Widget BuildCharacteristicPanel()
         {
-            VerticalStackPanel panel = CreatePanel(LeftColumnWidth, "特色");
+            bool hasResources = this.architecture.ResourceKinds.Count > 0;
+            VerticalStackPanel panel = CreatePanel(LeftColumnWidth, hasResources ? "物产与特色" : "特色");
             panel.Height = CharacteristicHeight;
             var list = new VerticalStackPanel
             {
                 Spacing = 6
             };
             int textWidth = LeftColumnWidth - 2 * PanelPadding - ScrollBarWidth;
+
+            if (hasResources)
+            {
+                list.Widgets.Add(CreateLabel("物产", 14, MyraSkin.TextSecondary, HorizontalAlignment.Left));
+                foreach (var resourceKind in this.architecture.ResourceKinds.Values)
+                {
+                    var row = new HorizontalStackPanel
+                    {
+                        Spacing = 6,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    string iconPath = ResourcePicturePath + resourceKind.ID + ".png";
+                    if (Platform.Current.FileExists(iconPath))
+                    {
+                        row.Widgets.Add(new Image
+                        {
+                            Renderable = new TextureImage(iconPath, ResourceIconSize, ResourceIconSize, filtering: TextureFiltering.Linear, premultiply: true),
+                            Width = ResourceIconSize,
+                            Height = ResourceIconSize,
+                            VerticalAlignment = VerticalAlignment.Center
+                        });
+                    }
+                    Label nameLabel = CreateLabel(resourceKind.Name, 15, MyraSkin.TextHighlight, HorizontalAlignment.Left);
+                    nameLabel.VerticalAlignment = VerticalAlignment.Center;
+                    row.Widgets.Add(nameLabel);
+                    list.Widgets.Add(row);
+
+                    if (!string.IsNullOrWhiteSpace(resourceKind.Description))
+                    {
+                        list.Widgets.Add(CreateWrappedLabel(resourceKind.Description, 14, MyraSkin.TextSecondary, textWidth));
+                    }
+                }
+
+                if (this.architecture.Characteristics.Count > 0)
+                {
+                    list.Widgets.Add(new Panel
+                    {
+                        Height = 1,
+                        Width = textWidth,
+                        Background = new SolidBrush(DividerColor),
+                        Margin = new Thickness(0, 2, 0, 2)
+                    });
+                    list.Widgets.Add(CreateLabel("特色", 14, MyraSkin.TextSecondary, HorizontalAlignment.Left));
+                }
+            }
+
             foreach (var influence in this.architecture.Characteristics.Values)
             {
                 list.Widgets.Add(CreateWrappedLabel("• " + influence.Description, 15, MyraSkin.TextPrimary, textWidth));
@@ -618,9 +667,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 VerticalAlignment = VerticalAlignment.Center
             };
             filters.Widgets.Add(this.CreateFilterButton("全部", null));
-            filters.Widgets.Add(this.CreateFilterButton("通用", FacilityType.General));
-            filters.Widgets.Add(this.CreateFilterButton("专用", FacilityType.Special));
-            filters.Widgets.Add(this.CreateFilterButton("军事", FacilityType.Military));
+            filters.Widgets.Add(this.CreateFilterButton(GetTypeName(FacilityType.General), FacilityType.General));
+            filters.Widgets.Add(this.CreateFilterButton(GetTypeName(FacilityType.Special), FacilityType.Special));
+            filters.Widgets.Add(this.CreateFilterButton(GetTypeName(FacilityType.Military), FacilityType.Military));
             topRow.Widgets.Add(filters);
 
             var spaceInfo = new HorizontalStackPanel
@@ -1086,7 +1135,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             content.Widgets.Add(CreateFacilityPicture(item, CardPictureWidth, CardPictureHeight));
             content.Widgets.Add(new Label
             {
-                Text = item.IsBuilding ? "建造中" : item.IsUpgrading ? "升级中" : item.DisplayName,
+                Text = item.IsBuilding ? (item.Level.IsUpgrade ? "升级中" : "建造中") : item.IsUpgrading ? "升级中" : item.DisplayName,
                 Font = TextManager.GetFont(14),
                 TextColor = item.IsUnderConstruction ? MyraSkin.TextWarning : MyraSkin.TextPrimary,
                 HorizontalAlignment = HorizontalAlignment.Center
@@ -1142,33 +1191,41 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             Widget picture = CreateFacilityPicture(item, DetailPictureWidth, DetailPictureHeight);
             picture.HorizontalAlignment = HorizontalAlignment.Left;
             this.detailPanel.Widgets.Add(picture);
-            this.detailPanel.Widgets.Add(CreateLabel(item.DisplayName, 18, MyraSkin.TextTitle, HorizontalAlignment.Left));
+            this.detailPanel.Widgets.Add(CreateLabel(item.DetailTitle, 18, MyraSkin.TextTitle, HorizontalAlignment.Left));
 
             FacilityKindLevel level = item.Level;
             if (item.IsBuilding)
             {
                 int daysLeft = this.architecture.BuildingDaysLeft * Session.Parameters.DayInTurn;
-                this.detailPanel.Widgets.Add(CreateWrappedLabel("建造中，剩余" + daysLeft + "天（工期" + level.DaysText + "天）", 15, MyraSkin.TextWarning, textWidth));
+                string actionText = level.IsUpgrade ? "升级中" : "建造中";
+                this.detailPanel.Widgets.Add(CreateWrappedLabel(actionText + "，剩余" + daysLeft + "天（工期" + level.DaysText + "天）", 15, MyraSkin.TextWarning, textWidth));
             }
             else if (item.IsUpgrading)
             {
                 int daysLeft = this.architecture.BuildingDaysLeft * Session.Parameters.DayInTurn;
-                this.detailPanel.Widgets.Add(CreateWrappedLabel($"升级中 → Lv{item.UpgradingLevel.Level}，剩余{daysLeft}天（工期{item.UpgradingLevel.DaysText}天）", 15, MyraSkin.TextWarning, textWidth));
+                int totalDays = this.architecture.GetFacilityDays(item.UpgradingLevel) * Session.Parameters.DayInTurn;
+                string upgradeTargetText = item.UpgradingLevel.HasCustomName
+                    ? $"{item.UpgradingLevel.Name}（Lv{item.UpgradingLevel.Level}）"
+                    : $"Lv{item.UpgradingLevel.Level}";
+                this.detailPanel.Widgets.Add(CreateWrappedLabel($"升级中 → {upgradeTargetText}，剩余{daysLeft}天（工期{totalDays}天）", 15, MyraSkin.TextWarning, textWidth));
             }
             else if (item.NextLevel != null)
             {
+                string nextTargetText = item.NextLevel.HasCustomName
+                    ? $"{item.NextLevel.Name}（Lv{item.NextLevel.Level}）"
+                    : $"Lv{item.NextLevel.Level}";
                 if (upgradeCheck == null)
                 {
-                    this.detailPanel.Widgets.Add(CreateWrappedLabel($"可升级至 Lv{item.NextLevel.Level}", 14, MyraSkin.TextSecondary, textWidth));
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel($"可升级至 {nextTargetText}", 14, MyraSkin.TextSecondary, textWidth));
                 }
                 else if (upgradeCheck.CanUpgradeNow)
                 {
-                    this.detailPanel.Widgets.Add(CreateWrappedLabel($"可升级至 Lv{item.NextLevel.Level}", 14, MyraSkin.TextHighlight, textWidth));
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel($"可升级至 {nextTargetText}", 14, MyraSkin.TextHighlight, textWidth));
                 }
                 else
                 {
                     Color reasonColor = upgradeCheck.IsOnlyBlockedByBuilding ? MyraSkin.TextWarning : MyraSkin.TextHostile;
-                    this.detailPanel.Widgets.Add(CreateWrappedLabel($"暂不可升级至 Lv{item.NextLevel.Level}：{string.Join("；", upgradeCheck.Blockers)}", 14, reasonColor, textWidth));
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel($"暂不可升级至 {nextTargetText}：{string.Join("；", upgradeCheck.Blockers)}", 14, reasonColor, textWidth));
                 }
             }
             this.detailPanel.Widgets.Add(CreateDetailRow("类别", GetTypeName(item.Type)));
@@ -1189,6 +1246,41 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             foreach (var influence in level.Influences)
             {
                 this.detailPanel.Widgets.Add(CreateWrappedLabel("• " + influence.Description, 15, MyraSkin.TextPrimary, textWidth));
+            }
+
+            if (!item.IsUnderConstruction && item.NextLevel != null)
+            {
+                FacilityKindLevel nextLevel = item.NextLevel;
+                this.detailPanel.Widgets.Add(new Panel
+                {
+                    Height = 1,
+                    Width = textWidth,
+                    Background = new SolidBrush(DividerColor),
+                    Margin = new Thickness(0, 6, 0, 4)
+                });
+
+                string nextTitle = $"下一级：{nextLevel.Name}（Lv{nextLevel.Level}）";
+                this.detailPanel.Widgets.Add(CreateWrappedLabel(nextTitle, 15, MyraSkin.TextHighlight, textWidth));
+
+                int deltaPos = this.architecture.GetUpgradeExtraSpace(item.Facility, nextLevel);
+                int fundCost = this.architecture.GetFacilityFundCost(nextLevel);
+                int pointCost = this.architecture.GetFacilityPointCost(nextLevel);
+                int daysText = this.architecture.GetFacilityDays(nextLevel) * Session.Parameters.DayInTurn;
+
+                string spaceDesc = deltaPos > 0 ? $"+{deltaPos}（共{nextLevel.PositionOccupied}）" : $"不变（{nextLevel.PositionOccupied}）";
+                this.detailPanel.Widgets.Add(CreateDetailRow("增量空间", spaceDesc));
+                string costDesc = $"资金 {fundCost:#,0}" + (pointCost > 0 ? $" · 技巧 {pointCost:#,0}" : "") + $" · {daysText}天";
+                this.detailPanel.Widgets.Add(CreateWrappedLabel(costDesc, 14, MyraSkin.TextSecondary, textWidth));
+
+                if (nextLevel.ConcubineCapacity > level.ConcubineCapacity)
+                {
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel("• 可容纳美女提升至" + nextLevel.ConcubineCapacity + "名", 14, MyraSkin.TextFriendly, textWidth));
+                }
+                foreach (var nextInf in nextLevel.Influences)
+                {
+                    bool alreadyHas = level.Influences.Any(curInf => curInf.ID == nextInf.ID);
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel("• " + nextInf.Description, 14, alreadyHas ? MyraSkin.TextSecondary : MyraSkin.TextFriendly, textWidth));
+                }
             }
         }
 
@@ -1282,8 +1374,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.RebuildContent();
                     return;
                 }
-                if (level.CanBuild(this.architecture)
-                    && this.architecture.Fund >= level.FundCost
+                if (level.CanBuild(this.architecture, isUpgrade: false)
+                    && this.architecture.Fund >= this.architecture.GetFacilityFundCost(level)
                     && this.architecture.FacilityPositionLeft >= level.PositionOccupied)
                 {
                     this.architecture.BeginToBuildAFacility(level);
@@ -1320,7 +1412,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 return;
             }
             FacilityKindLevel targetLevel = item.IsUpgrading ? item.UpgradingLevel : item.Level;
-            int refund = targetLevel.Days > 0 ? (int)(targetLevel.FundCost * 0.5 * this.architecture.BuildingDaysLeft / targetLevel.Days) : 0;
+            int totalDays = Math.Max(1, targetLevel.Days);
+            int refund = (int)(this.architecture.GetFacilityFundCost(targetLevel) * 0.5 * this.architecture.BuildingDaysLeft / totalDays);
             string title = item.IsUpgrading ? "停止升级" : "停止建造";
             string message = item.IsUpgrading
                 ? $"确定要停止升级「{item.DisplayName} → Lv{targetLevel.Level}」吗？\n原设施将保留，并按剩余工期退还资金 {refund:#,0}。"
@@ -1394,11 +1487,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             switch (type)
             {
                 case FacilityType.Special:
-                    return "专用";
+                    return "专精";
                 case FacilityType.Military:
                     return "军事";
                 default:
-                    return "通用";
+                    return "内政";
             }
         }
 
@@ -1643,6 +1736,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             public readonly FacilityKindLevel NextLevel;
             public readonly FacilityType Type;
             public readonly string DisplayName;
+            public readonly string DetailTitle;
             public Button Card;
 
             private readonly int buildingDaysLeft;
@@ -1656,9 +1750,19 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 this.buildingDaysLeft = buildingDaysLeft;
                 var kinds = Session.Current.Scenario.GameCommonData.AllFacilityKinds;
                 this.Type = kinds.TryGetValue(level.KindId, out FacilityKind kind) ? kind.Type : FacilityType.General;
-                // 只有分等级的设施才标出等级
-                bool hasLevels = Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.Values.Count(x => x.KindId == level.KindId) > 1;
-                this.DisplayName = hasLevels ? level.Name + " Lv" + level.Level : level.Name;
+                var grouped = Session.Current.Scenario.GameCommonData.GroupedFacilityKindLevels;
+                bool hasLevels = grouped.TryGetValue(level.KindId, out var levels) && levels.Count > 1;
+                bool hasDistinctLevelNames = hasLevels && levels.Select(x => x.Name).Distinct().Count() > 1;
+                if (hasLevels)
+                {
+                    this.DisplayName = hasDistinctLevelNames ? level.Name : $"{level.Name} Lv{level.Level}";
+                    this.DetailTitle = $"{level.Name}（Lv{level.Level}）";
+                }
+                else
+                {
+                    this.DisplayName = level.Name;
+                    this.DetailTitle = level.Name;
+                }
             }
 
             public bool IsBuilding => this.Facility == null;

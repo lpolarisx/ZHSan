@@ -188,6 +188,7 @@ namespace GameGlobal
         Information_AllPersons,
         Information_AllMilitaries,
         Information_AllFacilities,
+        Information_AllResources,
         Information_AllTerrainDetails,
         Information_AllSections,
         Information_AllRegions,

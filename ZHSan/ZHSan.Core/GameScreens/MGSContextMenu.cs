@@ -1001,6 +1001,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     InformationLists.ShowFacilities();
                     break;
 
+                case ContextMenuResult.Information_AllResources:
+                    InformationLists.ShowResources();
+                    break;
+
                 case ContextMenuResult.Information_AllTerrainDetails:
                     InformationLists.ShowTerrainDetails();
                     break;

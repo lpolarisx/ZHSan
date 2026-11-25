@@ -73,11 +73,15 @@ public class FacilityKindLevel : GameObject
     /// </summary>
     public int ConcubineCapacity { get; set; }
 
+    private readonly string levelName;
+
     public FacilityKindLevel(FacilityKindLevelConfig config)
     {
         Id = config.Id;
+        ID = config.Id;
         KindId = config.KindId;
         Level = config.Level;
+        levelName = config.Name;
         PositionOccupied = config.PositionOccupied;
         TechnologyNeeded = config.TechnologyNeeded;
         PointCost = config.PointCost;
@@ -90,7 +94,13 @@ public class FacilityKindLevel : GameObject
         ConcubineCapacity = config.ConcubineCapacity;
     }
 
-    public new string Name => facilityKind.Name;
+    public new string Name => !string.IsNullOrEmpty(levelName) ? levelName : facilityKind?.Name ?? "";
+
+    public string KindName => facilityKind?.Name ?? "";
+
+    public bool HasCustomName => !string.IsNullOrEmpty(levelName) && levelName != facilityKind?.Name;
+
+    public bool IsUpgrade => Level > 1;
 
     public float AILevel => facilityKind.AILevel;
 
@@ -228,6 +238,9 @@ public class FacilityKindLevel : GameObject
             // 增筑 & 治所占用位置为0
             if (PositionOccupied > 0) return false;
 
+            // 治所（治所→郡府→州府）是绝大多数城池设施的前置根基，优先由 AIExtension 建/升
+            if (KindId == 0) return true;
+
             var influenceKindIds = Influences.Select(x => x.Kind.ID);
 
             // 农业、商业、技术、耐久、设施空间、人口上限
@@ -240,11 +253,12 @@ public class FacilityKindLevel : GameObject
     }
 
     /// <summary>
-    /// 可建造
+    /// 可建造/可升级
     /// </summary>
     /// <param name="architecture">建筑</param>
+    /// <param name="isUpgrade">是否为原地升级现有设施</param>
     /// <returns></returns>
-    public bool CanBuild(Architecture architecture)
+    public bool CanBuild(Architecture architecture, bool isUpgrade = false)
     {
         // 9999表示无上限
         var noLimit = 9999;
@@ -264,22 +278,34 @@ public class FacilityKindLevel : GameObject
         if (!Condition.CheckConditionList(Conditions, architecture))
             return false;
 
-        // 已达建筑上限
-        if (facilityKind.ArchitectureLimit < noLimit && facilityKind.ArchitectureLimit <= architecture.GetFacilityKindCount(KindId))
-            return false;
-
+        if (isUpgrade)
+        {
+            // 原地升级必须存在对应的前一级设施
+            if (Level <= 1 || architecture.FindUpgradeSourceFacility(this) == null)
+                return false;
+        }
+        else
+        {
+            // 已达建筑上限
+            if (facilityKind.ArchitectureLimit < noLimit && facilityKind.ArchitectureLimit <= architecture.GetFacilityKindCount(KindId))
+                return false;
+        }
 
         var faction = architecture.BelongedFaction;
 
         // 势力技巧不足
+        var pointCost = architecture.GetFacilityPointCost(this);
         var factionPoint = faction != null ? faction.TechniquePoint + faction.TechniquePointForFacility + faction.TechniquePointForTechnique : 0;
-        if (PointCost > factionPoint)
+        if (pointCost > factionPoint)
             return false;
 
-        // 已达势力上限
-        var factionLimit = faction?.GetFacilityKindCount(KindId) ?? 0;
-        if (facilityKind.FactionLimit < noLimit && facilityKind.FactionLimit <= factionLimit)
-            return false;
+        if (!isUpgrade)
+        {
+            // 已达势力上限
+            var factionLimit = faction?.GetFacilityKindCount(KindId) ?? 0;
+            if (facilityKind.FactionLimit < noLimit && facilityKind.FactionLimit <= factionLimit)
+                return false;
+        }
 
         return true;
     }
@@ -310,8 +336,9 @@ public class FacilityKindLevel : GameObject
         var faction = architecture.BelongedFaction;
 
         // 势力技巧不足
+        var pointCost = architecture.GetFacilityPointCost(this);
         var factionPoint = faction != null ? faction.TechniquePoint + faction.TechniquePointForFacility + faction.TechniquePointForTechnique : 0;
-        if (PointCost > factionPoint)
+        if (pointCost > factionPoint)
             return false;
 
         return true;

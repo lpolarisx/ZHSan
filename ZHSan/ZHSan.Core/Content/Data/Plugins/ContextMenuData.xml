@@ -280,6 +280,7 @@
         <MenuItem ID="9" Name="AllMilitaries" DisplayName="所有编队*" />
         <MenuItem ID="10" Name="AllSections" DisplayName="所有军区*" />
         <MenuItem ID="11" Name="AllFacilities" DisplayName="所有设施" />
+        <MenuItem ID="18" Name="AllResources" DisplayName="所有资源" />
         <MenuItem ID="12" Name="AllTerrainDetails" DisplayName="所有地形" />
         <MenuItem ID="16" Name="AllGuanjues" DisplayName="所有官爵" />
         <MenuItem ID="15" Name="AllTreasures" DisplayName="所有宝物*" />

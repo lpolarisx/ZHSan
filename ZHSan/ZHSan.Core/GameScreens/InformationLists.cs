@@ -6,6 +6,7 @@ using GameManager;
 using GameObjects;
 using GameObjects.ArchitectureDetail;
 using GameObjects.Conditions;
+using GameObjects.FactionDetail;
 using GameObjects.Influences;
 using GameObjects.MapDetail;
 using GameObjects.PersonDetail;
@@ -46,6 +47,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         // 设施图按城池详情里的165×91等比缩小
         private const int FacilityPictureWidth = 110;
         private const int FacilityPictureHeight = 61;
+        private const int ResourceRowIconSize = 20;
+        private const int ResourceDetailIconSize = 48;
         private const int TreasurePictureSize = 96;
         private const int LinkHeight = 26;
         private const int FlowSpacing = 6;
@@ -794,8 +797,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         public static void ShowFacilities()
         {
-            var levels = Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.Values.OrderBy(x => x.KindId).ThenBy(x => x.Level).ToList();
             var kinds = Session.Current.Scenario.GameCommonData.AllFacilityKinds;
+            var levels = Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.Values
+                .Where(x => !kinds.TryGetValue(x.KindId, out FacilityKind k) || (k.ArchitectureLimit > 0 && k.FactionLimit > 0))
+                .OrderBy(x => x.KindId).ThenBy(x => x.Level).ToList();
             FacilityType GetFacilityType(FacilityKindLevel level) => kinds.TryGetValue(level.KindId, out FacilityKind kind) ? kind.Type : FacilityType.General;
             var columns = new[]
             {
@@ -813,7 +818,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private static string GetFacilityName(FacilityKindLevel level)
         {
-            return level.Level > 1 ? level.Name + " " + level.Level + "级" : level.Name;
+            var grouped = Session.Current.Scenario.GameCommonData.GroupedFacilityKindLevels;
+            bool hasLevels = grouped.TryGetValue(level.KindId, out var levels) && levels.Count > 1;
+            return hasLevels ? $"{level.Name}（Lv{level.Level}）" : level.Name;
         }
 
         // 每城、每势力的数量上限，9999表示不限
@@ -879,6 +886,236 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             panel.Widgets.Add(CreateStatList(stats, width));
             AddEffects(panel, level.Influences, width);
             AddConditions(panel, "建造条件", Unchecked(level.Conditions), width);
+        }
+
+        #endregion
+
+        #region 资源
+
+        public static void ShowResources()
+        {
+            var scenario = Session.Current.Scenario;
+            var common = scenario.GameCommonData;
+            var resources = common.AllResourceKinds.Values.OrderBy(x => x.ID).ToList();
+            Faction player = scenario.CurrentPlayer;
+
+            var architecturesByResource = new Dictionary<int, List<Architecture>>();
+            foreach (var arch in scenario.Architectures.Values.OrderBy(x => x.ID))
+            {
+                foreach (var resourceId in arch.ResourceKinds.Keys)
+                {
+                    if (!architecturesByResource.TryGetValue(resourceId, out var list))
+                    {
+                        list = new List<Architecture>();
+                        architecturesByResource[resourceId] = list;
+                    }
+                    list.Add(arch);
+                }
+            }
+
+            var facilitiesByResource = new Dictionary<int, List<FacilityKindLevel>>();
+            var kinds = common.AllFacilityKinds;
+            foreach (var level in common.AllFacilityKindLevels.Values
+                .Where(x => !kinds.TryGetValue(x.KindId, out FacilityKind k) || (k.ArchitectureLimit > 0 && k.FactionLimit > 0))
+                .OrderBy(x => x.KindId).ThenBy(x => x.Level))
+            {
+                foreach (int resourceId in GetRequiredResourceIds(level.Conditions))
+                {
+                    if (!facilitiesByResource.TryGetValue(resourceId, out var list))
+                    {
+                        list = new List<FacilityKindLevel>();
+                        facilitiesByResource[resourceId] = list;
+                    }
+                    list.Add(level);
+                }
+            }
+
+            var techniquesByResource = new Dictionary<int, List<Technique>>();
+            foreach (var tech in common.AllTechniques.Values.OrderBy(x => x.ID))
+            {
+                foreach (int resourceId in GetRequiredResourceIds(tech.Conditions))
+                {
+                    if (!techniquesByResource.TryGetValue(resourceId, out var list))
+                    {
+                        list = new List<Technique>();
+                        techniquesByResource[resourceId] = list;
+                    }
+                    list.Add(tech);
+                }
+            }
+
+            List<Architecture> GetArchitectures(ResourceKind resource) =>
+                architecturesByResource.TryGetValue(resource.ID, out var list) ? list : EmptyArchitectures;
+            List<FacilityKindLevel> GetFacilities(ResourceKind resource) =>
+                facilitiesByResource.TryGetValue(resource.ID, out var list) ? list : EmptyFacilities;
+            List<Technique> GetTechniques(ResourceKind resource) =>
+                techniquesByResource.TryGetValue(resource.ID, out var list) ? list : EmptyTechniques;
+            bool PlayerHasResource(ResourceKind resource) =>
+                player != null && GetArchitectures(resource).Any(a => a.BelongedFaction == player);
+
+            var columns = new[]
+            {
+                new InfoColumn<ResourceKind>("名称", 130, (x, w) => CreateResourceNameCell(x, PlayerHasResource(x)), x => x.ID),
+                new InfoColumn<ResourceKind>("产地数", 64, x => GetArchitectures(x).Count.ToString(), x => GetArchitectures(x).Count),
+                new InfoColumn<ResourceKind>("关联设施", 72, x => FormatCountOrDash(GetFacilities(x).Count), x => GetFacilities(x).Count),
+                new InfoColumn<ResourceKind>("关联科技", 72, x => FormatCountOrDash(GetTechniques(x).Count), x => GetTechniques(x).Count),
+                new InfoColumn<ResourceKind>("说明", 0, x => string.IsNullOrWhiteSpace(x.Description) ? "----" : x.Description, null, x => MyraSkin.TextSecondary)
+            };
+
+            var filterList = new List<InfoFilter<ResourceKind>>();
+            if (player != null)
+            {
+                filterList.Add(new InfoFilter<ResourceKind>("本势力拥有", PlayerHasResource));
+            }
+            filterList.Add(new InfoFilter<ResourceKind>("有产地", x => GetArchitectures(x).Count > 0));
+            filterList.Add(new InfoFilter<ResourceKind>("无产地", x => GetArchitectures(x).Count == 0));
+            var filters = KeepUsefulFilters(filterList, resources);
+
+            InfoListDialog<ResourceKind>.ShowWithDetail("资源", resources, columns, filters,
+                (panel, resource, width) => FillResource(panel, resource, GetArchitectures(resource), GetFacilities(resource), GetTechniques(resource), player, width));
+        }
+
+        private static readonly List<Architecture> EmptyArchitectures = new List<Architecture>();
+        private static readonly List<FacilityKindLevel> EmptyFacilities = new List<FacilityKindLevel>();
+        private static readonly List<Technique> EmptyTechniques = new List<Technique>();
+
+        private static string FormatCountOrDash(int count)
+        {
+            return count > 0 ? count.ToString() : "—";
+        }
+
+        // 条件种类 2930（城池拥有资源）和 3220（势力拥有资源）的 Parameter 均为资源种类 ID
+        private static IEnumerable<int> GetRequiredResourceIds(IEnumerable<Condition> conditions)
+        {
+            if (conditions == null)
+            {
+                yield break;
+            }
+            var seen = new HashSet<int>();
+            foreach (var condition in conditions)
+            {
+                int kindId = condition?.Kind?.ID ?? -1;
+                if (kindId == 2930 || kindId == 3220)
+                {
+                    int resourceId = condition.GetIntParam();
+                    if (resourceId > 0 && seen.Add(resourceId))
+                    {
+                        yield return resourceId;
+                    }
+                }
+            }
+        }
+
+        private static Widget CreateResourceNameCell(ResourceKind resource, bool ownedByPlayer)
+        {
+            var cell = new HorizontalStackPanel
+            {
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            string iconPath = ArchitectureDetailDialog.ResourcePicturePath + resource.ID + ".png";
+            if (Platform.Current.FileExists(iconPath))
+            {
+                cell.Widgets.Add(new Image
+                {
+                    Renderable = new ArchitectureDetailDialog.TextureImage(iconPath, ResourceRowIconSize, ResourceRowIconSize, filtering: TextureFiltering.Linear, premultiply: true),
+                    Width = ResourceRowIconSize,
+                    Height = ResourceRowIconSize,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+            var name = CreateLabel(resource.Name, 17, ownedByPlayer ? Accent : MyraSkin.TextPrimary);
+            name.VerticalAlignment = VerticalAlignment.Center;
+            cell.Widgets.Add(name);
+            return cell;
+        }
+
+        private static void FillResource(
+            VerticalStackPanel panel,
+            ResourceKind resource,
+            List<Architecture> architectures,
+            List<FacilityKindLevel> facilities,
+            List<Technique> techniques,
+            Faction player,
+            int width)
+        {
+            int ownedCount = player != null ? architectures.Count(a => a.BelongedFaction == player) : 0;
+            var header = new HorizontalStackPanel
+            {
+                Spacing = 12
+            };
+            string iconPath = ArchitectureDetailDialog.ResourcePicturePath + resource.ID + ".png";
+            int textWidth = width;
+            if (Platform.Current.FileExists(iconPath))
+            {
+                header.Widgets.Add(new Image
+                {
+                    Renderable = new ArchitectureDetailDialog.TextureImage(iconPath, ResourceDetailIconSize, ResourceDetailIconSize, filtering: TextureFiltering.Linear, premultiply: true),
+                    Width = ResourceDetailIconSize,
+                    Height = ResourceDetailIconSize,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Border = new SolidBrush(GoldDim),
+                    BorderThickness = new Thickness(1)
+                });
+                textWidth = width - ResourceDetailIconSize - 12;
+            }
+            var names = new VerticalStackPanel
+            {
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            string caption = ownedCount > 0 ? "资源 · 本势力已拥有" : "资源";
+            names.Widgets.Add(CreateLabel(caption, 13, ownedCount > 0 ? Accent : MyraSkin.TextSecondary));
+            names.Widgets.Add(CreateWrappedLabel(resource.Name, 24, MyraSkin.TextPrimary, textWidth));
+            header.Widgets.Add(names);
+            panel.Widgets.Add(header);
+
+            if (!string.IsNullOrWhiteSpace(resource.Description))
+            {
+                AddNote(panel, resource.Description, width);
+            }
+
+            panel.Widgets.Add(CreateSpacer(6));
+            var cards = new List<(string, string, Color)>
+            {
+                ("产地城池", architectures.Count.ToString(), MyraSkin.TextPrimary)
+            };
+            if (player != null)
+            {
+                cards.Add(("本势力拥有", ownedCount.ToString(), ownedCount > 0 ? Accent : MyraSkin.TextSecondary));
+            }
+            cards.Add(("关联设施", facilities.Count.ToString(), MyraSkin.TextPrimary));
+            cards.Add(("关联科技", techniques.Count.ToString(), MyraSkin.TextPrimary));
+            panel.Widgets.Add(CreateCards(cards, width));
+
+            panel.Widgets.Add(CreateDetailHeader("产地城池 · " + architectures.Count, width));
+            if (architectures.Count == 0)
+            {
+                panel.Widgets.Add(CreateLabel("无", 14, MyraSkin.TextSecondary));
+            }
+            else
+            {
+                var orderedArchs = player != null
+                    ? architectures.OrderByDescending(a => a.BelongedFaction == player).ThenBy(a => a.ID)
+                    : (IEnumerable<Architecture>)architectures;
+                AddFlow(panel, orderedArchs.Select(a =>
+                {
+                    string label = a.BelongedFaction != null ? $"{a.Name}（{a.BelongedFaction.Name}）" : a.Name;
+                    return CreateLink(label, () => ArchitectureDetailDialog.Show(a));
+                }), width);
+            }
+
+            if (facilities.Count > 0)
+            {
+                panel.Widgets.Add(CreateDetailHeader("关联设施 · " + facilities.Count, width));
+                AddFlow(panel, facilities.Select(f => CreateTag(GetFacilityName(f), Accent)), width);
+            }
+
+            if (techniques.Count > 0)
+            {
+                panel.Widgets.Add(CreateDetailHeader("关联科技 · " + techniques.Count, width));
+                AddFlow(panel, techniques.Select(t => CreateTag(t.Name, Accent)), width);
+            }
         }
 
         #endregion

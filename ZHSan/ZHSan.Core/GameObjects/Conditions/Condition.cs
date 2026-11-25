@@ -207,8 +207,13 @@ public class Condition : GameObject
     /// <returns></returns>
     public static Dictionary<Condition, float> LoadConditionWeightFromString(Dictionary<int, Condition> conditions, string weightStr)
     {
-        var weights = weightStr.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
         var result = new Dictionary<Condition, float>();
+        if (string.IsNullOrWhiteSpace(weightStr))
+        {
+            return result;
+        }
+
+        var weights = weightStr.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
 
         var length = weights.Length;
         for (int i = 0; i < length && i + 1 < length; i += 2)
@@ -219,19 +224,22 @@ public class Condition : GameObject
             if (!int.TryParse(conditionIdStr, out var conditionId))
             {
                 logger.Error($"无法解析条件Id:{conditionIdStr}");
+                continue;
             }
 
             if (!float.TryParse(valueStr, out var value))
             {
                 logger.Error($"无法解析权重值:{valueStr}");
+                continue;
             }
 
             if (!conditions.TryGetValue(conditionId, out var condition))
             {
                 logger.Information($"条件Id:[{conditionIdStr}]不存在");
+                continue;
             }
 
-            result.Add(condition, value);
+            result[condition] = value;
         }
 
         return result;
