@@ -1,5 +1,6 @@
 ﻿using GameManager;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.Serialization;
 
 namespace GameObjects.ArchitectureDetail.EventEffect;
@@ -11,18 +12,23 @@ public class EventEffect250 : EventEffectKind
     {
         int factionId = eventEffect.GetIntParam();
         var targetFaction = Session.Current.Scenario.Factions.GetValueOrDefault(factionId);
-        /*
-        if (targetFaction != null)
+        if (targetFaction == null)
         {
-            throw new Exception("targetFaction 为" + targetFaction.Name);
+            int leaderId = eventEffect.GetIntParam2();
+            if (leaderId > 0)
+            {
+                targetFaction = Session.Current.Scenario.Factions.GetValueOrDefault(leaderId)
+                    ?? Session.Current.Scenario.Factions.Values.FirstOrDefault(f => f.Leader?.ID == leaderId);
+            }
         }
-        */
+
+        if (targetFaction == null || targetFaction.Capital == null) return;
 
         var location = person.LocationArchitecture;
 
         if (location != null)
         {
-            if (person.BelongedFaction == null && targetFaction != null)
+            if (person.BelongedFaction == null)
             {
                 //person.Status = GameObjects.PersonDetail.PersonStatus.Normal;
                 person.MoveToArchitecture(targetFaction.Capital, null, true, true, person.BelongedFaction);

@@ -6301,11 +6301,11 @@ namespace GameObjects
                         Session.Current.Scenario.EventsToApply.Add(e, this);
                         e.ApplyEventDialogs(this, Session.MainGame.mainGameScreen);
                     }
-                    if (!Session.Current.Scenario.YesEventsToApply.ContainsKey(e) && e.yesEffect.Count > 0)
+                    if (!Session.Current.Scenario.YesEventsToApply.ContainsKey(e) && (e.yesEffect.Count > 0 || e.yesArchitectureEffect.Count > 0))
                     {
                         Session.Current.Scenario.YesEventsToApply.Add(e, this);
                     }
-                    if (!Session.Current.Scenario.NoEventsToApply.ContainsKey(e) && e.noEffect.Count > 0)
+                    if (!Session.Current.Scenario.NoEventsToApply.ContainsKey(e) && (e.noEffect.Count > 0 || e.noArchitectureEffect.Count > 0))
                     {
                         Session.Current.Scenario.NoEventsToApply.Add(e, this);
                     }

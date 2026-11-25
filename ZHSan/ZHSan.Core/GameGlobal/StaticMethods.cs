@@ -730,7 +730,7 @@ namespace GameGlobal
             {
                 foreach (var value in values)
                 {
-                    result.Append(key).Append(" ").Append(value.ID).Append(" ");
+                    result.Append(key).Append(" ").Append(value?.ID ?? -1).Append(" ");
                 }
             }
             

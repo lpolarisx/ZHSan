@@ -270,6 +270,7 @@ namespace GameObjects
             architectureString = config.ArchitectureString;
             architectureCondString = config.ArchitectureCondString;
             factionString = config.FactionString;
+            factionCondString = config.FactionCondString;
             dialogString = config.DialogString;
             effectString = config.EffectString;
             architectureEffectString = config.ArchitectureEffectString;
@@ -485,6 +486,7 @@ namespace GameObjects
 
         public bool matchEventPersons(Architecture a)
         {
+            involveLeader = false;
             var allPersons = a.AllPersonAndChildren.ToList();
 
             HashSet<int> haveCond = new HashSet<int>();
@@ -567,9 +569,12 @@ namespace GameObjects
                 if (i.Value.Count <= 0) return false;
                 Person selected = i.Value[GameObject.Random(i.Value.Count)];
                 matchedPersons[i.Key] = selected;
-                foreach (List<Person> j in candidates.Values)
+                if (selected.ID < 7000 || selected.ID >= 8000)
                 {
-                    j.Remove(selected);
+                    foreach (List<Person> j in candidates.Values)
+                    {
+                        j.Remove(selected);
+                    }
                 }
             }
 
@@ -614,7 +619,7 @@ namespace GameObjects
 
                 PersonDialog pd = new PersonDialog();
                 pd.SpeakingPerson = matchedPersons[i.id];
-                pd.Text = i.nodialog;
+                pd.Text = i.nodialog ?? i.dialog ?? "";
                 for (int j = 0; j < matchedPersons.Count; ++j)
                 {
                     pd.Text = pd.Text.Replace("%" + j, ' ' + matchedPersons[j].Name + ' ');
@@ -670,13 +675,16 @@ namespace GameObjects
         public bool checkConditions(Architecture a)
         {
             if (this.happened && !this.repeatable) return false;
-            if (GameObject.Random(this.happenChance) != 0)
+            if (this.happenChance <= 0 || GameObject.Random(this.happenChance) != 0)
             {
                 return false;
             }
 
-            var afterEvent = Session.Current.Scenario.AllEvents.GetValueOrDefault(AfterEventHappened);
-            if (afterEvent == null || !afterEvent.happened) return false;
+            if (AfterEventHappened >= 0)
+            {
+                var afterEvent = Session.Current.Scenario.AllEvents.GetValueOrDefault(AfterEventHappened);
+                if (afterEvent == null || !afterEvent.happened) return false;
+            }
 
             if (Session.Current.Scenario.Date.Year < this.StartYear || Session.Current.Scenario.Date.Year > this.EndYear) return false;
 
@@ -693,32 +701,36 @@ namespace GameObjects
             if (!Condition.CheckConditionList(this.architectureCond, a)) return false;
             if (!Condition.CheckConditionList(this.factionCond, a.BelongedFaction)) return false;
 
-            if (Factions.Count > 0)
+            if ((Architectures != null && Architectures.Count > 0) || (Factions != null && Factions.Count > 0))
             {
                 bool contains = false;
-                foreach (var architecture in Architectures)
+                if (Architectures != null)
                 {
-                    if (architecture.ID == a.ID)
+                    foreach (var architecture in Architectures)
                     {
-                        contains = true;
+                        if (architecture != null && architecture.ID == a.ID)
+                        {
+                            contains = true;
+                            break;
+                        }
                     }
                 }
 
-                if (Factions != null)
+                if (!contains && Factions != null && a.BelongedFaction != null)
                 {
                     foreach (var faction in Factions)
                     {
-                        if (a.BelongedFaction != null && faction != null && faction.ID == a.BelongedFaction.ID)
+                        if (faction != null && faction.ID == a.BelongedFaction.ID)
                         {
                             contains = true;
+                            break;
                         }
                     }
-
                 }
 
-                return contains;
+                if (!contains) return false;
             }
-            
+
             return this.matchEventPersons(a);
         }
 
@@ -742,12 +754,16 @@ namespace GameObjects
             return false;
         }
 
+        private static readonly int[] DefaultFallbackNpcIds = { 7200, 7007, 7201 };
+
         public Dictionary<int, List<Person>> LoadPersonIdFromString(Dictionary<int, Person> persons, string data)
         {
             var result = new Dictionary<int, List<Person>>();
+            if (string.IsNullOrEmpty(data)) return result;
+
             string[] strArray = data.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
 
-            for (int i = 0; i < strArray.Length; i += 2)
+            for (int i = 0; i + 1 < strArray.Length; i += 2)
             {
                 int key = int.Parse(strArray[i]);
                 int personId = int.Parse(strArray[i + 1]);
@@ -757,9 +773,24 @@ namespace GameObjects
                     result.Add(key, new List<Person>());
                 }
 
-                if (persons.ContainsKey(personId))
+                if (personId == -1)
                 {
-                    result[key].Add(persons[personId]);
+                    result[key].Add(null);
+                }
+                else if (persons.TryGetValue(personId, out var person))
+                {
+                    result[key].Add(person);
+                }
+                else if (personId >= 7000 && personId < 8000)
+                {
+                    foreach (var fallbackId in DefaultFallbackNpcIds)
+                    {
+                        if (persons.TryGetValue(fallbackId, out var fallbackNpc))
+                        {
+                            result[key].Add(fallbackNpc);
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -769,16 +800,18 @@ namespace GameObjects
         public void LoadyesDialogFromString(string data)
         {
             var result = new List<PersonIdDialog>();
-
-            var strArray = data.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-
-            for (int i = 0; i < strArray.Length; i += 2)
+            if (!string.IsNullOrEmpty(data))
             {
-                result.Add(new PersonIdDialog
+                var strArray = data.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+
+                for (int i = 0; i + 1 < strArray.Length; i += 2)
                 {
-                    id = int.Parse(strArray[i]),
-                    yesdialog = strArray[i + 1],
-                });
+                    result.Add(new PersonIdDialog
+                    {
+                        id = int.Parse(strArray[i]),
+                        yesdialog = strArray[i + 1],
+                    });
+                }
             }
 
             yesDialogs = result;
@@ -787,10 +820,11 @@ namespace GameObjects
         public List<PersonIdDialog> LoadDialogsFromString(string data)
         {
             var result = new List<PersonIdDialog>();
+            if (string.IsNullOrEmpty(data)) return result;
 
             var strArray = data.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
 
-            for (int i = 0; i < strArray.Length; i += 2)
+            for (int i = 0; i + 1 < strArray.Length; i += 2)
             {
                 result.Add(new PersonIdDialog
                 {
