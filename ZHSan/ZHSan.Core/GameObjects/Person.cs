@@ -4776,7 +4776,8 @@ namespace GameObjects
         {
             foreach (var item in RealTitles.ToList())
             {
-                if (item.Kind.Equals(title.Kind) && item.Level >= title.Level)
+                bool sameTrack = title.IsOfficialPost ? item.IsOfficialPost : item.Kind.Equals(title.Kind);
+                if (sameTrack && item.Level >= title.Level)
                 {
                     return true;
                 }
@@ -4805,14 +4806,16 @@ namespace GameObjects
         }
 
         /// <summary>
-        /// 移除同类称号
+        /// 移除同类称号（武官与文官实职互斥，授新职时一并卸去旧实职）
         /// </summary>
-        /// <param name="title"></param>
-        private void RemoveTitlesByKind(int kindId)
+        private void RemoveConflictingTitles(Title newTitle)
         {
             foreach (var title in RealTitles.ToList())
             {
-                if (title.KindId == kindId)
+                bool conflict = newTitle.IsOfficialPost
+                    ? title.IsOfficialPost
+                    : title.KindId == newTitle.KindId;
+                if (conflict)
                 {
                     RemoveTitle(title);
                 }
@@ -4825,7 +4828,7 @@ namespace GameObjects
         /// <param name="title"></param>
         public void LearnTitle(Title title)
         {
-            RemoveTitlesByKind(title.KindId);
+            RemoveConflictingTitles(title);
 
             AddTitle(title);
 
@@ -4852,7 +4855,7 @@ namespace GameObjects
         /// <param name="title"></param>
         public void AwardTitle(Title title)
         {
-            RemoveTitlesByKind(title.KindId);
+            RemoveConflictingTitles(title);
 
             AddTitle(title);
 
@@ -5055,7 +5058,7 @@ namespace GameObjects
                 .ToList();
 
         public List<Title> RecallableTitleList() =>
-            Titles.Where(title => title.Kind.Recallable && title.AutoLearn > 0).ToList();
+            Titles.Where(title => title.Kind.Recallable).ToList();
 
         public List<PersonRelationValue> GetPersonRelationList()
         {
@@ -11037,20 +11040,21 @@ namespace GameObjects
                     return 0;
                 }
 
+                // 白身基础俸禄（生活津贴）
                 int salary = Math.Max(20, Session.Parameters.OfficerBaseSalary * 2);
-                salary += Math.Max(0, (AbilitySum - 250) / 4);
-                salary += Math.Clamp(OfficerMerit / 2000, 0, 120);
 
+                // 担任城池太守的职务津贴
                 if (LocationArchitecture?.Mayor == this)
                 {
-                    salary += 40;
+                    salary += 30;
                 }
 
+                // 俸禄严格与所任官职/爵位/女官匹配，个人称号与合称不计月俸
                 foreach (Title title in Titles)
                 {
-                    if (title != null)
+                    if (title != null && title.IsSalariedOffice)
                     {
-                        salary += Math.Max(0, title.FundForHolder) + Math.Max(0, title.Level) * 10;
+                        salary += Math.Max(0, title.FundForHolder);
                     }
                 }
 

@@ -15,6 +15,165 @@ namespace GameObjects.PersonDetail;
 /// </summary>
 public class Title : GameObject
 {
+    public const int FemaleOfficialKindId = 5;
+    public const int PeerageKindId = 10;
+    public const int MilitaryOfficialKindId = 20;
+    public const int CivilOfficialKindId = 21;
+
+    /// <summary>
+    /// 实职官位（武官/文官互斥，一人仅任一职）
+    /// </summary>
+    public bool IsOfficialPost => KindId == MilitaryOfficialKindId || KindId == CivilOfficialKindId;
+
+    /// <summary>
+    /// 爵位（可与实职兼任）
+    /// </summary>
+    public bool IsPeerage => KindId == PeerageKindId;
+
+    /// <summary>
+    /// 女官
+    /// </summary>
+    public bool IsFemaleOfficial => KindId == FemaleOfficialKindId;
+
+    /// <summary>
+    /// 计入月俸的官爵（实职、爵位、女官；个人称号与合称不计月俸）
+    /// </summary>
+    public bool IsSalariedOffice => IsOfficialPost || IsPeerage || IsFemaleOfficial;
+
+    /// <summary>
+    /// 按势力君主官爵（Faction.guanjue）限制下属最高可授实职品阶（1~9阶）
+    /// </summary>
+    public static int GetMaxOfficialLevelForFaction(Faction faction)
+    {
+        if (faction == null) return 0;
+        int rank = faction.guanjue;
+        if (rank >= 14) return 9; // 皇帝：大将军/大司马/三公/丞相
+        if (rank >= 13) return 8; // 王：卫/车骑/骠骑/大都督/尚书令/御史大夫
+        if (rank >= 11) return 7; // 大司马/大将军：四方将军/九卿/州牧
+        if (rank >= 9) return 6;  // 左将军/骠骑大将军：四镇/四征/中书/侍中/仆射
+        if (rank >= 8) return 5;  // 州牧：四平/四安/御史中丞/光禄大夫
+        if (rank >= 7) return 4;  // 刺史：杂号将军/各署令/尚书郎
+        if (rank >= 6) return 3;  // 太守：中郎将/偏裨将军/长史/参军/掾属
+        return 2;                 // 县令~中郎将：都尉/校尉/县令/主簿/府僚
+    }
+
+    /// <summary>
+    /// 按势力君主官爵限制下属最高可授爵位品阶（1~9阶）
+    /// </summary>
+    public static int GetMaxPeerageLevelForFaction(Faction faction)
+    {
+        if (faction == null) return 0;
+        int rank = faction.guanjue;
+        if (rank >= 14) return 9; // 皇帝：可封王
+        if (rank >= 13) return 8; // 王：最高至郡公/万户侯
+        if (rank >= 9) return 6;  // 四方/重号将军：最高至县侯
+        if (rank >= 7) return 4;  // 刺史/州牧：最高至亭侯
+        return 2;                 // 太守及以下：最高至关内侯/名号侯
+    }
+
+    /// <summary>
+    /// 当前官爵所需的最低势力君主官爵ID（供界面展示）
+    /// </summary>
+    public int RequiredFactionOfficialRank
+    {
+        get
+        {
+            if (IsOfficialPost)
+            {
+                return Level switch
+                {
+                    >= 9 => 14,
+                    8 => 13,
+                    7 => 11,
+                    6 => 9,
+                    5 => 8,
+                    4 => 7,
+                    3 => 6,
+                    _ => 0
+                };
+            }
+            if (IsPeerage)
+            {
+                return Level switch
+                {
+                    >= 9 => 14,
+                    >= 7 => 13,
+                    >= 5 => 9,
+                    >= 3 => 7,
+                    _ => 0
+                };
+            }
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// 势力在指定品阶的实职官位（武官+文官合计）总编制上限（金字塔结构，随城池数缩放）
+    /// </summary>
+    public static int GetFactionOfficialLevelQuota(Faction faction, int level)
+    {
+        if (faction == null) return 0;
+        int archCount = Math.Max(1, faction.ArchitectureCount);
+        return level switch
+        {
+            >= 9 => 3,
+            8 => 4,
+            7 => Math.Min(8, 2 + archCount / 2),
+            6 => Math.Min(12, 2 + archCount),
+            5 => Math.Min(16, 3 + archCount),
+            4 => Math.Min(24, 3 + archCount * 2),
+            3 => Math.Min(32, 4 + archCount * 2),
+            2 => Math.Min(40, 5 + archCount * 3),
+            _ => Math.Min(60, 6 + archCount * 4)
+        };
+    }
+
+    /// <summary>
+    /// 势力在指定品阶的爵位总编制上限（高爵限额，低爵随城池放宽）
+    /// </summary>
+    public static int GetFactionPeerageLevelQuota(Faction faction, int level)
+    {
+        if (faction == null) return 0;
+        int archCount = Math.Max(1, faction.ArchitectureCount);
+        return level switch
+        {
+            >= 9 => 3,
+            8 => Math.Min(6, 1 + archCount / 4),
+            7 => Math.Min(10, 2 + archCount / 3),
+            _ => int.MaxValue
+        };
+    }
+
+    public static int CountFactionOfficialAtLevel(Faction faction, int level, Person exclude = null)
+    {
+        if (faction == null) return 0;
+        int count = 0;
+        foreach (Person p in faction.Persons)
+        {
+            if (p == exclude) continue;
+            if (p.RealTitles.Any(t => t != null && t.IsOfficialPost && t.Level == level))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public static int CountFactionPeerageAtLevel(Faction faction, int level, Person exclude = null)
+    {
+        if (faction == null) return 0;
+        int count = 0;
+        foreach (Person p in faction.Persons)
+        {
+            if (p == exclude) continue;
+            if (p.RealTitles.Any(t => t != null && t.IsPeerage && t.Level == level))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
     #region DataMember
 
     /// <summary>
@@ -218,24 +377,61 @@ public class Title : GameObject
 
     public bool CheckLimit(Person person)
     {
-        if (person.BelongedFaction != null && person.BelongedFaction.PersonCount > this.FactionLimit)
+        var faction = person.BelongedFaction;
+        if (faction != null)
         {
-            int cnt = 0;
-            foreach (Person p in person.BelongedFaction.Persons)
+            // 下属官爵品阶不得超过君主官爵允许的上限
+            if (IsOfficialPost && Level > GetMaxOfficialLevelForFaction(faction))
             {
-                if (p.Titles.Contains(this))
+                return false;
+            }
+            if (IsPeerage && Level > GetMaxPeerageLevelForFaction(faction))
+            {
+                return false;
+            }
+
+            // 同品阶总编制限制（排除本人，便于转岗）
+            if (IsOfficialPost)
+            {
+                int levelQuota = GetFactionOfficialLevelQuota(faction, Level);
+                if (CountFactionOfficialAtLevel(faction, Level, exclude: person) >= levelQuota)
                 {
-                    cnt++;
+                    return false;
                 }
             }
-            if (cnt >= this.FactionLimit) return false;
+            else if (IsPeerage)
+            {
+                int peerageQuota = GetFactionPeerageLevelQuota(faction, Level);
+                if (peerageQuota < int.MaxValue && CountFactionPeerageAtLevel(faction, Level, exclude: person) >= peerageQuota)
+                {
+                    return false;
+                }
+            }
+
+            // 单官名额限制（排除本人）
+            if (this.FactionLimit <= 0) return false;
+            if (faction.PersonCount >= this.FactionLimit)
+            {
+                int cnt = 0;
+                foreach (Person p in faction.Persons)
+                {
+                    if (p == person) continue;
+                    if (p.RealTitles.Contains(this))
+                    {
+                        cnt++;
+                    }
+                }
+                if (cnt >= this.FactionLimit) return false;
+            }
         }
-        if (Session.Current.Scenario.AllPersons.Count > this.MapLimit)
+        if (this.MapLimit <= 0) return false;
+        if (Session.Current.Scenario.AllPersons.Count >= this.MapLimit)
         {
             int cnt = 0;
             foreach (var p in Session.Current.Scenario.AllPersons.Values)
             {
-                if ((p.Alive || p.Available) && p.Titles.Contains(this))
+                if (p == person) continue;
+                if ((p.Alive || p.Available) && p.RealTitles.Contains(this))
                 {
                     cnt++;
                 }

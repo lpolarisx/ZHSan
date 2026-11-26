@@ -108,6 +108,37 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 AddStat(panel, "俸金", title.FundForHolder + " / 月", width);
             }
+            if (title.FactionLimit < 999)
+            {
+                AddStat(panel, "单官上限", $"每势力限 {title.FactionLimit} 人", width);
+            }
+            if (title.IsOfficialPost || title.IsPeerage)
+            {
+                int reqRank = title.RequiredFactionOfficialRank;
+                if (reqRank > 0 && Session.Current.Scenario.GameCommonData.AllOfficialTitleKinds.TryGetValue(reqRank, out var rankKind))
+                {
+                    AddStat(panel, "君主官爵", $"需达到「{rankKind.Name}」", width);
+                }
+                var player = Session.Current.Scenario.CurrentPlayer;
+                if (player != null)
+                {
+                    if (title.IsOfficialPost)
+                    {
+                        int used = Title.CountFactionOfficialAtLevel(player, title.Level);
+                        int quota = Title.GetFactionOfficialLevelQuota(player, title.Level);
+                        AddStat(panel, "同阶编制", $"{used} / {quota} 人（文武合计）", width);
+                    }
+                    else if (title.IsPeerage)
+                    {
+                        int quota = Title.GetFactionPeerageLevelQuota(player, title.Level);
+                        if (quota < int.MaxValue)
+                        {
+                            int used = Title.CountFactionPeerageAtLevel(player, title.Level);
+                            AddStat(panel, "同阶名额", $"{used} / {quota} 人", width);
+                        }
+                    }
+                }
+            }
             if (title.ManualAward)
             {
                 AddNote(panel, "须由君主授予", width);

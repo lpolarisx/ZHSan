@@ -1553,26 +1553,55 @@ namespace GameObjects
             }
         }
 
+        private static int GetOfficialCandidateScore(Person person, Title title)
+        {
+            if (title.KindId == Title.MilitaryOfficialKindId)
+            {
+                return person.OfficerMerit + person.Command * 40 + person.Strength * 30 + person.Intelligence * 10;
+            }
+            if (title.KindId == Title.CivilOfficialKindId)
+            {
+                return person.OfficerMerit + person.Politics * 40 + person.Intelligence * 30 + person.Glamour * 15;
+            }
+            return person.OfficerMerit + person.Reputation / 2 + person.AbilitySum * 15;
+        }
+
         private void guanzhiDayEvent()
         {
             bool permitForPlayer = Session.GlobalVariables.PermitManualAwardTitleAutoLearn;
 
-            foreach (var title in GameCommonData.AllTitles.Values)
-            {
-                // 手动授予的称号
-                if (!title.ManualAward) continue;
+            // 高品阶官职优先择优授予，避免低级/随机ID先抢占编制
+            var manualTitles = GameCommonData.AllTitles.Values
+                .Where(t => t.ManualAward && t.AutoLearn > 0)
+                .OrderByDescending(t => t.Level)
+                .ThenBy(t => t.ID);
 
-                if (title.AutoLearn <= 0 || GameObject.Random(title.AutoLearn) != 0) continue;
+            foreach (var title in manualTitles)
+            {
+                if (GameObject.Random(title.AutoLearn) != 0) continue;
 
                 var candidates = title.Persons.Count == 0
                                  ? AvailablePersons.Values.ToList()
                                  : title.Persons.Where(x => x.Available && x.Alive).ToList();
 
+                if (title.IsSalariedOffice)
+                {
+                    candidates.Sort((a, b) => GetOfficialCandidateScore(b, title).CompareTo(GetOfficialCandidateScore(a, title)));
+                }
+
                 foreach (var person in candidates)
                 {
-                    if ((!IsPlayer(person.BelongedFaction) || permitForPlayer) 
-                        && !person.HasHigherLevelTitle(title) 
-                        && title.CanLearn(person, true))
+                    var faction = person.BelongedFaction;
+                    if (faction == null) continue;
+                    if (IsPlayer(faction) && !permitForPlayer) continue;
+
+                    // AI 财政净收入为负时暂不加封高薪重官（6阶及以上）
+                    if (!IsPlayer(faction) && title.IsSalariedOffice && title.Level >= 6 && person.LocationArchitecture != null && person.LocationArchitecture.ExpectedNetFund < title.FundForHolder)
+                    {
+                        continue;
+                    }
+
+                    if (!person.HasHigherLevelTitle(title) && title.CanLearn(person, true))
                     {
                         person.AwardTitle(title);
                     }
@@ -1605,6 +1634,11 @@ namespace GameObjects
                     else
                     {
                         candidates = AvailablePersons.Values.ToList();
+                    }
+
+                    if (title.IsSalariedOffice)
+                    {
+                        candidates.Sort((a, b) => GetOfficialCandidateScore(b, title).CompareTo(GetOfficialCandidateScore(a, title)));
                     }
 
                     foreach (var person in candidates)
