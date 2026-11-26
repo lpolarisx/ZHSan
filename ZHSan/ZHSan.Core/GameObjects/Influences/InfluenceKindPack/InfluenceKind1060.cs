@@ -17,6 +17,6 @@ public class InfluenceKind1060 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        return GetCeilingBoostFacilityScore(arch.Fund, arch.FundCeiling, influence.GetIntParam(), 500000.0, 0.8);
+        return 0;
     }
 }

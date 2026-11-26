@@ -368,8 +368,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
 
             Architecture a = this.architecture;
-            header.Widgets.Add(CreateStatCard("资金", a.Fund, a.FundCeiling, FormatIncome(a.ExpectedFund) + "/月", a.ExpectedFund));
-            header.Widgets.Add(CreateStatCard("军粮", a.Food, a.FoodCeiling, FormatIncome(a.ExpectedFood) + "/月", a.ExpectedFood));
+            header.Widgets.Add(CreateStatCard("资金", a.Fund, 0, FormatIncome(a.ExpectedFund) + "/月", a.ExpectedFund, "无上限"));
+            header.Widgets.Add(CreateStatCard("军粮", a.Food, a.FoodCeiling, FormatIncome(a.ExpectedFood) + "/月", a.ExpectedFood, "粮仓 "));
             header.Widgets.Add(CreateStatCard("人口", a.Population, a.PopulationCeiling, "增长 " + a.PopulationDevelopingRateString + "‱", a.PopulationDevelopingRate));
 
             var info = new VerticalStackPanel
@@ -381,18 +381,19 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             info.Widgets.Add(CreatePair("规模", a.JianzhuGuimo.ToString()));
             info.Widgets.Add(CreatePair("要冲", a.IsStrategicCenterString));
             info.Widgets.Add(CreatePair("内政", Math.Round(a.CurrentRateOfInternal * 100) + "%"));
-            info.Widgets.Add(CreatePair("粮耗", a.FoodReduceDayRateString));
+            info.Widgets.Add(CreatePair("超仓损", a.FoodReduceDayRateString));
             header.Widgets.Add(info);
             return header;
         }
 
-        // 核心数值卡片：名称+上限（万/亿换算）、精确大号数值、容量进度条、底部增量+百分比。满仓(>=90%)橙黄提醒
-        private static Widget CreateStatCard(string title, int value, int ceiling, string delta, double deltaValue)
+        // 核心数值卡片：名称+上限（万/亿换算）、精确大号数值、容量进度条、底部增量+百分比。超仓红色提醒、满仓(>=90%)橙黄提醒；ceiling<=0 表示无上限
+        private static Widget CreateStatCard(string title, int value, int ceiling, string delta, double deltaValue, string ceilingPrefix = "上限 ")
         {
             const int padX = 12;
             const int padY = 6;
             int barWidth = StatCardWidth - 2 * padX - 2;
             double rate = ceiling > 0 ? (double)value / ceiling : 0;
+            bool overflow = ceiling > 0 && value > ceiling;
             bool nearFull = ceiling > 0 && rate >= 0.9;
 
             var card = new VerticalStackPanel
@@ -408,7 +409,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             var topRow = new Panel();
             topRow.Widgets.Add(CreateLabel(title, 15, MyraSkin.TextSecondary, HorizontalAlignment.Left));
-            Label ceilingLabel = CreateLabel("上限 " + FormatCompactNumber(ceiling), 13, MyraSkin.TextSecondary, HorizontalAlignment.Right);
+            string ceilingText = ceiling > 0 ? ceilingPrefix + FormatCompactNumber(ceiling) : ceilingPrefix;
+            Label ceilingLabel = CreateLabel(ceilingText, 13, MyraSkin.TextSecondary, HorizontalAlignment.Right);
             ceilingLabel.VerticalAlignment = VerticalAlignment.Bottom;
             topRow.Widgets.Add(ceilingLabel);
             card.Widgets.Add(topRow);
@@ -416,16 +418,25 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             int valueFontSize = value >= 100000000 ? 22 : 24;
             card.Widgets.Add(CreateLabel(value.ToString("#,0"), valueFontSize, MyraSkin.TextHighlight, HorizontalAlignment.Left));
 
-            Color barColor = nearFull ? MyraSkin.TextWarning : rate >= 0.7 ? MyraSkin.TextFriendly : BarBlueColor;
-            Widget bar = CreateBar(barWidth, 4, value, ceiling, barColor);
+            Color barColor = ceiling <= 0
+                ? BarBlueColor
+                : overflow
+                    ? MyraSkin.TextHostile
+                    : nearFull ? MyraSkin.TextWarning : rate >= 0.7 ? MyraSkin.TextFriendly : BarBlueColor;
+            Widget bar = ceiling > 0 ? CreateBar(barWidth, 4, value, ceiling, barColor) : CreateBar(barWidth, 4, 1, 1, BarBackColor);
             bar.HorizontalAlignment = HorizontalAlignment.Left;
             card.Widgets.Add(bar);
 
             var bottomRow = new Panel();
             Color deltaColor = deltaValue > 0 ? MyraSkin.TextFriendly : deltaValue < 0 ? MyraSkin.TextHostile : MyraSkin.TextSecondary;
             bottomRow.Widgets.Add(CreateLabel(delta, 14, deltaColor, HorizontalAlignment.Left));
-            string percentText = ceiling > 0 ? ((int)Math.Round(rate * 100)) + "%" : "--";
-            Label percentLabel = CreateLabel(percentText, 13, nearFull ? MyraSkin.TextWarning : MyraSkin.TextSecondary, HorizontalAlignment.Right);
+            string percentText = ceiling <= 0
+                ? ""
+                : overflow
+                    ? "超" + ((int)Math.Round(rate * 100)) + "%"
+                    : ((int)Math.Round(rate * 100)) + "%";
+            Color percentColor = overflow ? MyraSkin.TextHostile : nearFull ? MyraSkin.TextWarning : MyraSkin.TextSecondary;
+            Label percentLabel = CreateLabel(percentText, 13, percentColor, HorizontalAlignment.Right);
             percentLabel.VerticalAlignment = VerticalAlignment.Bottom;
             bottomRow.Widgets.Add(percentLabel);
             card.Widgets.Add(bottomRow);
@@ -824,10 +835,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             Architecture a = this.architecture;
 
             AddSectionHeader(content, "收支与维持", contentWidth);
+            string foodDecayText = a.FoodOverflow > 0
+                ? $"{a.FoodReduceDayRateString}（超仓{Math.Round(a.FoodReduceDayRate * 100, 2)}%）"
+                : $"无（超仓后 {Math.Round(a.FoodReduceDayRate * 100, 2)}%/回合）";
             AddSummaryGrid(content, contentWidth, new Widget[]
             {
                 CreateSummaryCell("收入缩减率", a.FactionInternalSurplusRatePercentString, MyraSkin.TextPrimary, contentWidth / SummaryColumns),
-                CreateSummaryCell("粮草衰减率", a.FoodReduceDayRateString, MyraSkin.TextPrimary, contentWidth / SummaryColumns),
+                CreateSummaryCell("超仓粮损", foodDecayText, a.FoodOverflow > 0 ? MyraSkin.TextHostile : MyraSkin.TextPrimary, contentWidth / SummaryColumns),
                 CreateSummaryCell("设施有效", a.FacilityEnabledString, MyraSkin.TextPrimary, contentWidth / SummaryColumns),
                 CreateSummaryCell("设施维持费", a.FacilityMaintenanceCostString, MyraSkin.TextPrimary, contentWidth / SummaryColumns),
                 CreateSummaryCell("粮道维持费", a.RoutewayActiveCostString, MyraSkin.TextPrimary, contentWidth / SummaryColumns),

@@ -155,7 +155,7 @@ namespace GameGlobal
         [DataMember]
         public bool createChildrenIgnoreLimit = true;
         [DataMember]
-        public bool internalSurplusRateForPlayer = true;
+        public bool internalSurplusRateForPlayer = false;
         [DataMember]
         public bool internalSurplusRateForAI = false;
         [DataMember]

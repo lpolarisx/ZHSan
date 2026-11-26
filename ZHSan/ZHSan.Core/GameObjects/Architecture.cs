@@ -414,7 +414,7 @@ namespace GameObjects
         public int IncrementOfTechnologyCeiling;
         public int IncrementOfTechnologyPerDay;
         public int IncrementOfViewRadius;
-        public int IncrementOfFundCeiling = 0;
+        public long IncrementOfFundCeiling = 0;
         public long IncrementOfFoodCeiling = 0;
 
         [DataMember]
@@ -1588,12 +1588,6 @@ namespace GameObjects
                             PlanUpgradeFacilityId = -1;
                         }
                     }
-
-                    if (PlanFacilityKind != null && GetFacilityFundCost(PlanFacilityKind) > FundCeiling / 2)
-                    {
-                        PlanFacilityKind = null;
-                        PlanUpgradeFacilityId = -1;
-                    }
                 }
                 else
                 {
@@ -1670,7 +1664,6 @@ namespace GameObjects
                         if ((deltaMaintenance + FacilityMaintenanceCost) * 30 + 2000 > ExpectedFund && !candidateLevel.IsProfitable) return;
 
                         int fundCost = GetFacilityFundCost(candidateLevel);
-                        if (fundCost > FundCeiling / 2) return;
 
                         float value = candidateLevel.AiValue(this, forExisting: upgradeTarget != null);
                         foreach (var (condition, weight) in candidateLevel.AIBuildConditionWeight)
@@ -2193,8 +2186,8 @@ namespace GameObjects
             {
                 if (n.A.BelongedFaction != this.BelongedFaction) continue;
 
-                int toTransferFood = Math.Max(0, Math.Min(transferFood, n.A.FoodCeiling * 4 / 5 - n.A.Food));
-                int toTransferFund = Math.Max(0, Math.Min(transferFund, n.A.FundCeiling * 4 / 5 - n.A.Fund));
+                int toTransferFood = Math.Max(0, Math.Min(transferFood, (int)(n.A.FoodCeiling * 4L / 5L) - n.A.Food));
+                int toTransferFund = transferFund;
 
                 transferFood -= toTransferFood;
                 transferFund -= toTransferFund;
@@ -2208,8 +2201,8 @@ namespace GameObjects
 
             foreach (Architecture a in this.BelongedFaction.Architectures)
             {
-                int toTransferFood = Math.Max(0,Math.Min(transferFood, a.FoodCeiling * 4 / 5 - a.Food));
-                int toTransferFund = Math.Max(0,Math.Min(transferFund, a.FundCeiling * 4 / 5 - a.Fund));
+                int toTransferFood = Math.Max(0, Math.Min(transferFood, (int)(a.FoodCeiling * 4L / 5L) - a.Food));
+                int toTransferFund = transferFund;
 
                 transferFood -= toTransferFood;
                 transferFund -= toTransferFund;
@@ -5307,13 +5300,14 @@ namespace GameObjects
         public void BuyFood(int spendFund)
         {
             this.DecreaseFund(spendFund);
-            this.IncreaseFood(spendFund * Session.Parameters.FundToFoodMultiple);
+            var gainedFood = (int)Math.Clamp((long)spendFund * Session.Parameters.FundToFoodMultiple, 0L, int.MaxValue);
+            this.IncreaseFood(gainedFood);
             ExtensionInterface.call("BuyFood", new Object[] { Session.Current.Scenario, this });
         }
 
         public bool BuyFoodAvail()
         {
-            return Agriculture >= Session.Parameters.BuyFoodAgriculture && (Session.Current.Scenario.Date.Season == GameSeason.Summer || Session.Current.Scenario.Date.Season == GameSeason.Autumn) && this.Fund > 0 && this.Food < this.FoodCeiling
+            return Agriculture >= Session.Parameters.BuyFoodAgriculture && (Session.Current.Scenario.Date.Season == GameSeason.Summer || Session.Current.Scenario.Date.Season == GameSeason.Autumn) && this.Fund > 0 && this.Food < int.MaxValue
                 && (Session.Current.Scenario.Date.Month * 483
                 + (this.Name.Length > 0 ? this.Name[0] : 735) * 203
                 + (this.Name.Length > 1 ? this.Name[1] : 492) * 680
@@ -8381,9 +8375,11 @@ namespace GameObjects
 
         public void FoodReduce()
         {
-            var value = (int)(Food * FoodReduceDayRate);
-
-            DecreaseFood(value);
+            var value = FoodOverflowReducePerTurn;
+            if (value > 0)
+            {
+                DecreaseFood(value);
+            }
         }
 
         public void FundPacksDayEvent()
@@ -10716,7 +10712,7 @@ namespace GameObjects
         public void IncreaseFood(int increment)
         {
             var original = Food;
-            Food = (int)Math.Clamp((long)Food + increment, 0L, FoodCeiling);
+            Food = (int)Math.Clamp((long)Food + increment, 0L, int.MaxValue);
             increment = Food - original;
             this.IncrementNumberList.AddNumber(increment, CombatNumberKind.粮草, this.Position);
             this.ShowNumber = true;
@@ -10725,9 +10721,7 @@ namespace GameObjects
         public void IncreaseFund(int increment)
         {
             var original = Fund;
-
-            Fund = Math.Min(Fund + increment, FundCeiling);
-
+            Fund = (int)Math.Clamp((long)Fund + increment, 0L, int.MaxValue);
             var delta = Fund - original;
 
             IncrementNumberList.AddNumber(delta, CombatNumberKind.资金, Position);
@@ -13389,7 +13383,7 @@ namespace GameObjects
 
         public bool SellFoodAvail()
         {
-            return this.Commerce >= Session.Parameters.SellFoodCommerce && (Session.Current.Scenario.Date.Season == GameSeason.Winter || Session.Current.Scenario.Date.Season == GameSeason.Spring) && this.Food > 0 && this.Fund < this.FundCeiling
+            return this.Commerce >= Session.Parameters.SellFoodCommerce && (Session.Current.Scenario.Date.Season == GameSeason.Winter || Session.Current.Scenario.Date.Season == GameSeason.Spring) && this.Food > 0 && this.Fund < int.MaxValue
                 && (Session.Current.Scenario.Date.Month * 671
                 + (this.Name.Length > 0 ? this.Name[0] : 321) * 864
                 + (this.Name.Length > 1 ? this.Name[1] : 384) * 259
@@ -14573,11 +14567,32 @@ namespace GameObjects
             }
         }
 
+        /// <summary>
+        /// 超出粮仓容量的露天囤粮数
+        /// </summary>
+        public int FoodOverflow => Math.Max(0, Food - FoodCeiling);
+
+        /// <summary>
+        /// 超仓粮草每回合衰减率（仓内不腐损，仅超仓部分按此比例损耗）
+        /// </summary>
         public float FoodReduceDayRate
         {
             get
             {
-                return (0.001f * this.RateOfFoodReduceRate);
+                return 0.01f * Math.Clamp(this.RateOfFoodReduceRate, 0.1f, 1f);
+            }
+        }
+
+        /// <summary>
+        /// 当前每回合因超仓损失的粮草量（未超仓时为 0）
+        /// </summary>
+        public int FoodOverflowReducePerTurn
+        {
+            get
+            {
+                var overflow = FoodOverflow;
+                if (overflow <= 0) return 0;
+                return Math.Max(1, (int)Math.Ceiling(overflow * FoodReduceDayRate));
             }
         }
 
@@ -14585,19 +14600,17 @@ namespace GameObjects
         {
             get
             {
-                return (Math.Round((double)this.FoodReduceDayRate, 4).ToString() + "/日");
+                var loss = FoodOverflowReducePerTurn;
+                return loss > 0 ? $"-{loss:#,0}/回合" : "0/回合";
             }
         }
         [DataMember]
         public int Fund { get; set; }
 
-        public int FundCeiling
-        {
-            get
-            {
-                return (_architectureKind.FundMaxUnit * this.JianzhuGuimo) + this.IncrementOfFundCeiling;
-            }
-        }
+        /// <summary>
+        /// 资金参考库容（资金不再按此硬截断，仅作 AI 调度与评估参考）
+        /// </summary>
+        public int FundCeiling => (int)Math.Clamp((long)_architectureKind.FundMaxUnit * this.JianzhuGuimo + this.IncrementOfFundCeiling, 0L, int.MaxValue);
 
         public int FundInPack
         {
@@ -14763,7 +14776,7 @@ namespace GameObjects
         {
             get
             {
-                return (this.Fund >= this.FundCeiling) || (this.Fund + this.FundInPack >= this.AbundantFund);
+                return (long)this.Fund + this.FundInPack >= this.AbundantFund;
             }
         }
 
@@ -14771,7 +14784,7 @@ namespace GameObjects
         {
             get
             {
-                return (this.Fund >= this.FundCeiling) || (this.Fund + this.FundInPack >= this.EnoughFund);
+                return (long)this.Fund + this.FundInPack >= this.EnoughFund;
             }
         }
 

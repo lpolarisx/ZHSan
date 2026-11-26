@@ -2253,8 +2253,9 @@ namespace GameObjects
                         minPerson.Add(a, 0);
                         minTroop.Add(a, 0);
                     }
-                    minFund.Add(a, Math.Min(a.FundCeiling * 9 / 10, a.EnoughFund));
-                    minFood.Add(a, Math.Min(a.FoodCeiling * 9 / 10, a.EnoughFood));
+                    int foodCap = (int)(a.FoodCeiling * 9L / 10L);
+                    minFund.Add(a, a.EnoughFund);
+                    minFood.Add(a, Math.Min(foodCap, a.EnoughFood));
 
                     if (a.HostileLine || a.orientationFrontLine)
                     {
@@ -2268,29 +2269,29 @@ namespace GameObjects
                             goodPerson.Add(a, Math.Max(Math.Max(avgFrontlinePerson, a.EnoughPeople), minPerson[a]));
                         }
                         goodTroop.Add(a, Math.Max(troop, minTroop[a]));
-                        goodFood.Add(a, Math.Min(a.FoodCeiling * 9 / 10, Math.Max(a.AbundantFood * 2, minFood[a])));
-                        goodFund.Add(a, Math.Min(a.FundCeiling * 9 / 10, Math.Max(a.AbundantFund, minFund[a])));
+                        goodFood.Add(a, Math.Min(foodCap, Math.Max(a.AbundantFood * 2, minFood[a])));
+                        goodFund.Add(a, Math.Max(a.AbundantFund, minFund[a]));
                     }
                     else if (a.FrontLine)
                     {
                         goodPerson.Add(a, Math.Max(avgFrontlinePerson, minPerson[a]));
                         goodTroop.Add(a, Math.Max(a.TroopReserveScale, minTroop[a]));
-                        goodFood.Add(a, Math.Min(a.FoodCeiling * 9 / 10, Math.Max(a.AbundantFood * 2, minFood[a])));
-                        goodFund.Add(a, Math.Min(a.FundCeiling * 9 / 10, Math.Max(a.AbundantFund, minFund[a])));
+                        goodFood.Add(a, Math.Min(foodCap, Math.Max(a.AbundantFood * 2, minFood[a])));
+                        goodFund.Add(a, Math.Max(a.AbundantFund, minFund[a]));
                     }
                     else if (!a.IsVeryGood())
                     {
                         goodPerson.Add(a, Math.Max(a.EnoughPeople, minPerson[a]));
                         goodTroop.Add(a, Math.Max(a.TroopReserveScale, minTroop[a]));
-                        goodFund.Add(a, Math.Min(a.FundCeiling * 9 / 10, Math.Max(a.AbundantFund, minFund[a])));
-                        goodFood.Add(a, Math.Min(a.FoodCeiling * 9 / 10, Math.Max(a.AbundantFood * 2, minFood[a])));
+                        goodFund.Add(a, Math.Max(a.AbundantFund, minFund[a]));
+                        goodFood.Add(a, Math.Min(foodCap, Math.Max(a.AbundantFood * 2, minFood[a])));
                     }
                     else
                     {
                         goodPerson.Add(a, Math.Max(1, minPerson[a]));
                         goodTroop.Add(a, Math.Max(a.TroopReserveScale, minTroop[a]));
-                        goodFund.Add(a, Math.Min(a.FundCeiling * 9 / 10, Math.Max(a.AbundantFund, minFund[a])));
-                        goodFood.Add(a, Math.Min(a.FoodCeiling * 9 / 10, Math.Max(a.AbundantFood * 2, minFood[a])));
+                        goodFund.Add(a, Math.Max(a.AbundantFund, minFund[a]));
+                        goodFood.Add(a, Math.Min(foodCap, Math.Max(a.AbundantFood * 2, minFood[a])));
                     }
 
                     // 有可新编地域特产/精英兵种的城池：保底驻将并定向调入建队资金
@@ -2302,8 +2303,8 @@ namespace GameObjects
                             minPerson[a] = Math.Max(minPerson[a], 2);
                             goodPerson[a] = Math.Max(goodPerson[a], 3);
 
-                            int desiredGoodFund = Math.Min(a.FundCeiling * 9 / 10, a.EnoughFund + eliteFundNeed);
-                            int desiredMinFund = Math.Min(a.FundCeiling * 9 / 10, (a.EnoughFund + eliteFundNeed + 1) / 2);
+                            int desiredGoodFund = a.EnoughFund + eliteFundNeed;
+                            int desiredMinFund = (a.EnoughFund + eliteFundNeed + 1) / 2;
                             minFund[a] = Math.Max(minFund[a], desiredMinFund);
                             goodFund[a] = Math.Max(goodFund[a], desiredGoodFund);
                         }
@@ -2446,8 +2447,7 @@ namespace GameObjects
                     {
                         int deficitFund = Math.Max(0, minFund[a] * 2 - a.Fund - a.FundInPack);
                         int deficitFood = Math.Max(0, minFood[a] * 2 - a.Food - a.FoodInPack);
-                        deficitFood = Math.Min(deficitFood, a.FoodCeiling * 9 / 10 - a.FoodInPack - a.Food);
-                        deficitFund = Math.Min(deficitFund, a.FundCeiling * 9 / 10- a.FundInPack - a.Fund);
+                        deficitFood = Math.Max(0, Math.Min(deficitFood, (int)(a.FoodCeiling * 9L / 10L) - a.FoodInPack - a.Food));
 
                         if (deficitFund > 0 || deficitFood > 0)
                         {
@@ -2589,8 +2589,7 @@ namespace GameObjects
                 {
                     int deficitFund = Math.Max(0, goodFund[a] * 2 - a.Fund - a.FundInPack);
                     int deficitFood = Math.Max(0, goodFood[a] * 2 - a.Food - a.FoodInPack);
-                    deficitFood = Math.Min(deficitFood, a.FoodCeiling * 9 / 10 - a.FoodInPack - a.Food);
-                    deficitFund = Math.Min(deficitFund, a.FundCeiling * 9 / 10 - a.FundInPack - a.Fund);
+                    deficitFood = Math.Max(0, Math.Min(deficitFood, (int)(a.FoodCeiling * 9L / 10L) - a.FoodInPack - a.Food));
 
                     if (deficitFund > 0 || deficitFood > 0)
                     {

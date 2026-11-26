@@ -1204,9 +1204,8 @@ namespace GameObjects
                     this.AttackTargetKind = TroopAttackTargetKind.NoCounterattackDefault;
                     return false;
                 }
-                //retreat if target has too much food/fund that further transfer will fill up there, for transport troop
-                if ((this.WillArchitecture.Food + this.Food > this.WillArchitecture.FoodCeiling ||
-                    this.WillArchitecture.Fund + this.zijin > this.WillArchitecture.FundCeiling) &&
+                //retreat if target has too much food that further transfer will overflow its granary, for transport troop
+                if (((long)this.WillArchitecture.Food + this.Food > this.WillArchitecture.FoodCeiling) &&
                     this.Army.Kind.IsTransport && !this.StartingArchitecture.HasHostileTroopsInView())
                 {
                     this.GoBack();

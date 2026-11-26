@@ -2745,14 +2745,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.nstDianNaoKangWei2.NowNumber = 0.0f;
 
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoWanJiaDiRen").Selected = false;
-                    btConfigList4.FirstOrDefault(bt => bt.ID == "ShouRuSuoJianWanJia").Selected = true;
+                    btConfigList4.FirstOrDefault(bt => bt.ID == "ShouRuSuoJianWanJia").Selected = false;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "ShouRuSuoJianDianNao").Selected = false;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoShuoFuFuLu").Selected = true;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoChengZhongWuJiang").Selected = true;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoShuoFuWanJiaFuLu").Selected = false;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoFuLuZhongCheng").Selected = false;
                     Session.globalVariablesTemp.PinPointAtPlayer = false;
-                    Session.globalVariablesTemp.internalSurplusRateForPlayer = true;
+                    Session.globalVariablesTemp.internalSurplusRateForPlayer = false;
                     Session.globalVariablesTemp.internalSurplusRateForAI = false;
                     Session.globalVariablesTemp.AIAutoTakeNoFactionCaptives = true;
                     Session.globalVariablesTemp.AIAutoTakeNoFactionPerson = true;
@@ -2797,14 +2797,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.nstDianNaoKangWei2.NowNumber = 0.1f;
 
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoWanJiaDiRen").Selected = false;
-                    btConfigList4.FirstOrDefault(bt => bt.ID == "ShouRuSuoJianWanJia").Selected = true;
+                    btConfigList4.FirstOrDefault(bt => bt.ID == "ShouRuSuoJianWanJia").Selected = false;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "ShouRuSuoJianDianNao").Selected = false;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoShuoFuFuLu").Selected = true;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoChengZhongWuJiang").Selected = true;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoShuoFuWanJiaFuLu").Selected = true;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoFuLuZhongCheng").Selected = true;
                     Session.globalVariablesTemp.PinPointAtPlayer = false;
-                    Session.globalVariablesTemp.internalSurplusRateForPlayer = true;
+                    Session.globalVariablesTemp.internalSurplusRateForPlayer = false;
                     Session.globalVariablesTemp.internalSurplusRateForAI = false;
                     Session.globalVariablesTemp.AIAutoTakeNoFactionCaptives = true;
                     Session.globalVariablesTemp.AIAutoTakeNoFactionPerson = true;
@@ -2849,14 +2849,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.nstDianNaoKangWei2.NowNumber = 0.2f;
 
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoWanJiaDiRen").Selected = false;
-                    btConfigList4.FirstOrDefault(bt => bt.ID == "ShouRuSuoJianWanJia").Selected = true;
+                    btConfigList4.FirstOrDefault(bt => bt.ID == "ShouRuSuoJianWanJia").Selected = false;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "ShouRuSuoJianDianNao").Selected = false;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoShuoFuFuLu").Selected = true;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoChengZhongWuJiang").Selected = true;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoShuoFuWanJiaFuLu").Selected = true;
                     btConfigList4.FirstOrDefault(bt => bt.ID == "DianNaoFuLuZhongCheng").Selected = true;
                     Session.globalVariablesTemp.PinPointAtPlayer = false;
-                    Session.globalVariablesTemp.internalSurplusRateForPlayer = true;
+                    Session.globalVariablesTemp.internalSurplusRateForPlayer = false;
                     Session.globalVariablesTemp.internalSurplusRateForAI = false;
                     Session.globalVariablesTemp.AIAutoTakeNoFactionCaptives = true;
                     Session.globalVariablesTemp.AIAutoTakeNoFactionPerson = true;
