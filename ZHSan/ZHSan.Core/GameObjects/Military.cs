@@ -540,6 +540,33 @@ namespace GameObjects
 
         public int FoodCostPerDay => Kind.FoodPerSoldier * TotalQuantity;
 
+        /// <summary>
+        /// 驻城常态月耗粮（野外月耗粮的 25%，运输兵与无耗粮兵种不计）
+        /// </summary>
+        public int GarrisonFoodCostPerMonth
+        {
+            get
+            {
+                if (IsTransport || Kind == null || Kind.FoodPerSoldier <= 0 || TotalQuantity <= 0) return 0;
+                int turnsPerMonth = Math.Max(1, 30 / Math.Max(1, Session.Parameters.DayInTurn));
+                return (int)Math.Round(FoodCostPerDay * turnsPerMonth * 0.25);
+            }
+        }
+
+        /// <summary>
+        /// 驻城常态月军饷（基础兵员饷 + 高阶兵种装备维持，运输兵与无耗兵种不计）
+        /// </summary>
+        public int GarrisonFundCostPerMonth
+        {
+            get
+            {
+                if (IsTransport || Kind == null || TotalQuantity <= 0) return 0;
+                if (Kind.FoodPerSoldier <= 0 && Kind.CreateCost <= 0) return 0;
+                double fillRatio = (double)TotalQuantity / Math.Max(1, Kind.MaxScale);
+                return Math.Max(1, (int)Math.Round(TotalQuantity * 0.06 + Kind.CreateCost * 0.04 * fillRatio));
+            }
+        }
+
         public int FoodMax => FoodCostPerDay * RationDays;
 
         public int InjuryChance => ShelledMilitary?.InjuryChance ?? Kind.InjuryChance;

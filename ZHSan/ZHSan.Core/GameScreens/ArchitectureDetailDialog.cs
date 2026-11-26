@@ -131,6 +131,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         // 传给MyraUI的根控件，用来判断本窗口是否在最上层
         private Panel mask;
         private Widget root;
+        private MyraPopover popover;
         private ScrollViewer dragViewer;
         private int? dragLastY;
         private int dragDistance;
@@ -247,6 +248,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = MyraSkin.PanelBackground
             };
+            // 说明浮层按弹窗本体定位，盖在内容上面，最后加入遮罩；顶栏卡片悬停时显示在卡片下方
+            this.popover = new MyraPopover(this.mask, dialog)
+            {
+                PlaceBelow = true
+            };
             dialog.Widgets.Add(this.BuildTitle());
             dialog.Widgets.Add(this.BuildHeader());
 
@@ -266,6 +272,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             dialog.Widgets.Add(body);
 
             this.mask.Widgets.Add(dialog);
+            this.mask.Widgets.Add(this.popover.Widget);
 
             int tabIndex = MathHelper.Clamp(this.activeTabIndex, 0, this.tabs.Count - 1);
             this.SelectTab(this.tabs[tabIndex]);
@@ -368,9 +375,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
 
             Architecture a = this.architecture;
-            header.Widgets.Add(CreateStatCard("资金", a.Fund, 0, FormatIncome(a.ExpectedFund) + "/月", a.ExpectedFund, "无上限"));
-            header.Widgets.Add(CreateStatCard("军粮", a.Food, a.FoodCeiling, FormatIncome(a.ExpectedFood) + "/月", a.ExpectedFood, "粮仓 "));
-            header.Widgets.Add(CreateStatCard("人口", a.Population, a.PopulationCeiling, "增长 " + a.PopulationDevelopingRateString + "‱", a.PopulationDevelopingRate));
+            header.Widgets.Add(this.CreateStatCard("资金", a.Fund, 0, "净 " + FormatIncome(a.ExpectedNetFund) + "/月", a.ExpectedNetFund, "无上限", this.FillFundPopover));
+            header.Widgets.Add(this.CreateStatCard("军粮", a.Food, a.FoodCeiling, "净 " + FormatIncome(a.ExpectedNetFood) + "/月", a.ExpectedNetFood, "粮仓 ", this.FillFoodPopover));
+            header.Widgets.Add(this.CreateStatCard("人口", a.Population, a.PopulationCeiling, "增长 " + a.PopulationDevelopingRateString + "‱", a.PopulationDevelopingRate, "上限 ", this.FillPopulationPopover));
 
             var info = new VerticalStackPanel
             {
@@ -387,7 +394,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         }
 
         // 核心数值卡片：名称+上限（万/亿换算）、精确大号数值、容量进度条、底部增量+百分比。超仓红色提醒、满仓(>=90%)橙黄提醒；ceiling<=0 表示无上限
-        private static Widget CreateStatCard(string title, int value, int ceiling, string delta, double deltaValue, string ceilingPrefix = "上限 ")
+        private Widget CreateStatCard(string title, int value, int ceiling, string delta, double deltaValue, string ceilingPrefix = "上限 ", Action<VerticalStackPanel, int> fillPopover = null)
         {
             const int padX = 12;
             const int padY = 6;
@@ -441,7 +448,273 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             bottomRow.Widgets.Add(percentLabel);
             card.Widgets.Add(bottomRow);
 
+            if (fillPopover != null && this.popover != null)
+            {
+                card.MouseEntered += (sender, args) => card.Border = new SolidBrush(MyraWidgets.GoldDim);
+                card.MouseLeft += (sender, args) => card.Border = new SolidBrush(LineColor);
+                card.TouchDown += (sender, args) => this.popover.Show(card, fillPopover);
+                this.popover.Attach(card, fillPopover);
+            }
+
             return card;
+        }
+
+        private void FillFundPopover(VerticalStackPanel panel, int width)
+        {
+            Architecture a = this.architecture;
+            int fundIncome = a.Kind.HasCommerce ? a.ExpectedFund : 0;
+            int facilityCost = a.FacilityMaintenanceCost * 30;
+            int routewayCost = a.RoutewayActiveCost * 30;
+            int garrisonFund = a.ExpectedGarrisonFund;
+            int salary = a.ExpectedSalary;
+            int netFund = a.ExpectedNetFund;
+            bool isAlien = a.BelongedFaction != null && a.BelongedFaction.IsAlien;
+
+            Color netColor = netFund > 0 ? MyraSkin.TextFriendly : netFund < 0 ? MyraSkin.TextHostile : MyraSkin.TextSecondary;
+            panel.Widgets.Add(CreatePopoverRow("资金月净收入明细", FormatIncome(netFund) + "/月", MyraSkin.TextTitle, netColor, width, 14));
+            panel.Widgets.Add(CreatePopoverDivider(width));
+
+            string incomeLabel = a.Kind.HasCommerce ? "月资金收入" : "月资金收入（无商业）";
+            panel.Widgets.Add(CreatePopoverRow(incomeLabel, FormatIncome(fundIncome) + "/月", MyraSkin.TextSecondary, fundIncome > 0 ? MyraSkin.TextFriendly : MyraSkin.TextSecondary, width));
+
+            if (a.Kind.HasCommerce)
+            {
+                this.AddIncomeFactorNotes(panel, width, isFood: false);
+            }
+
+            int garrisonSquads = a.Militaries.Count(m => m.GarrisonFundCostPerMonth > 0);
+            string garrisonLabel = garrisonSquads > 0 ? $"驻军月饷（{garrisonSquads}队）" : "驻军月饷";
+            panel.Widgets.Add(CreatePopoverRow(garrisonLabel, FormatExpense(garrisonFund) + "/月", MyraSkin.TextSecondary, garrisonFund > 0 ? MyraSkin.TextWarning : MyraSkin.TextSecondary, width));
+
+            if (garrisonFund > 0)
+            {
+                AddGarrisonCostBreakdown(panel, a.Militaries, m => m.GarrisonFundCostPerMonth, width, maxGroups: 4);
+            }
+
+            string salaryLabel = a.PersonCount > 0 ? $"武将月俸（{a.PersonCount}人）" : "武将月俸";
+            panel.Widgets.Add(CreatePopoverRow(salaryLabel, FormatExpense(salary) + "/月", MyraSkin.TextSecondary, salary > 0 ? MyraSkin.TextWarning : MyraSkin.TextSecondary, width));
+
+            int concubineCount = isAlien ? 0 : a.GetConcubines().Count;
+            string facilityLabel = concubineCount > 0 ? $"设施维持（含{concubineCount}妃）" : "设施维持";
+            panel.Widgets.Add(CreatePopoverRow(facilityLabel, FormatExpense(facilityCost) + "/月", MyraSkin.TextSecondary, facilityCost > 0 ? MyraSkin.TextWarning : MyraSkin.TextSecondary, width));
+
+            if (routewayCost > 0)
+            {
+                panel.Widgets.Add(CreatePopoverRow("粮道维持", FormatExpense(routewayCost) + "/月", MyraSkin.TextSecondary, MyraSkin.TextWarning, width));
+            }
+
+            panel.Widgets.Add(CreatePopoverDivider(width));
+            panel.Widgets.Add(CreatePopoverRow("月净收入", FormatIncome(netFund) + "/月", MyraSkin.TextPrimary, netColor, width, 14));
+
+            if (a.InformationDayCost > 0)
+            {
+                panel.Widgets.Add(CreatePopoverRow("情报维持（另计）", FormatExpense(a.InformationDayCost * 30) + "/月", MyraSkin.TextSecondary, MyraSkin.TextSecondary, width, 12));
+            }
+            if (isAlien)
+            {
+                panel.Widgets.Add(CreateWrappedLabel("异族势力免除武将俸禄与驻军月饷。", 12, MyraSkin.TextSecondary, width));
+            }
+        }
+
+        private void FillFoodPopover(VerticalStackPanel panel, int width)
+        {
+            Architecture a = this.architecture;
+            int foodIncome = a.Kind.HasAgriculture ? a.ExpectedFood : 0;
+            int garrisonFood = a.ExpectedGarrisonFood;
+            int netFood = a.ExpectedNetFood;
+            bool isAlien = a.BelongedFaction != null && a.BelongedFaction.IsAlien;
+
+            Color netColor = netFood > 0 ? MyraSkin.TextFriendly : netFood < 0 ? MyraSkin.TextHostile : MyraSkin.TextSecondary;
+            panel.Widgets.Add(CreatePopoverRow("军粮月净收入明细", FormatIncome(netFood) + "/月", MyraSkin.TextTitle, netColor, width, 14));
+            panel.Widgets.Add(CreatePopoverDivider(width));
+
+            string incomeLabel = a.Kind.HasAgriculture ? "月军粮收入" : "月军粮收入（无农业）";
+            panel.Widgets.Add(CreatePopoverRow(incomeLabel, FormatIncome(foodIncome) + "/月", MyraSkin.TextSecondary, foodIncome > 0 ? MyraSkin.TextFriendly : MyraSkin.TextSecondary, width));
+
+            if (a.Kind.HasAgriculture)
+            {
+                this.AddIncomeFactorNotes(panel, width, isFood: true);
+            }
+
+            var foodMilitaries = a.Militaries.Where(m => m.GarrisonFoodCostPerMonth > 0).ToList();
+            int garrisonSoldiers = foodMilitaries.Sum(m => m.TotalQuantity);
+            string garrisonLabel = foodMilitaries.Count > 0
+                ? $"驻军月粮（{foodMilitaries.Count}队/{FormatCompactNumber(garrisonSoldiers)}）"
+                : "驻军月粮";
+            panel.Widgets.Add(CreatePopoverRow(garrisonLabel, FormatExpense(garrisonFood) + "/月", MyraSkin.TextSecondary, garrisonFood > 0 ? MyraSkin.TextWarning : MyraSkin.TextSecondary, width));
+
+            if (garrisonFood > 0)
+            {
+                AddGarrisonCostBreakdown(panel, foodMilitaries, m => m.GarrisonFoodCostPerMonth, width, maxGroups: 5);
+                panel.Widgets.Add(CreateWrappedLabel("注：驻城耗粮按野外日耗粮的 25% 计算。", 12, MyraSkin.TextSecondary, width));
+            }
+
+            panel.Widgets.Add(CreatePopoverDivider(width));
+            panel.Widgets.Add(CreatePopoverRow("月净收入", FormatIncome(netFood) + "/月", MyraSkin.TextPrimary, netColor, width, 14));
+
+            if (a.FoodOverflow > 0)
+            {
+                int turnsPerMonth = Math.Max(1, 30 / Math.Max(1, Session.Parameters.DayInTurn));
+                long monthlyOverflowLoss = (long)a.FoodOverflowReducePerTurn * turnsPerMonth;
+                panel.Widgets.Add(CreatePopoverRow(
+                    $"超仓腐损（超{FormatCompactNumber(a.FoodOverflow)}）",
+                    $"约-{monthlyOverflowLoss:#,0}/月",
+                    MyraSkin.TextHostile,
+                    MyraSkin.TextHostile,
+                    width,
+                    12));
+                panel.Widgets.Add(CreateWrappedLabel(
+                    $"另计腐损：-{a.FoodOverflowReducePerTurn:#,0}/回合（超仓部分 {Math.Round(a.FoodReduceDayRate * 100, 2)}%/回合）。",
+                    12,
+                    MyraSkin.TextSecondary,
+                    width));
+            }
+            if (isAlien)
+            {
+                panel.Widgets.Add(CreateWrappedLabel("异族势力免除驻军月粮消耗。", 12, MyraSkin.TextSecondary, width));
+            }
+        }
+
+        private void FillPopulationPopover(VerticalStackPanel panel, int width)
+        {
+            Architecture a = this.architecture;
+            double totalRate = a.PopulationDevelopingRate;
+            Color totalColor = totalRate > 0 ? MyraSkin.TextFriendly : totalRate < 0 ? MyraSkin.TextHostile : MyraSkin.TextSecondary;
+
+            panel.Widgets.Add(CreatePopoverRow("人口增长率明细", FormatPdr(totalRate), MyraSkin.TextTitle, totalColor, width, 14));
+            panel.Widgets.Add(CreatePopoverDivider(width));
+
+            AddPdrRow(panel, "基础增长", Session.Parameters.DefaultPopulationDevelopingRate, width);
+            AddPdrRow(panel, "农业修正", a.PDRAgricultureFix, width);
+            AddPdrRow(panel, "商业修正", a.PDRCommerceFix, width);
+            AddPdrRow(panel, "统治修正", a.PDRDominationFix, width);
+            AddPdrRow(panel, "民心修正", a.PDRMoraleFix, width);
+
+            if (Math.Abs(a.RateIncrementOfPopulationDevelop) > 1e-9)
+            {
+                AddPdrRow(panel, "设施与特性", a.RateIncrementOfPopulationDevelop, width);
+            }
+            if (a.RecentlyHit > 0 && !a.DayAvoidInfluenceByBattle)
+            {
+                AddPdrRow(panel, "战乱影响", -0.0003, width);
+            }
+            if (Math.Abs(Session.Parameters.PopulationDevelopingRate - 1f) > 1e-6)
+            {
+                panel.Widgets.Add(CreatePopoverRow("全局倍率", $"×{Session.Parameters.PopulationDevelopingRate:0.##}", MyraSkin.TextSecondary, MyraSkin.TextPrimary, width));
+            }
+
+            panel.Widgets.Add(CreatePopoverDivider(width));
+            panel.Widgets.Add(CreatePopoverRow("当前日增长率", FormatPdr(totalRate), MyraSkin.TextPrimary, totalColor, width, 14));
+
+            if (a.Population >= a.PopulationCeiling)
+            {
+                panel.Widgets.Add(CreateWrappedLabel("已达人口上限，当前不再增长。", 12, MyraSkin.TextWarning, width));
+            }
+        }
+
+        private void AddIncomeFactorNotes(VerticalStackPanel panel, int width, bool isFood)
+        {
+            Architecture a = this.architecture;
+            if (isFood)
+            {
+                GameSeason season = Session.Current.Scenario.Date.Season;
+                float seasonRate = Session.Current.Scenario.Date.GetFoodRateBySeason(season);
+                string seasonName = season switch
+                {
+                    GameSeason.Spring => "春",
+                    GameSeason.Summer => "夏",
+                    GameSeason.Autumn => "秋",
+                    GameSeason.Winter => "冬",
+                    _ => season.ToString()
+                };
+                Color seasonColor = seasonRate < 0.99f ? MyraSkin.TextWarning : MyraSkin.TextSecondary;
+                panel.Widgets.Add(CreatePopoverRow($"  季节系数（{seasonName}）", $"{(int)Math.Round(seasonRate * 100)}%", MyraSkin.TextSecondary, seasonColor, width, 12));
+            }
+
+            string stateEffect = a.StateEffectString;
+            if (stateEffect == "正面")
+            {
+                panel.Widgets.Add(CreatePopoverRow("  州治所加成", "+20%", MyraSkin.TextSecondary, MyraSkin.TextFriendly, width, 12));
+            }
+            else if (stateEffect == "负面")
+            {
+                panel.Widgets.Add(CreatePopoverRow("  州治所影响", "-20%", MyraSkin.TextSecondary, MyraSkin.TextHostile, width, 12));
+            }
+
+            if (a.BelongedFaction != null && a.BelongedFaction.InternalSurplusRate < 0.999f)
+            {
+                panel.Widgets.Add(CreatePopoverRow("  势力收入缩减率", a.FactionInternalSurplusRatePercentString, MyraSkin.TextSecondary, MyraSkin.TextWarning, width, 12));
+            }
+        }
+
+        private static void AddGarrisonCostBreakdown(VerticalStackPanel panel, IEnumerable<Military> militaries, Func<Military, int> costSelector, int width, int maxGroups)
+        {
+            var groups = militaries
+                .Select(m => new { Military = m, Cost = costSelector(m) })
+                .Where(x => x.Cost > 0)
+                .GroupBy(x => x.Military.Kind?.Name ?? "未知兵种")
+                .Select(g => new
+                {
+                    Name = g.Key,
+                    Count = g.Count(),
+                    Soldiers = g.Sum(x => x.Military.TotalQuantity),
+                    Cost = g.Sum(x => x.Cost)
+                })
+                .OrderByDescending(g => g.Cost)
+                .ToList();
+
+            int shown = Math.Min(maxGroups, groups.Count);
+            for (int i = 0; i < shown; i++)
+            {
+                var g = groups[i];
+                string label = $"  {g.Name}×{g.Count} ({FormatCompactNumber(g.Soldiers)})";
+                panel.Widgets.Add(CreatePopoverRow(label, FormatExpense(g.Cost) + "/月", MyraSkin.TextSecondary, MyraSkin.TextPrimary, width, 12));
+            }
+
+            if (groups.Count > shown)
+            {
+                int restCount = groups.Skip(shown).Sum(g => g.Count);
+                int restCost = groups.Skip(shown).Sum(g => g.Cost);
+                panel.Widgets.Add(CreatePopoverRow($"  其余 {restCount} 队", FormatExpense(restCost) + "/月", MyraSkin.TextSecondary, MyraSkin.TextPrimary, width, 12));
+            }
+        }
+
+        private static void AddPdrRow(VerticalStackPanel panel, string label, double rate, int width)
+        {
+            Color color = rate > 1e-9 ? MyraSkin.TextFriendly : rate < -1e-9 ? MyraSkin.TextHostile : MyraSkin.TextSecondary;
+            panel.Widgets.Add(CreatePopoverRow(label, FormatPdr(rate), MyraSkin.TextSecondary, color, width));
+        }
+
+        private static Widget CreatePopoverRow(string left, string right, Color leftColor, Color rightColor, int width, int fontSize = 13)
+        {
+            var row = new Panel
+            {
+                Width = width
+            };
+            row.Widgets.Add(CreateLabel(left, fontSize, leftColor, HorizontalAlignment.Left));
+            row.Widgets.Add(CreateLabel(right, fontSize, rightColor, HorizontalAlignment.Right));
+            return row;
+        }
+
+        private static Widget CreatePopoverDivider(int width)
+        {
+            return new Panel
+            {
+                Width = width,
+                Height = 1,
+                Background = new SolidBrush(DividerColor)
+            };
+        }
+
+        private static string FormatExpense(int expense)
+        {
+            return expense > 0 ? "-" + expense.ToString("#,0") : "0";
+        }
+
+        private static string FormatPdr(double rate)
+        {
+            double bp = Math.Round(rate / 0.0001, 3);
+            return bp > 0 ? $"+{bp:0.###}‱" : $"{bp:0.###}‱";
         }
 
         private static string FormatCompactNumber(int value)
@@ -835,17 +1108,29 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             Architecture a = this.architecture;
 
             AddSectionHeader(content, "收支与维持", contentWidth);
+            int fundIncome = a.Kind.HasCommerce ? a.ExpectedFund : 0;
+            int foodIncome = a.Kind.HasAgriculture ? a.ExpectedFood : 0;
+            int cellWidth = contentWidth / SummaryColumns;
+            Color netFundColor = a.ExpectedNetFund > 0 ? MyraSkin.TextFriendly : a.ExpectedNetFund < 0 ? MyraSkin.TextHostile : MyraSkin.TextSecondary;
+            Color netFoodColor = a.ExpectedNetFood > 0 ? MyraSkin.TextFriendly : a.ExpectedNetFood < 0 ? MyraSkin.TextHostile : MyraSkin.TextSecondary;
             string foodDecayText = a.FoodOverflow > 0
                 ? $"{a.FoodReduceDayRateString}（超仓{Math.Round(a.FoodReduceDayRate * 100, 2)}%）"
                 : $"无（超仓后 {Math.Round(a.FoodReduceDayRate * 100, 2)}%/回合）";
             AddSummaryGrid(content, contentWidth, new Widget[]
             {
-                CreateSummaryCell("收入缩减率", a.FactionInternalSurplusRatePercentString, MyraSkin.TextPrimary, contentWidth / SummaryColumns),
-                CreateSummaryCell("超仓粮损", foodDecayText, a.FoodOverflow > 0 ? MyraSkin.TextHostile : MyraSkin.TextPrimary, contentWidth / SummaryColumns),
-                CreateSummaryCell("设施有效", a.FacilityEnabledString, MyraSkin.TextPrimary, contentWidth / SummaryColumns),
-                CreateSummaryCell("设施维持费", a.FacilityMaintenanceCostString, MyraSkin.TextPrimary, contentWidth / SummaryColumns),
-                CreateSummaryCell("粮道维持费", a.RoutewayActiveCostString, MyraSkin.TextPrimary, contentWidth / SummaryColumns),
-                CreateSummaryCell("情报维持费", a.InformationCostString, MyraSkin.TextPrimary, contentWidth / SummaryColumns)
+                this.CreateHoverSummaryCell("月资金净收入", FormatIncome(a.ExpectedNetFund) + "/月", netFundColor, cellWidth, this.FillFundPopover),
+                this.CreateHoverSummaryCell("月军粮净收入", FormatIncome(a.ExpectedNetFood) + "/月", netFoodColor, cellWidth, this.FillFoodPopover),
+                CreateSummaryCell("月资金收入", FormatIncome(fundIncome) + "/月", MyraSkin.TextFriendly, cellWidth),
+                CreateSummaryCell("月军粮收入", FormatIncome(foodIncome) + "/月", MyraSkin.TextFriendly, cellWidth),
+                this.CreateHoverSummaryCell("驻军月饷", $"{a.ExpectedGarrisonFund:#,0}/月", a.ExpectedGarrisonFund > 0 ? MyraSkin.TextWarning : MyraSkin.TextPrimary, cellWidth, this.FillFundPopover),
+                this.CreateHoverSummaryCell("驻军月粮", $"{a.ExpectedGarrisonFood:#,0}/月", a.ExpectedGarrisonFood > 0 ? MyraSkin.TextWarning : MyraSkin.TextPrimary, cellWidth, this.FillFoodPopover),
+                CreateSummaryCell("武将月俸", $"{a.ExpectedSalary:#,0}/月", a.ExpectedSalary > 0 ? MyraSkin.TextWarning : MyraSkin.TextPrimary, cellWidth),
+                CreateSummaryCell("设施维持费", a.FacilityMaintenanceCostString, MyraSkin.TextPrimary, cellWidth),
+                CreateSummaryCell("粮道维持费", a.RoutewayActiveCostString, MyraSkin.TextPrimary, cellWidth),
+                CreateSummaryCell("情报维持费", a.InformationCostString, MyraSkin.TextPrimary, cellWidth),
+                CreateSummaryCell("收入缩减率", a.FactionInternalSurplusRatePercentString, MyraSkin.TextPrimary, cellWidth),
+                CreateSummaryCell("超仓粮损", foodDecayText, a.FoodOverflow > 0 ? MyraSkin.TextHostile : MyraSkin.TextPrimary, cellWidth),
+                CreateSummaryCell("设施有效", a.FacilityEnabledString, MyraSkin.TextPrimary, cellWidth)
             });
 
             AddSectionHeader(content, "在途资金", contentWidth);
@@ -928,6 +1213,31 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             Label val = CreateLabel(value, 15, valueColor, HorizontalAlignment.Left);
             val.VerticalAlignment = VerticalAlignment.Center;
             cell.Widgets.Add(val);
+            return cell;
+        }
+
+        private Widget CreateHoverSummaryCell(string title, string value, Color valueColor, int cellWidth, Action<VerticalStackPanel, int> fillPopover)
+        {
+            var cell = new HorizontalStackPanel
+            {
+                Width = cellWidth,
+                Height = SummaryRowHeight,
+                Background = new SolidBrush(Color.Transparent)
+            };
+            Label label = CreateLabel(title, 15, MyraSkin.TextSecondary, HorizontalAlignment.Left);
+            label.Width = SummaryLabelWidth;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            cell.Widgets.Add(label);
+            Label val = CreateLabel(value, 15, valueColor, HorizontalAlignment.Left);
+            val.VerticalAlignment = VerticalAlignment.Center;
+            cell.Widgets.Add(val);
+            if (fillPopover != null && this.popover != null)
+            {
+                cell.MouseEntered += (sender, args) => label.TextColor = MyraSkin.TextHighlight;
+                cell.MouseLeft += (sender, args) => label.TextColor = MyraSkin.TextSecondary;
+                cell.TouchDown += (sender, args) => this.popover.Show(cell, fillPopover);
+                this.popover.Attach(cell, fillPopover);
+            }
             return cell;
         }
 
@@ -1501,7 +1811,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             switch (type)
             {
                 case FacilityType.Special:
-                    return "专精";
+                    return "专用";
                 case FacilityType.Military:
                     return "军事";
                 default:
@@ -1691,6 +2001,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 return;
             }
+            this.popover?.HideIfOutside(position.Value);
             foreach (ScrollViewer viewer in this.dragViewers)
             {
                 if (MyraWidgets.IsShown(viewer) && viewer.ContainsGlobalPoint(position.Value))
@@ -1714,6 +2025,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.dragDistance += Math.Abs(delta);
             if (this.dragDistance > DragThreshold)
             {
+                this.popover?.Hide();
                 Point scroll = this.dragViewer.ScrollPosition;
                 scroll.Y = MathHelper.Clamp(scroll.Y - delta, 0, this.dragViewer.ScrollMaximum.Y);
                 this.dragViewer.ScrollPosition = scroll;

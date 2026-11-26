@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Myra.Graphics2D;
@@ -231,7 +232,7 @@ namespace GameManager
                 if ((this.texture == null || this.texture.IsDisposed) && Platform.Current.FileExists(this.textureName))
                 {
                     this.texture = CacheManager.LoadTexture(this.textureName);
-                    this.region = this.texture == null ? null : new NinePatchRegion(this.texture, this.texture.Bounds, this.border);
+                    this.region = this.texture == null ? null : new NinePatchRegion(this.texture, this.texture.Bounds, this.ClampBorder(this.texture));
                 }
                 if (this.texture == null || this.texture.IsDisposed)
                 {
@@ -246,6 +247,28 @@ namespace GameManager
                 {
                     this.region.Draw(context, dest, color);
                 }
+            }
+
+            // 避免不同资源包/MOD 的贴图尺寸小于 border*2（例如 88x28 按钮配 14px 九宫格边）导致中间拉伸区域高度为 0、拉伸时出现黑缝
+            private Thickness ClampBorder(Texture2D tex)
+            {
+                int left = this.border.Left;
+                int right = this.border.Right;
+                int top = this.border.Top;
+                int bottom = this.border.Bottom;
+                if (left + right > tex.Width - 2)
+                {
+                    int maxH = Math.Max(0, (tex.Width - 2) / 2);
+                    left = Math.Min(left, maxH);
+                    right = Math.Min(right, maxH);
+                }
+                if (top + bottom > tex.Height - 2)
+                {
+                    int maxV = Math.Max(0, (tex.Height - 2) / 2);
+                    top = Math.Min(top, maxV);
+                    bottom = Math.Min(bottom, maxV);
+                }
+                return new Thickness(left, top, right, bottom);
             }
 
             // 自己按九宫格切：上边用图片最上面和左右花纹一样宽的一条，中间和下边与有标题的一样，

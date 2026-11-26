@@ -1404,9 +1404,18 @@ namespace GameObjects
             //int leaderExecutionRate = uncruelty * uncruelty * uncruelty * 4;
             foreach (Captive i in this.Captives)
             {
-                if ((!i.CaptivePerson.RecruitableBy(this.BelongedFaction, (int)((uncruelty - 2) * Session.Parameters.AIExecutePersonIdealToleranceMultiply)) || this.BelongedFaction.Leader.Hates(i.CaptivePerson) || i.CaptivePerson.Hates(this.BelongedFaction.Leader)) &&
-                    GameObject.Random((int)(uncruelty * uncruelty * (Session.GlobalVariables.AIExecuteBetterOfficer ? 100000.0 / i.CaptivePerson.Merit : i.CaptivePerson.Merit / 100000.0)
-                        * (100.0 / Session.GlobalVariables.AIExecutionRate))) == 0)  //处斩几率修改系数就可以，可设为小数
+                bool cannotRecruit = !i.CaptivePerson.RecruitableBy(this.BelongedFaction, (int)((uncruelty - 2) * Session.Parameters.AIExecutePersonIdealToleranceMultiply))
+                    || this.BelongedFaction.Leader.Hates(i.CaptivePerson)
+                    || i.CaptivePerson.Hates(this.BelongedFaction.Leader);
+                if (!cannotRecruit) continue;
+
+                int merit = Math.Max(1, i.CaptivePerson.Merit);
+                double meritFactor = Session.GlobalVariables.AIExecuteBetterOfficer ? 100000.0 / merit : merit / 100000.0;
+                // 保留异族更倾向处斩义理>=2俘虏的设定，但按统一公式给 5 倍权重并受 AIExecutionRate 控制，取代原硬编码每回合 10%
+                double alienMultiplier = (this.BelongedFaction.IsAlien && i.CaptivePerson.PersonalLoyalty >= 2) ? 5.0 : 1.0;
+                int executionDenom = Math.Max(1, (int)(uncruelty * uncruelty * meritFactor * (100.0 / Session.GlobalVariables.AIExecutionRate) / alienMultiplier));
+
+                if (GameObject.Random(executionDenom) == 0)  //处斩几率修改系数就可以，可设为小数
                 {
                     if (!this.BelongedFaction.Leader.HasStrainTo(i.CaptivePerson))
                     {
@@ -1422,25 +1431,6 @@ namespace GameObjects
 
                         break;
                     }
-                }
-                if (this.BelongedFaction.IsAlien &&
-                    (i.CaptivePerson.PersonalLoyalty >= 2 || this.BelongedFaction.Leader.Hates(i.CaptivePerson) || i.CaptivePerson.Hates(this.BelongedFaction.Leader)) &&
-                    GameObject.GetChance(10))
-                {
-                    if (!this.BelongedFaction.Leader.HasStrainTo(i.CaptivePerson))
-                    {
-                        if (!this.BelongedFaction.Leader.Sex && this.BelongedFaction.IsPersonForHouGong(i.CaptivePerson, true))
-                        {
-                            this.BelongedFaction.AIActuallyMakeMarriage(this.BelongedFaction.Leader, i.CaptivePerson);   
-                        }
-                        else
-                        {
-                            Session.MainGame.mainGameScreen.OnExecute(this.BelongedFaction.Leader, i.CaptivePerson);
-                            i.CaptivePerson.execute(this.BelongedFaction);
-                        }
-                    }
-
-                    break;
                 }
             }
             /*foreach (Person i in this.Persons)
@@ -2828,6 +2818,16 @@ namespace GameObjects
                 else if (hasCreatableElite && unfullArmyCount >= unfullArmyCountThreshold && unfullArmyCount <= 2)
                 {
                     unfullArmyCountThreshold = unfullArmyCount + 1;
+                }
+
+                if (unfullArmyCount < unfullArmyCountThreshold)
+                {
+                    // 非紧急战时，若城池已陷入粮草或资金净赤字且库存不充裕，则暂缓扩编新部队以免拖垮经济
+                    if (!flag2 && !HasHostileTroopsInView()
+                        && ((!IsFoodIncomeEnough && !IsFoodAbundant) || (!IsFundIncomeEnough && !IsFundAbundant)))
+                    {
+                        unfullArmyCountThreshold = 0;
+                    }
                 }
 
                 if (unfullArmyCount < unfullArmyCountThreshold)
@@ -7979,6 +7979,7 @@ namespace GameObjects
         {
             get
             {
+                if (BelongedFaction == null || BelongedFaction.IsAlien) return 0;
                 var sum = 0;
                 foreach (Person p in Persons)
                 {
@@ -7989,19 +7990,131 @@ namespace GameObjects
             }
         }
 
+        public int ExpectedGarrisonFood
+        {
+            get
+            {
+                if (BelongedFaction == null || BelongedFaction.IsAlien) return 0;
+                long sum = 0;
+                foreach (var military in Militaries)
+                {
+                    sum += military.GarrisonFoodCostPerMonth;
+                }
+                return (int)Math.Clamp(sum, 0L, int.MaxValue);
+            }
+        }
+
+        public int ExpectedGarrisonFund
+        {
+            get
+            {
+                if (BelongedFaction == null || BelongedFaction.IsAlien) return 0;
+                long sum = 0;
+                foreach (var military in Militaries)
+                {
+                    sum += military.GarrisonFundCostPerMonth;
+                }
+                return (int)Math.Clamp(sum, 0L, int.MaxValue);
+            }
+        }
+
+        /// <summary>
+        /// 城池每月固定财政支出（设施维持 + 粮道维持 + 驻军月饷 + 武将月俸）
+        /// </summary>
+        public int ExpectedMonthlyFundExpense
+        {
+            get
+            {
+                long sum = (long)FacilityMaintenanceCost * 30
+                    + (long)RoutewayActiveCost * 30
+                    + ExpectedGarrisonFund
+                    + ExpectedSalary;
+                return (int)Math.Clamp(sum, 0L, int.MaxValue);
+            }
+        }
+
+        public int ExpectedNetFund => (_architectureKind.HasCommerce ? ExpectedFund : 0) - ExpectedMonthlyFundExpense;
+
+        public int ExpectedNetFood => (_architectureKind.HasAgriculture ? ExpectedFood : 0) - ExpectedGarrisonFood;
+
+        public void PayGarrisonUpkeep()
+        {
+            if (BelongedFaction == null || BelongedFaction.IsAlien || Militaries.Count == 0) return;
+
+            int needFood = ExpectedGarrisonFood;
+            if (needFood > 0)
+            {
+                if (Food >= needFood)
+                {
+                    DecreaseFood(needFood);
+                }
+                else
+                {
+                    double shortageRatio = 1.0 - (double)Math.Max(0, Food) / needFood;
+                    if (Food > 0)
+                    {
+                        DecreaseFood(Food);
+                    }
+
+                    int moraleLoss = Math.Clamp((int)Math.Ceiling(shortageRatio * 10), 2, 10);
+                    foreach (var military in Militaries)
+                    {
+                        if (military.GarrisonFoodCostPerMonth <= 0) continue;
+                        military.DecreaseMorale(moraleLoss);
+                        // 持续缺粮且士气低迷时小幅逃兵（保留最低编制不直接删编队）
+                        if (military.Morale < 30 && military.Quantity > military.Kind.MinScale)
+                        {
+                            int desert = Math.Max(1, (int)(military.Quantity * (0.02 + 0.03 * shortageRatio)));
+                            int maxLoss = military.Quantity - military.Kind.MinScale;
+                            military.DecreaseQuantity(Math.Min(desert, maxLoss));
+                        }
+                    }
+                }
+            }
+
+            int needFund = ExpectedGarrisonFund;
+            if (needFund > 0)
+            {
+                if (Fund >= needFund)
+                {
+                    DecreaseFund(needFund);
+                }
+                else
+                {
+                    double shortageRatio = 1.0 - (double)Math.Max(0, Fund) / needFund;
+                    if (Fund > 0)
+                    {
+                        DecreaseFund(Fund);
+                    }
+
+                    int moraleLoss = Math.Clamp((int)Math.Ceiling(shortageRatio * 8), 2, 8);
+                    foreach (var military in Militaries)
+                    {
+                        if (military.GarrisonFundCostPerMonth <= 0) continue;
+                        military.DecreaseMorale(moraleLoss);
+                    }
+                }
+            }
+        }
+
         public void PaySalary()
         {
+            if (BelongedFaction == null || BelongedFaction.IsAlien) return;
             float lossRate = Session.Parameters.SalaryLoyaltyLoss;
 
             foreach (var person in StaticMethods.GetRandomList(Persons))
             {
-                if (Fund > person.Salary)
+                int salary = person.Salary;
+                if (salary <= 0) continue;
+
+                if (Fund >= salary)
                 {
-                    Fund -= person.Salary;
+                    DecreaseFund(salary);
+                    person.Fund += salary;
                 }
                 else
                 {
-                    person.TempLoyaltyChange -= (int)(person.Salary * lossRate);
+                    person.TempLoyaltyChange -= Math.Clamp((int)Math.Ceiling(salary * lossRate), 1, 10);
                 }
             }
         }
@@ -8023,6 +8136,7 @@ namespace GameObjects
                 {
                     this.DevelopFund();
                 }
+                this.PayGarrisonUpkeep();
                 this.PaySalary();
             }
 
@@ -13907,7 +14021,8 @@ namespace GameObjects
                 num += this.PersonCount * Session.Parameters.InternalFundCost * 30;
                 num += (this.BelongedFaction.BecomeEmperorLegallyAvail() || this.BelongedFaction.SelfBecomeEmperorAvail()) && this.BelongedFaction.Capital == this ? 100000 : 0;
                 num += this.BelongedFaction.Leader.WaitForFeiZi != null ? Session.Parameters.NafeiCost : 0;
-                num += this.ExpectedSalary;
+                num += this.ExpectedSalary * 2;
+                num += this.ExpectedGarrisonFund * 2;
                 num += (int)(Math.Sqrt(this.Population) * 8.0);
                 if (this.withoutTruceFrontline)
                 {
@@ -14222,7 +14337,7 @@ namespace GameObjects
 
                 int num2 = this.FoodCostPerDayOfAllMilitaries * factor + num;
 
-                return num2;
+                return Math.Max(num2, this.ExpectedGarrisonFood * 2);
             }
         }
 
@@ -14236,6 +14351,7 @@ namespace GameObjects
                 num += this.PlanFacilityKind == null ? 0 : this.PlanFacilityKind.FundCost;
                 num += this.BelongedFaction != null && this.BelongedFaction.PlanTechniqueArchitecture == this ? this.BelongedFaction.getTechniqueActualFundCost(this.BelongedFaction.PlanTechnique) : 0;
                 num += this.PersonCount * this.InternalFundCost * 30;
+                num += this.ExpectedGarrisonFund;
                 num += this.ExpectedSalary;
                 return num;
             }
@@ -14245,11 +14361,67 @@ namespace GameObjects
         {
             get
             {
-                return this.ExpectedFood * Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.Season) - this.EnoughFood / 8 >= 0;
+                int foodIncome = _architectureKind.HasAgriculture ? this.ExpectedFood : 0;
+                return foodIncome >= Math.Max(this.ExpectedGarrisonFood, this.EnoughFood / 8);
             }
         }
 
-        public bool IsFundIncomeEnough => ExpectedFund - EnoughFund >= 0;
+        public bool IsFoodIncomeEnoughWithoutAIBonus
+        {
+            get
+            {
+                int foodIncome = _architectureKind.HasAgriculture ? this.ExpectedFoodWithoutAIBonus : 0;
+                return foodIncome >= Math.Max(this.ExpectedGarrisonFood, this.EnoughFood / 8);
+            }
+        }
+
+        public bool IsFundIncomeEnough
+        {
+            get
+            {
+                int fundIncome = _architectureKind.HasCommerce ? this.ExpectedFund : 0;
+                return fundIncome >= this.ExpectedMonthlyFundExpense + this.PersonCount * this.InternalFundCost * 30;
+            }
+        }
+
+        public bool IsFundIncomeEnoughWithoutAIBonus
+        {
+            get
+            {
+                int fundIncome = _architectureKind.HasCommerce ? this.ExpectedFundWithoutAIBonus : 0;
+                return fundIncome >= this.ExpectedMonthlyFundExpense + this.PersonCount * this.InternalFundCost * 30;
+            }
+        }
+
+        /// <summary>
+        /// 剥离 AI 资源倍率后的月预期粮草（用于 AI 经济设施需求评估，避免高倍率掩盖基础供粮不足）
+        /// </summary>
+        public int ExpectedFoodWithoutAIBonus
+        {
+            get
+            {
+                if (Session.Current.Scenario.HasAIResourceBonus(this.BelongedSection) && Session.Parameters.AIFoodRate > 1f)
+                {
+                    return Math.Max(10000, (int)((this.ExpectedFood - 10000) / Session.Parameters.AIFoodRate) + 10000);
+                }
+                return this.ExpectedFood;
+            }
+        }
+
+        /// <summary>
+        /// 剥离 AI 资源倍率后的月预期资金（用于 AI 维护费负担与经济设施需求评估，避免高倍率稀释维护惩罚）
+        /// </summary>
+        public int ExpectedFundWithoutAIBonus
+        {
+            get
+            {
+                if (Session.Current.Scenario.HasAIResourceBonus(this.BelongedSection) && Session.Parameters.AIFundRate > 1f)
+                {
+                    return Math.Max(300, (int)((this.ExpectedFund - 300) / Session.Parameters.AIFundRate) + 300);
+                }
+                return this.ExpectedFund;
+            }
+        }
       
 
         private int ExpectedFoodCache = -1;
@@ -14261,7 +14433,7 @@ namespace GameObjects
                 {
                     return ExpectedFoodCache;
                 }
-                int num = this.Agriculture + ((int)((Math.Pow((double)this.Population, 0.3) * Math.Pow((double)this.Agriculture, 0.8)) * 47.0));
+                int num = this.Agriculture + ((int)((Math.Pow((double)this.Population, 0.25) * Math.Pow((double)this.Agriculture, 0.65)) * 125.0));
                 num += this.IncrementOfMonthFood;
                 num += (int)(this.RateIncrementOfMonthFood * num);
                 num = (int)(num * Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.Season));
@@ -14313,7 +14485,7 @@ namespace GameObjects
                 {
                     return ExpectedFundCache;
                 }
-                int num = this.Commerce + ((int)((Math.Pow((double)this.Population, 0.6) * Math.Pow((double)this.Commerce, 0.8)) / 49.0));
+                int num = this.Commerce + ((int)((Math.Pow((double)this.Population, 0.4) * Math.Pow((double)this.Commerce, 0.5)) * 1.4));
                 num += this.IncrementOfMonthFund;
                 num += (int)(this.RateIncrementOfMonthFund * num);
                 if ((this.LocationState.StateAdmin != null) && this.LocationState.StateAdmin.StateAdminEffectAvail())
@@ -14340,7 +14512,7 @@ namespace GameObjects
                 {
                     num *= 2;
                 }
-                num += 100;
+                num += 300;
                 ExpectedFundCache = num;
                 return num;
             }

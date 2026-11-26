@@ -2695,47 +2695,175 @@ namespace GameObjects
 
         private void AICapital()
         {
-            if ((this.ArchitectureCount != 0) && (this.Capital != null))
+            if (this.ArchitectureCount <= 1 || this.Capital == null || !this.Capital.ChangeCapitalAvail())
             {
-                Architecture architecture;
-                int num2;
-                if ((this.Capital.Endurance < 30) && (this.Capital.RecentlyAttacked > 0))
+                return;
+            }
+
+            if (this.Capital.Endurance < 30 && this.Capital.RecentlyAttacked > 0)
+            {
+                if (this.Capital.HasHostileTroopsInView())
                 {
-                    if (this.Capital.ChangeCapitalAvail() && this.Capital.HasHostileTroopsInView())
+                    float rationRate = 0f;
+                    if (this.Capital.GetRelationUnderZeroTroopFightingForceInView(out rationRate) > (this.Capital.GetFriendlyTroopFightingForceInView() * 3))
                     {
-                        float rationRate = 0f;
-                        if (this.Capital.GetRelationUnderZeroTroopFightingForceInView(out rationRate) > (this.Capital.GetFriendlyTroopFightingForceInView() * 3))
+                        Architecture architecture = this.SelectNewCapital();
+                        if (architecture != null && !architecture.HasHostileTroopsInView() && architecture.RecentlyAttacked == 0)
                         {
-                            this.Capital.DecreaseFund(this.Capital.ChangeCapitalCost);
-                            architecture = this.SelectNewCapital();
-                            if (this.Capital.Fund > this.Capital.EnoughFund)
-                            {
-                                num2 = this.Capital.Fund - this.Capital.EnoughFund;
-                                this.Capital.DecreaseFund(num2);
-                                //architecture.AddFundPack(num2, (int)(Session.Current.Scenario.GetDistance(this.Capital.ArchitectureArea, architecture.ArchitectureArea) / 5.0));
-                                architecture.AddFundPack(num2, (int)(Session.Current.Scenario.GetDistance(this.Capital.ArchitectureArea, architecture.ArchitectureArea) / 5.0), this.Capital.ID);
-                            }
-                            this.ChangeCapital(architecture);
+                            this.RelocateCapital(architecture);
                         }
                     }
                 }
-                else if (this.Capital.ChangeCapitalAvail())
+                return;
+            }
+
+            // 异族势力、开局初期、皇帝所在都城或资金不足以留足储备时不主动和平迁都
+            if (this.IsAlien
+                || Session.Current.Scenario.DaySince < 360
+                || this.Capital.huangdisuozai
+                || this.Capital.Fund < this.Capital.ChangeCapitalCost + this.Capital.EnoughFund)
+            {
+                return;
+            }
+
+            Architecture peacefulTarget = this.SelectPeacefulNewCapital();
+            if (peacefulTarget != null)
+            {
+                this.RelocateCapital(peacefulTarget);
+            }
+        }
+
+        private void RelocateCapital(Architecture architecture)
+        {
+            this.Capital.DecreaseFund(this.Capital.ChangeCapitalCost);
+            if (this.Capital.Fund > this.Capital.EnoughFund)
+            {
+                int surplusFund = this.Capital.Fund - this.Capital.EnoughFund;
+                this.Capital.DecreaseFund(surplusFund);
+                architecture.AddFundPack(surplusFund, (int)(Session.Current.Scenario.GetDistance(this.Capital.ArchitectureArea, architecture.ArchitectureArea) / 5.0), this.Capital.ID);
+            }
+            this.ChangeCapital(architecture);
+        }
+
+        private static bool IsCapitalSuitableKind(Architecture architecture)
+        {
+            if (architecture == null) return false;
+            int kindId = architecture.KindId;
+            // 排除关隘(2/5)、港口(3)、军营(4)、荒城(9)、关城(10)、异族据点(11)
+            return kindId != 2 && kindId != 3 && kindId != 4 && kindId != 5 && kindId != 9 && kindId != 10 && kindId != 11;
+        }
+
+        private bool CanPeacefullyChangeCapital(Architecture candidate)
+        {
+            if (candidate == null || candidate == this.Capital || !IsCapitalSuitableKind(candidate))
+            {
+                return false;
+            }
+
+            // 候选城池必须安全、已驻防且稳定，避免迁往空城或战区
+            if (candidate.HasHostileTroopsInView()
+                || candidate.RecentlyAttacked > 0
+                || candidate.CriticalHostile
+                || candidate.PersonCount <= 0
+                || candidate.Domination < 80
+                || candidate.Endurance < candidate.EnduranceCeiling / 2)
+            {
+                return false;
+            }
+
+            // 不从非敌对前线主动迁往敌对前线
+            if (candidate.HostileLine && !this.Capital.HostileLine)
+            {
+                return false;
+            }
+
+            // 若当前已是都城级别(KindId == 1)，仅在迁往皇帝所在城池时和平迁都
+            if (this.Capital.KindId == 1)
+            {
+                return candidate.huangdisuozai;
+            }
+
+            if (candidate.huangdisuozai)
+            {
+                return true;
+            }
+
+            // 升级迁往都城级别(KindId == 1)的大城
+            if (candidate.KindId == 1)
+            {
+                return (candidate.Population >= this.Capital.Population || candidate.EnduranceCeiling > this.Capital.EnduranceCeiling)
+                    && candidate.Endurance >= this.Capital.Endurance;
+            }
+
+            // 普通城池间和平迁都：目标必须是安全后方，且人口与城防显著优于当前都城
+            return !candidate.HostileLine
+                && candidate.Population >= this.Capital.Population * 2
+                && candidate.Population >= this.Capital.Population + 100000
+                && candidate.Endurance >= this.Capital.Endurance + 100
+                && candidate.EnduranceCeiling >= this.Capital.EnduranceCeiling;
+        }
+
+        private Architecture SelectPeacefulNewCapital()
+        {
+            Architecture best = null;
+            long bestScore = long.MinValue;
+
+            foreach (var candidate in Architectures)
+            {
+                if (!this.CanPeacefullyChangeCapital(candidate))
                 {
-                    architecture = this.SelectNewCapital();
-                    if (((architecture != null) && (architecture.Population > (this.Capital.Population + 0x2710))) && ((architecture.Endurance * architecture.Domination) > (this.Capital.Endurance * this.Capital.Domination)))
-                    {
-                        this.Capital.DecreaseFund(this.Capital.ChangeCapitalCost);
-                        if (this.Capital.Fund > this.Capital.EnoughFund)
-                        {
-                            num2 = this.Capital.Fund - this.Capital.EnoughFund;
-                            this.Capital.DecreaseFund(num2);
-                            //architecture.AddFundPack(num2, (int)(Session.Current.Scenario.GetDistance(this.Capital.ArchitectureArea, architecture.ArchitectureArea) / 5.0));
-                            architecture.AddFundPack(num2, (int)(Session.Current.Scenario.GetDistance(this.Capital.ArchitectureArea, architecture.ArchitectureArea) / 5.0), this.Capital.ID);
-                        }
-                        this.ChangeCapital(architecture);
-                    }
+                    continue;
+                }
+
+                long score = EvaluateCapitalScore(candidate);
+                if (best == null || score > bestScore)
+                {
+                    best = candidate;
+                    bestScore = score;
                 }
             }
+
+            return best;
+        }
+
+        private static long EvaluateCapitalScore(Architecture architecture)
+        {
+            long score = architecture.Population;
+            score += (long)architecture.Endurance * 200;
+            score += (long)architecture.PersonCount * 5000;
+            score += Math.Min(architecture.ArmyQuantity, 50000);
+
+            if (architecture.huangdisuozai)
+            {
+                score += 1_000_000;
+            }
+            if (architecture.KindId == 1)
+            {
+                score += 300_000;
+            }
+            if (!IsCapitalSuitableKind(architecture))
+            {
+                score -= 5_000_000;
+            }
+
+            if (architecture.HasHostileTroopsInView() || architecture.RecentlyAttacked > 0)
+            {
+                score -= 2_000_000;
+            }
+            if (architecture.CriticalHostile)
+            {
+                score -= 500_000;
+            }
+            else if (architecture.HostileLine)
+            {
+                score -= 150_000;
+            }
+            else if (architecture.FrontLine)
+            {
+                score -= 50_000;
+            }
+
+            return score;
         }
 
         private void AICaptives()
@@ -6192,18 +6320,22 @@ namespace GameObjects
 
         public Architecture SelectNewCapital()
         {
-            var population = 0;
-            Architecture architecture = null;
+            Architecture best = null;
+            long bestScore = long.MinValue;
 
             foreach (var architecture2 in Architectures)
             {
-                if (architecture2 != Capital && architecture2.Population >= population)
+                if (architecture2 != Capital)
                 {
-                    architecture = architecture2;
-                    population = architecture2.Population;
+                    long score = EvaluateCapitalScore(architecture2);
+                    if (best == null || score >= bestScore)
+                    {
+                        best = architecture2;
+                        bestScore = score;
+                    }
                 }
             }
-            return architecture;
+            return best;
         }
 
         private void SetSectionAIDetail()

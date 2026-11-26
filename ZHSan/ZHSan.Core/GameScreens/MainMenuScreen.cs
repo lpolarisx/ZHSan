@@ -2672,7 +2672,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     break;
                 case Difficulty.easy:
 
-                    this.nstDianNaoZiJing1.NowNumber = 1.5f;
+                    this.nstDianNaoZiJing1.NowNumber = 1.2f;
                     this.nstDianNaoLiangCao1.NowNumber = 1.0f;
                     this.nstDianNaoShangHai1.NowNumber = 1.0f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.0f;
@@ -2721,8 +2721,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 case Difficulty.normal:
 
-                    this.nstDianNaoZiJing1.NowNumber = 3.0f;
-                    this.nstDianNaoLiangCao1.NowNumber = 2.0f;
+                    this.nstDianNaoZiJing1.NowNumber = 1.6f;
+                    this.nstDianNaoLiangCao1.NowNumber = 1.4f;
                     this.nstDianNaoShangHai1.NowNumber = 1.1f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.0f;
                     this.nstDianNaoFangYu1.NowNumber = 1.1f;
@@ -2773,8 +2773,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 case Difficulty.hard:
 
-                    this.nstDianNaoZiJing1.NowNumber = 5.0f;
-                    this.nstDianNaoLiangCao1.NowNumber = 3.0f;
+                    this.nstDianNaoZiJing1.NowNumber = 2.2f;
+                    this.nstDianNaoLiangCao1.NowNumber = 2.0f;
                     this.nstDianNaoShangHai1.NowNumber = 1.5f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.2f;
                     this.nstDianNaoFangYu1.NowNumber = 1.5f;
@@ -2825,8 +2825,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 case Difficulty.veryhard:
 
-                    this.nstDianNaoZiJing1.NowNumber = 8.0f;
-                    this.nstDianNaoLiangCao1.NowNumber = 8.0f;
+                    this.nstDianNaoZiJing1.NowNumber = 3.2f;
+                    this.nstDianNaoLiangCao1.NowNumber = 3.0f;
                     this.nstDianNaoShangHai1.NowNumber = 3.0f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.5f;
                     this.nstDianNaoFangYu1.NowNumber = 3.0f;

@@ -19,7 +19,7 @@ public class InfluenceKind3000 : InfluenceKind
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
         var inc = influence.GetIntParam();
-        if (!arch.IsFundIncomeEnough)
+        if (!arch.IsFundIncomeEnough || !arch.IsFundIncomeEnoughWithoutAIBonus)
         {
             return 42.0 + Math.Clamp(inc / 200.0, 0.0, 35.0);
         }

@@ -2011,6 +2011,11 @@ namespace GameObjects
             this.Spouse = null;
 
             this.Alive = false;  //死亡
+            this.YearDead = Session.Current.Scenario.Date.Year;
+            if (killerInBattle != null)
+            {
+                this.DeadReason = PersonDeadReason.被杀死;
+            }
             this.SetBelongedCaptive(null, PersonStatus.None);
             this.LocationArchitecture = null;
             
@@ -2142,6 +2147,10 @@ namespace GameObjects
 
                     if (this.InjureRate <= 0.05)
                     {
+                        if (this.DeadReason == PersonDeadReason.被杀死)
+                        {
+                            this.DeadReason = PersonDeadReason.自然死亡;
+                        }
                         this.ToDeath(null, this.BelongedFaction);
                     }
                     else
@@ -3199,6 +3208,7 @@ namespace GameObjects
 
                             Session.Current.Scenario.YearTable.addAssassinateEntry(Session.Current.Scenario.Date, this, this.ConvincingPerson);
                             // 刺杀已有专门的记录文本，不传 killer，避免再显示“被XX突击，战死了”
+                            this.ConvincingPerson.DeadReason = PersonDeadReason.被杀死;
                             this.ConvincingPerson.ToDeath(null, this.ConvincingPerson.BelongedFaction);
                         }
                         else if (this.ConvincingPerson.InjureRate < 0.009 * this.Strength && 
@@ -3260,6 +3270,7 @@ namespace GameObjects
                                 ExtensionInterface.call("Assassinated", new Object[] { Session.Current.Scenario, this, this.ConvincingPerson });
 
                                 Session.Current.Scenario.YearTable.addReverseAssassinateEntry(Session.Current.Scenario.Date, this, this.ConvincingPerson);
+                                this.DeadReason = PersonDeadReason.被杀死;
                                 this.ToDeath(null, this.BelongedFaction);
 
                                 Session.MainGame.mainGameScreen.PersonAssassinateFailedKilled(this, this.ConvincingPerson, architectureByPosition);
@@ -5383,6 +5394,8 @@ namespace GameObjects
                 eventManager.Publish(new BeKilledEvent(this, LocationArchitecture));
 
                 Alive = false;
+                YearDead = Session.Current.Scenario.Date.Year;
+                DeadReason = PersonDeadReason.被杀死;
                 ArrivingDays = 0;
                 Status = PersonStatus.None;
                 LocationArchitecture = null;
@@ -5392,6 +5405,8 @@ namespace GameObjects
                 eventManager.Publish(new BeKilledEvent(this, TargetArchitecture));
                 
                 Alive = false;
+                YearDead = Session.Current.Scenario.Date.Year;
+                DeadReason = PersonDeadReason.被杀死;
                 ArrivingDays = 0;
                 status = PersonStatus.None;
                 Session.Current.Scenario.AvailablePersons.Remove(ID);
@@ -5480,6 +5495,7 @@ namespace GameObjects
             ExtensionInterface.call("Executed", new Object[] { Session.Current.Scenario, this, executingFaction });
 
             Session.Current.Scenario.YearTable.addExecuteEntry(Session.Current.Scenario.Date, executor, this, old);
+            this.DeadReason = PersonDeadReason.被杀死;
             this.ToDeath(null, old);
         }
         /*
@@ -5847,25 +5863,6 @@ namespace GameObjects
                 this.BelongedFaction.IncreaseReputation(this.MonthIncrementOfFactionReputation);
             }
             this.AdjustIdeal();
-            if (BelongedArchitecture != null)
-            {
-                foreach (Title title in Titles)
-                {
-                    if (title != null)
-                    {
-                        var fund = title.FundForHolder;
-                        if (BelongedArchitecture.Fund >= fund)
-                        {
-                            BelongedArchitecture.Fund -= fund;
-                            Fund += fund;
-                        }
-                        else
-                        {
-                            TempLoyaltyChange -= fund / 10;
-                        }
-                    }
-                }
-            }
         }
 
         public void resetPreferredWorkkind(bool[] need)
@@ -11035,20 +11032,30 @@ namespace GameObjects
         {
             get
             {
-                return 0;
-                /*
-                int salary = Session.Parameters.OfficerBaseSalary;
+                if (Status != PersonStatus.Normal || BelongedFaction == null || BelongedFaction.IsAlien || BelongedFaction.Leader == this)
+                {
+                    return 0;
+                }
+
+                int salary = Math.Max(20, Session.Parameters.OfficerBaseSalary * 2);
+                salary += Math.Max(0, (AbilitySum - 250) / 4);
+                salary += Math.Clamp(OfficerMerit / 2000, 0, 120);
+
+                if (LocationArchitecture?.Mayor == this)
+                {
+                    salary += 40;
+                }
+
                 foreach (Title title in Titles)
                 {
                     if (title != null)
                     {
-                        salary += title.FundForHolder;
+                        salary += Math.Max(0, title.FundForHolder) + Math.Max(0, title.Level) * 10;
                     }
                 }
+
                 return salary;
-                */
             }
-            
         }
 
         public void ArchitectureFacilityEvent()

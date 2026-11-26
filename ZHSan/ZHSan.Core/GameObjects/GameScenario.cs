@@ -728,7 +728,7 @@ namespace GameObjects
             var result = new List<Person>();
             foreach (var person in AllPersons.Values)
             {
-                if (person.Status != PersonStatus.None && !person.Alive && person.Available)
+                if (!person.Alive && person.Available)
                 {
                     result.Add(person);
                 }

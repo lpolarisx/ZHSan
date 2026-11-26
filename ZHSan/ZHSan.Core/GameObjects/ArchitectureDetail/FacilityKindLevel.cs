@@ -164,10 +164,10 @@ public class FacilityKindLevel : GameObject
             combined += positiveScores[i] * 0.35;
         }
 
-        // 维护费负担惩罚（按月维持占月预期收入比例扣分，盈利类设施减半惩罚）
+        // 维护费负担惩罚（按月维持占去 AI 倍率后月预期收入比例扣分，盈利类设施减半惩罚）
         if (MaintenanceCost > 0)
         {
-            var maintRatio = (MaintenanceCost * 30.0) / System.Math.Max(1.0, architecture.ExpectedFund);
+            var maintRatio = (MaintenanceCost * 30.0) / System.Math.Max(1.0, architecture.ExpectedFundWithoutAIBonus);
             var maintPenalty = maintRatio * (IsProfitable ? 15.0 : 35.0);
             combined -= maintPenalty;
         }
