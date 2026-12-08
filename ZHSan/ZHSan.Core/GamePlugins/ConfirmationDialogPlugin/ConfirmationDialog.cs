@@ -54,8 +54,9 @@ namespace ConfirmationDialogPlugin
                 Session.MainGame.mainGameScreen.PlayNormalSound(this.YesSoundFile);
                 if (this.YesFunction != null)
                 {
-                    this.YesFunction();
+                    var yesFunction = this.YesFunction;
                     this.YesFunction = null;
+                    yesFunction();
                 }
                 this.IsShowing = false;
             }
@@ -65,8 +66,9 @@ namespace ConfirmationDialogPlugin
                 Session.MainGame.mainGameScreen.PlayNormalSound(this.NoSoundFile);
                 if (this.NoFunction != null)
                 {
-                    this.NoFunction();
+                    var noFunction = this.NoFunction;
                     this.NoFunction = null;
+                    noFunction();
                 }
                 this.IsShowing = false;
             }
@@ -98,8 +100,9 @@ namespace ConfirmationDialogPlugin
             Session.MainGame.mainGameScreen.PlayNormalSound(this.NoSoundFile);
             if (this.NoFunction != null)
             {
-                this.NoFunction();
+                var noFunction = this.NoFunction;
                 this.NoFunction = null;
+                noFunction();
             }
             this.IsShowing = false;
         }

@@ -137,4 +137,9 @@ public class MilitaryConfig : BaseConfig
     /// 俘获将领次数
     /// </summary>
     public int CaptiveCount { get; set; }
+
+    /// <summary>
+    /// 工兵营野外展开后的当前器械/工事兵种ID（-1 表示未展开，处于行军态）
+    /// </summary>
+    public int DeployedKindId { get; set; } = -1;
 }

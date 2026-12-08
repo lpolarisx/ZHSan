@@ -362,7 +362,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 if (Platform.PlatFormType == PlatFormType.Win || Platform.PlatFormType == PlatFormType.Desktop || Platform.PlatFormType == PlatFormType.UWP && !Platform.IsMobile)
                 {
-                    CacheManager.DrawAvatar(@"Content\Textures\Resources\MouseArrow\Normal.png", InputManager.Position, Color.White, 1f);
+                    if (!Platform.Current.ApplyHardwareCursor(@"Content\Textures\Resources\MouseArrow\Normal.png"))
+                    {
+                        CacheManager.DrawAvatar(@"Content\Textures\Resources\MouseArrow\Normal.png", InputManager.Position, Color.White, 1f);
+                    }
                 }
             }
             else

@@ -220,8 +220,8 @@ namespace TroopTitlePlugin
             if (Session.Current.Scenario.ScenarioMap.TileWidth >= 50)
             {
                 Color white = Color.White;
-                this.DisplayOffset = Session.MainGame.mainGameScreen.GetPointByPosition(troop.Position);
-                this.DisplayOffset = new Point(this.DisplayOffset.X, this.DisplayOffset.Y - 13);
+                Point baseOffset = Session.MainGame.mainGameScreen.GetPointByPosition(troop.Position);
+                this.displayOffset = new Point(baseOffset.X, baseOffset.Y - 13);
                 if (troop.BelongedFaction != null)
                 {
                     white = troop.BelongedFaction.FactionColor;
@@ -234,24 +234,9 @@ namespace TroopTitlePlugin
                 {
                     UIKind = "New1";
                 }
-                else if (Switch1 == "2")
+                else if (Switch1 == "2" || Switch1 == "3")
                 {
                     UIKind = "New2";
-                }
-                else if (Switch1 == "3")
-                {
-                    //UIKind = "New1";
-                    string path1 = @"Content\Textures\GameComponents\PersonPortrait\Images\Default\" + this.PersonID.ToString() + "t.jpg";
-                    //string path2 = @"Content\Textures\GameComponents\PersonPortrait\Images\Player\" + this.PersonID.ToString() + "t.jpg";
-
-                    //if (Platform.Current.FileExists(path1))
-                    //{
-                        UIKind = "New2";
-                    //}
-                    //else if (Platform.Current.FileExists(path2))
-                    //{
-                    //    UIKind = "New2";
-                    //}
                 }
                 bool showStatus = playerControlling && (Session.GlobalVariables.SkyEye || Session.Current.Scenario.IsCurrentPlayer(troop.BelongedFaction));
                 int foodLevel = showStatus ? FoodShortageLevel(troop) : 0;
@@ -260,6 +245,8 @@ namespace TroopTitlePlugin
                 Color portraitColor = TirednessPortraitColor(tirednessLevel);
                 if (UIKind == "Old")
                 {
+                    this.NameText.DisplayOffset = this.displayOffset;
+                    this.binglitext.DisplayOffset = this.displayOffset;
                     Rectangle? sourceRectangle = null;
                     CacheManager.Draw(this.BackgroundTexture, new Rectangle(this.displayOffset.X, this.displayOffset.Y, this.BackgroundSize.X, this.BackgroundSize.Y), sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.47f);
                     CacheManager.Draw(this.shiqicaotupian, new Rectangle(this.displayOffset.X + this.shiqicaoweizhi.X, this.displayOffset.Y + this.shiqicaoweizhi.Y, this.shiqicaoweizhi.Width, this.shiqicaoweizhi.Height), sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.469f);
@@ -436,6 +423,9 @@ namespace TroopTitlePlugin
                     {
                         CacheManager.Draw(this.TheStunt1Texture, this.TheStuntIconDisplayPosition, null, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.463f);
                     }
+                    this.FactionName1Text.DisplayOffset = this.displayOffset;
+                    this.TroopName1Text.DisplayOffset = this.displayOffset;
+                    this.Thebingli1Text.DisplayOffset = this.displayOffset;
                     this.FactionName1Text.Text = FlagText(troop, FactionName1Kind);
                     this.FactionName1Text.TextColor = FlagTextColor(white, this.FactionName1Color);
                     this.TroopName1Text.Text = troop.Leader.Name;
@@ -564,6 +554,9 @@ namespace TroopTitlePlugin
                     {
                         CacheManager.Draw(this.TheStunt2Texture, this.TheStuntIconDisplayPosition, null, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.463f);
                     }
+                    this.FactionName2Text.DisplayOffset = this.displayOffset;
+                    this.TroopName2Text.DisplayOffset = this.displayOffset;
+                    this.Thebingli2Text.DisplayOffset = this.displayOffset;
                     this.FactionName2Text.Text = FlagText(troop, FactionName2Kind);
                     this.FactionName2Text.TextColor = FlagTextColor(white, this.FactionName2Color);
                     this.TroopName2Text.Text = troop.Leader.Name;

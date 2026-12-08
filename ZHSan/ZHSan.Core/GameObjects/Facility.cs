@@ -31,9 +31,30 @@ namespace GameObjects
         {
             get
             {
-                if (facilityLevel == null) return null;
-                var levels = Session.Current.Scenario.GameCommonData.GroupedFacilityKindLevels.GetValueOrDefault(facilityLevel.KindId);
-                return levels?.OrderBy(x => x.Level).FirstOrDefault(x => x.Level > facilityLevel.Level);
+                var cur = facilityLevel;
+                if (cur == null) return null;
+                var commonData = Session.Current.Scenario.GameCommonData;
+                if (cachedNextLevelId == LevelId && ReferenceEquals(cachedNextLevelCommonData, commonData))
+                {
+                    return cachedNextLevel;
+                }
+
+                FacilityKindLevel next = null;
+                if (commonData.GroupedFacilityKindLevels.TryGetValue(cur.KindId, out var levels) && levels != null)
+                {
+                    for (int i = 0; i < levels.Count; i++)
+                    {
+                        var lv = levels[i];
+                        if (lv.Level > cur.Level && (next == null || lv.Level < next.Level))
+                        {
+                            next = lv;
+                        }
+                    }
+                }
+                cachedNextLevel = next;
+                cachedNextLevelId = LevelId;
+                cachedNextLevelCommonData = commonData;
+                return next;
             }
         }
 
@@ -84,7 +105,28 @@ namespace GameObjects
             LevelId = level.Id;
         }
 
-        private FacilityKindLevel facilityLevel => Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.GetValueOrDefault(LevelId);
+        private FacilityKindLevel cachedFacilityLevel;
+        private int cachedFacilityLevelId = int.MinValue;
+        private object cachedFacilityLevelCommonData;
+        private FacilityKindLevel cachedNextLevel;
+        private int cachedNextLevelId = int.MinValue;
+        private object cachedNextLevelCommonData;
+
+        private FacilityKindLevel facilityLevel
+        {
+            get
+            {
+                var commonData = Session.Current.Scenario.GameCommonData;
+                if (cachedFacilityLevelId == LevelId && ReferenceEquals(cachedFacilityLevelCommonData, commonData))
+                {
+                    return cachedFacilityLevel;
+                }
+                cachedFacilityLevel = commonData.AllFacilityKindLevels.GetValueOrDefault(LevelId);
+                cachedFacilityLevelId = LevelId;
+                cachedFacilityLevelCommonData = commonData;
+                return cachedFacilityLevel;
+            }
+        }
 
         /// <summary>
         /// 耐久下降

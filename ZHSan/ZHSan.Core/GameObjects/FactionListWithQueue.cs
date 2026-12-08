@@ -57,7 +57,11 @@ namespace GameObjects
         {
             if (RunningFaction != null)
             {
-                if (RunningFaction.Run())
+                if (RunningFaction.Leader == null || RunningFaction.Leader.BelongedFaction == null)
+                {
+                    RunningFaction = null;
+                }
+                else if (RunningFaction.Run())
                 {
                     RunningFaction = null;
                 }

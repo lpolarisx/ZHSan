@@ -171,6 +171,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                             this.bianduiLiebiaoBiaoji = "ArchitectureTroopLeftClick";
                         }
                     }
+                    else if ((this.CurrentTroop != null) && (this.CurrentTroop.BelongedFaction == Session.Current.Scenario.CurrentPlayer) && this.CurrentTroop.IsConstructing)
+                    {
+                        if (!this.Plugins.ContextMenuPlugin.IsShowing && Session.Current.Scenario.IsPlayerControlling())
+                        {
+                            EngineerConstructDialog.Show(this.CurrentTroop);
+                        }
+                    }
                     else if ((this.CurrentTroop != null) && (this.CurrentTroop.BelongedFaction == Session.Current.Scenario.CurrentPlayer) && this.CurrentTroop.Operated == false )
                     {
                         if (!this.Plugins.ContextMenuPlugin.IsShowing && Session.Current.Scenario.IsPlayerControlling())

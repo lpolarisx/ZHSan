@@ -64,6 +64,11 @@ namespace GameFreeText
 
         public void AddGameObjectTextBranch(GameObject gameObject, GameObjectTextBranch branch)
         {
+            AddGameObjectTextBranch(gameObject, branch, true);
+        }
+
+        public void AddGameObjectTextBranch(GameObject gameObject, GameObjectTextBranch branch, bool resort)
+        {
             if ((branch != null) && (branch.Leaves.Count != 0))
             {
                 foreach (GameObjectTextLeaf leaf in branch.Leaves)
@@ -77,7 +82,10 @@ namespace GameFreeText
                         this.AddText(leaf.Text, leaf.TextColor);
                     }
                 }
-                this.ResortTexts();
+                if (resort)
+                {
+                    this.ResortTexts();
+                }
             }
         }
 
@@ -131,8 +139,10 @@ namespace GameFreeText
         private void BuildRow(int index)
         {
             int num = 0;
+            int rowHeight = this.RowHeight;
             for (int i = index; i < this.Texts.Count; i++)
             {
+                int w = 0;
                 if (this.Texts[i].NewLine)
                 {
                     this.currentRow++;
@@ -140,13 +150,14 @@ namespace GameFreeText
                 }
                 else
                 {
-                    num += this.Texts[i].Width;
+                    w = this.Texts[i].Width;
+                    num += w;
                 }
                 this.Texts[i].Row = this.currentRow;
                 if (num >= this.ClientWidth)
                 {
                     this.currentRow++;
-                    if (this.DevideText(i, num - this.Texts[i].Width))
+                    if (this.DevideText(i, num - w))
                     {
                         this.BuildRow(i + 1);
                     }
@@ -156,7 +167,7 @@ namespace GameFreeText
                     }
                     break;
                 }
-                if (((this.Texts[i].Row + 1) * this.RowHeight) >= this.ClientHeight)
+                if (((this.Texts[i].Row + 1) * rowHeight) >= this.ClientHeight)
                 {
                     this.MultiPage = true;
                     this.Texts[i].Row = 0;
@@ -191,19 +202,49 @@ namespace GameFreeText
         {
             SimpleText text;
             string str = this.Texts[index].Text;
-            int textWidth = 0;
             int length = 0;//能放进当前行的char数
-            while (length < str.Length)
+            bool hasSurrogate = false;
+            for (int c = 0; c < str.Length; c++)
             {
-                //扩展区生僻字占两个char（代理对），要一起取，不能拆开
-                int next = length + (char.IsHighSurrogate(str[length]) && length + 1 < str.Length ? 2 : 1);
-                textWidth = GetTextWidth(str.Substring(0, next));  // this.Builder.GetTextWidth(str.Substring(0, length));
-                if ((currentWidth + textWidth) >= this.ClientWidth)
+                if (char.IsSurrogate(str[c]))
                 {
+                    hasSurrogate = true;
                     break;
                 }
-                length = next;
             }
+            if (!hasSurrogate)
+            {
+                int lo = 0;
+                int hi = str.Length;
+                while (lo < hi)
+                {
+                    int mid = (lo + hi + 1) >> 1;
+                    if ((currentWidth + GetTextWidth(str.Substring(0, mid))) < this.ClientWidth)
+                    {
+                        lo = mid;
+                    }
+                    else
+                    {
+                        hi = mid - 1;
+                    }
+                }
+                length = lo;
+            }
+            else
+            {
+                while (length < str.Length)
+                {
+                    //扩展区生僻字占两个char（代理对），要一起取，不能拆开
+                    int next = length + (char.IsHighSurrogate(str[length]) && length + 1 < str.Length ? 2 : 1);
+                    int textWidth = GetTextWidth(str.Substring(0, next));
+                    if ((currentWidth + textWidth) >= this.ClientWidth)
+                    {
+                        break;
+                    }
+                    length = next;
+                }
+            }
+            int rowHeight = this.RowHeight;
             if (length == str.Length)
             {
                 //暫去掉，待考慮
@@ -213,7 +254,7 @@ namespace GameFreeText
             {
                 SimpleText local1 = this.Texts[index];
                 local1.Row++;
-                if (((this.Texts[index].Row + 1) * this.RowHeight) > this.ClientHeight)
+                if (((this.Texts[index].Row + 1) * rowHeight) > this.ClientHeight)
                 {
                     this.MultiPage = true;
                     this.Texts[index].Row = 0;
@@ -231,7 +272,7 @@ namespace GameFreeText
                 //TextTexture = this.Builder.CreateTextTexture(str.Substring(length - 1))
             };
             this.Texts.Insert(index + 1, text);
-            if (((text.Row + 1) * this.RowHeight) > this.ClientHeight)
+            if (((text.Row + 1) * rowHeight) > this.ClientHeight)
             {
                 this.MultiPage = true;
                 text.Row = 0;
@@ -277,17 +318,20 @@ namespace GameFreeText
         {
             int row = 0;
             int x = 0;
+            int rowHeight = this.RowHeight;
             for (int i = 0; i < this.Texts.Count; i++)
             {
-                if (!this.Texts[i].NewLine)
+                var item = this.Texts[i];
+                if (!item.NewLine)
                 {
-                    if (row != this.Texts[i].Row)
+                    if (row != item.Row)
                     {
                         x = 0;
                     }
-                    this.Texts[i].TextPosition = new Rectangle(x, this.Texts[i].Row * this.RowHeight, this.Texts[i].Width, this.Texts[i].Height);
-                    x += this.Texts[i].Width;
-                    row = this.Texts[i].Row;
+                    int w = item.Width;
+                    item.TextPosition = new Rectangle(x, item.Row * rowHeight, w, item.Height);
+                    x += w;
+                    row = item.Row;
                 }
             }
         }
@@ -433,7 +477,25 @@ namespace GameFreeText
         //     }
         // }
 
-        public int RowHeight => Math.Max(1,(int)Math.Ceiling(TextManager.MeasureText("国", Builder.Scale).Y) + RowMargin);
+        private float cachedRowHeightScale = -1f;
+        private int cachedRowHeightMargin = int.MinValue;
+        private int cachedRowHeight;
+
+        public int RowHeight
+        {
+            get
+            {
+                float scale = Builder.Scale;
+                if (cachedRowHeightScale == scale && cachedRowHeightMargin == RowMargin)
+                {
+                    return cachedRowHeight;
+                }
+                cachedRowHeight = Math.Max(1, (int)Math.Ceiling(TextManager.MeasureText("国", scale).Y) + RowMargin);
+                cachedRowHeightScale = scale;
+                cachedRowHeightMargin = RowMargin;
+                return cachedRowHeight;
+            }
+        }
     }
 }
 

@@ -385,34 +385,30 @@ namespace GameObjects
         {
             get
             {
+                var scenario = Session.Current.Scenario;
                 var result = new List<Person>();
-
-                //foreach (Person i in Session.Current.Scenario.Persons)
-                //{
-                //    if ((i.Status == GameObjects.PersonDetail.PersonStatus.Normal || i.Status == GameObjects.PersonDetail.PersonStatus.Moving)
-                //        && i.BelongedFaction == this)
-                //    {
-                //        result.Add(i);
-                //    }
-                //}
 
                 foreach (var architecture in Architectures)
                 {
-                    foreach (Person person in architecture.Persons)
+                    var archPersons = scenario.GetPersonListInternal(architecture);
+                    if (archPersons != null)
                     {
-                        result.Add(person);
+                        result.AddRange(archPersons);
                     }
 
-                    result.AddRange(architecture.GetMovingPersons());
+                    var movingPersons = scenario.GetMovingPersonListInternal(architecture);
+                    if (movingPersons != null)
+                    {
+                        result.AddRange(movingPersons);
+                    }
                 }
 
                 foreach (var troop in Troops)
                 {
-                    foreach (Person person in troop.Persons)
-                        result.Add(person);
+                    result.AddRange(troop.Persons);
                 }
 
-                foreach (var captive in Session.Current.Scenario.GetCaptives())
+                foreach (var captive in scenario.GetAllCaptivesCached())
                 {
                     if (captive.CaptiveFaction == this)
                     {
@@ -511,7 +507,7 @@ namespace GameObjects
             get
             {
                 var result = new List<Captive>();
-                var captives = Session.Current.Scenario.GetCaptives();
+                var captives = Session.Current.Scenario.GetAllCaptivesCached();
 
                 foreach (var captive in captives)
                 {
@@ -529,7 +525,7 @@ namespace GameObjects
             get
             {
                 var result = new List<Captive>();
-                var captives = Session.Current.Scenario.GetCaptives();
+                var captives = Session.Current.Scenario.GetAllCaptivesCached();
                 
                 foreach (var captive in captives)
                 {
@@ -685,12 +681,11 @@ namespace GameObjects
         public List<Troop> GetVisibleTroops()
         {
             if (visibleTroopsCache != null) return visibleTroopsCache;
-            
+
             var result = new List<Troop>();
-            foreach (var point in GetAllKnownArea())
+            foreach (var troop in Session.Current.Scenario.Troops.Values)
             {
-                var troop = Session.Current.Scenario.GetTroopByPositionNoCheck(point);
-                if (troop != null && !troop.Destroyed)
+                if (troop != null && !troop.Destroyed && IsPositionKnown(troop.Position))
                 {
                     result.Add(troop);
                 }
@@ -731,14 +726,7 @@ namespace GameObjects
 
         private InformationLevel getInformationLevel(Point p)
         {
-            if (!this.knownAreaData.ContainsKey(p))
-            {
-                return InformationLevel.None;
-            }
-            else
-            {
-                return this.knownAreaData[p].Level;
-            }
+            return this.knownAreaData.TryGetValue(p, out var tile) ? tile.Level : InformationLevel.None;
         }
 
         public void AddArchitectureKnownData(Architecture a)
@@ -1179,7 +1167,7 @@ namespace GameObjects
                     if (leaderMarryable.Count > 0)
                     {
                         var leader = Leader;
-                        leaderMarryable.Sort((a, b) => b.UntiredMerit.CompareTo(a.UntiredMerit));
+                        SortByUntiredMeritDescending(leaderMarryable);
 
                         int ageGap = 15 + leader.Ambition * leader.Ambition * 2;
                         
@@ -1202,25 +1190,33 @@ namespace GameObjects
                 }
 
                 var factionPersons = Persons;
-                factionPersons.Sort((a, b) => b.UntiredMerit.CompareTo(a.UntiredMerit));
+                var factionCaptives = Captives;
+                SortByUntiredMeritDescending(factionPersons);
                 
                 foreach (var person in factionPersons)
                 {
                     if (person.WaitForFeiZi != null || person.Spouse != null || person.Status != PersonStatus.Normal) continue;
 
-                    var candidates = new List<Person>();
+                    var marryables = person.BelongedFaction == this
+                        ? person.MakeAnyMarryableInFaction(factionPersons, factionCaptives)
+                        : person.MakeAnyMarryableInFaction();
 
-                    foreach (var other in person.MakeAnyMarryableInFaction())
+                    Person targetPerson = null;
+                    int bestMerit = int.MinValue;
+                    foreach (var other in marryables)
                     {
                         if ((other.Spouse == null || other.Spouse == person) && Math.Abs(other.Age - person.Age) <= 15)
                         {
-                            candidates.Add(other);
+                            int merit = other.UntiredMerit;
+                            if (targetPerson == null || merit > bestMerit)
+                            {
+                                bestMerit = merit;
+                                targetPerson = other;
+                            }
                         }
                     }
 
-                    if (candidates.Count == 0) continue;
-
-                    var targetPerson = candidates.OrderByDescending(x => x.UntiredMerit).FirstOrDefault();
+                    if (targetPerson == null) continue;
                     if (targetPerson.WaitForFeiZi != null) continue;
                     
                     if (hougongValid 
@@ -1240,12 +1236,33 @@ namespace GameObjects
             }
         }
 
+        private static readonly int PersonAmbitionCount = Enum.GetNames(typeof(PersonAmbition)).Length;
+
+        private static void SortByUntiredMeritDescending(List<Person> persons)
+        {
+            int count = persons.Count;
+            if (count <= 1) return;
+
+            var keyed = new (Person person, int merit)[count];
+            for (int i = 0; i < count; i++)
+            {
+                Person p = persons[i];
+                keyed[i] = (p, p.UntiredMerit);
+            }
+            Array.Sort(keyed, (a, b) => b.merit.CompareTo(a.merit));
+            for (int i = 0; i < count; i++)
+            {
+                persons[i] = keyed[i].person;
+            }
+        }
+
         public int TotalFeiziCount()
         {
+            var scenario = Session.Current.Scenario;
             int count = 0;
             foreach (var architecture in Architectures)
             {
-                count += architecture.GetConcubines().Count;
+                count += scenario.GetPrincessPersonCount(architecture);
             }
             return count;
         }
@@ -1262,15 +1279,27 @@ namespace GameObjects
 
         private void AIHouGong()
         {
-            if (Session.Current.Scenario.IsPlayer(this)) return;
+            var scenario = Session.Current.Scenario;
+            if (scenario.IsPlayer(this)) return;
 
             int uncruelty = Leader.Uncruelty;
-            int unAmbition = Enum.GetNames(typeof(PersonAmbition)).Length - (int)Leader.Ambition;
+            int unAmbition = PersonAmbitionCount - (int)Leader.Ambition;
+            Dictionary<Architecture, bool> hostileInViewCache = null;
+            bool IsHostileInView(Architecture arch)
+            {
+                hostileInViewCache ??= new Dictionary<Architecture, bool>(Architectures.Count);
+                if (!hostileInViewCache.TryGetValue(arch, out bool hasHostile))
+                {
+                    hasHostile = arch.HasHostileTroopsInView();
+                    hostileInViewCache[arch] = hasHostile;
+                }
+                return hasHostile;
+            }
 
             // move
             foreach (var a in Architectures)
             {
-                if (a.GetConcubines().Count > 0)
+                if (scenario.GetPrincessPersonCount(a) > 0)
                 {
                     Architecture dest = null;
                     int maxPop = 0;
@@ -1279,8 +1308,8 @@ namespace GameObjects
                     {
                         if (!b.withoutTruceFrontline 
                             && !b.JustAttacked 
-                            && !b.HasHostileTroopsInView() 
-                            && (b.Meinvkongjian > b.GetConcubines().Count || b.BelongedFaction.IsAlien)
+                            && !IsHostileInView(b) 
+                            && (b.Meinvkongjian > scenario.GetPrincessPersonCount(b) || b.BelongedFaction.IsAlien)
                             && b.Endurance > maxPop)
                         {
                             maxPop = b.Endurance;
@@ -1294,7 +1323,7 @@ namespace GameObjects
                         {
                             if (b.RecentlyAttacked <= 0 
                                 && b.RecentlyBreaked <= 0 
-                                && (b.Meinvkongjian > b.GetConcubines().Count || b.BelongedFaction.IsAlien)
+                                && (b.Meinvkongjian > scenario.GetPrincessPersonCount(b) || b.BelongedFaction.IsAlien)
                                 && b.Endurance > maxPop)
                             {
                                 maxPop = b.Endurance;
@@ -1308,7 +1337,7 @@ namespace GameObjects
                         foreach (var b in Architectures)
                         {
                             if (b.Endurance > 30 
-                                && (b.Meinvkongjian > b.GetConcubines().Count || b.BelongedFaction.IsAlien)
+                                && (b.Meinvkongjian > scenario.GetPrincessPersonCount(b) || b.BelongedFaction.IsAlien)
                                 && b.Endurance > maxPop)
                             {
                                 maxPop = b.Endurance;
@@ -1322,7 +1351,7 @@ namespace GameObjects
                         var concubines = a.GetConcubines();
                         concubines.Sort((a, b) => b.Merit.CompareTo(a.Merit));
 
-                        int cnt = dest.BelongedFaction.IsAlien ? 9999 : dest.Meinvkongjian - dest.GetConcubines().Count;
+                        int cnt = dest.BelongedFaction.IsAlien ? 9999 : dest.Meinvkongjian - scenario.GetPrincessPersonCount(dest);
                         int moved = 0;
 
                         foreach (var person in concubines)
@@ -1882,15 +1911,16 @@ namespace GameObjects
         private DiplomacyDeal CreateProposal(Faction other, DiplomaticRelation relation, out int priority)
         {
             priority = 0;
-            bool allied = relation.Relation >= Session.GlobalVariables.FriendlyDiplomacyThreshold;
-            bool hostileNeighbor = !allied && relation.Truce == 0 && relation.Relation < 0 && this.adjacentTo(other);
+            bool allied = relation.IsAlliance;
+            bool peaceful = relation.IsPeaceTreatyActive;
+            bool hostileNeighbor = !peaceful && relation.Relation < 0 && this.adjacentTo(other);
             double ratio = (double)other.Power / Math.Max(1, this.Power);
             int spareFund = Math.Max(0, this.Capital.Fund - this.Capital.EnoughFund);
             var deal = new DiplomacyDeal(this, other, this.Capital);
 
+            // 1. 被打得吃紧时求和（停战，危急时可割地）
             if (hostileNeighbor && ratio > 1.5 && this.IsAttackedBy(other))
             {
-                // 按付款城的余钱余粮组合报价，危急时才割地；半年停战付不起再尝试三个月。
                 deal.TruceDays = 180;
                 if (!DiplomacyEvaluator.TryBalanceProposal(deal))
                 {
@@ -1901,6 +1931,7 @@ namespace GameObjects
                 return deal;
             }
 
+            // 2. 强邻向弱邻索贡换停战
             if (hostileNeighbor && ratio < 0.5 && this.Leader.Ambition >= 3)
             {
                 deal.TruceDays = 180;
@@ -1909,20 +1940,64 @@ namespace GameObjects
                 return deal.RequestFund >= 10000 ? deal : null;
             }
 
-            // 没有结盟的必要，或者结盟后自己或对方月初就会解除同盟的，不请盟，免得盟约成了空文
-            if (!allied && relation.Relation >= DiplomacyEvaluator.AllyRelation && this.NeedsAllianceWith(other)
+            // 3. 主动缔结时效性军事同盟，或在现有同盟即将到期（≤3个月）时主动续约
+            int minAllyRel = DiplomacyEvaluator.GetRequiredAllianceRelation(relation);
+            bool needNewAlliance = !allied && relation.AllianceCooldown == 0 && relation.Relation >= minAllyRel;
+            bool needRenewAlliance = allied && relation.AllianceMonths <= 3;
+            if ((needNewAlliance || needRenewAlliance) && this.NeedsAllianceWith(other)
                 && !this.WouldBreakAfterAlliance(other) && !other.WouldBreakAfterAlliance(this))
             {
-                deal.Alliance = true;
-                if (!DiplomacyEvaluator.TryBalanceProposal(deal)) return null;
-                priority = 2;
-                return deal;
+                deal.AllianceMonths = relation.Relation >= 180 ? 24 : 12;
+                if (DiplomacyEvaluator.TryBalanceProposal(deal))
+                {
+                    priority = 2;
+                    return deal;
+                }
+                deal.AllianceMonths = 0;
+                deal.GiveFund = 0;
+                deal.GiveFood = 0;
             }
 
-            Architecture otherCapital = other.Capital;
-            if (relation.Relation >= DiplomacyEvaluator.AllyRelation && (!otherCapital.IsFundEnough || !otherCapital.IsFoodEnough) && GameObject.GetChance(50))
+            // 4. 盟友或强友好方共抗强敌时，提议共同讨伐共同敌人
+            if ((allied || relation.Relation >= 80) && !relation.HasJointCampaign && GameObject.GetChance(35))
             {
-                // 交好的势力缺钱缺粮，从余钱余粮里白送一些，补到够用为止。肯拿出多少与对方开口索要时一样看关系和这个月的心情
+                var commonEnemy = DiplomacyTreatyHelper.GetJointCampaignTargets(this, other)
+                    .FirstOrDefault(e => this.adjacentTo(e) && other.adjacentTo(e)
+                        && e.Power > this.Power * 0.9
+                        && Session.Current.Scenario.GetDiplomaticRelation(this.ID, e.ID) < 0
+                        && Session.Current.Scenario.GetDiplomaticRelation(other.ID, e.ID) < 20);
+                if (commonEnemy != null)
+                {
+                    deal.JointCampaignTarget = commonEnemy;
+                    if (DiplomacyEvaluator.TryBalanceProposal(deal))
+                    {
+                        priority = 2;
+                        return deal;
+                    }
+                    deal.JointCampaignTarget = null;
+                    deal.GiveFund = 0;
+                    deal.GiveFood = 0;
+                }
+            }
+
+            // 5. 与非敌对邻国约定互不侵犯（专注他线作战时稳固侧翼）
+            if (!peaceful && relation.Relation >= -20 && this.adjacentTo(other) && this.IsUnderAttack() && !this.IsAttackedBy(other))
+            {
+                deal.NonAggressionMonths = 12;
+                if (DiplomacyEvaluator.TryBalanceProposal(deal))
+                {
+                    priority = 2;
+                    return deal;
+                }
+                deal.NonAggressionMonths = 0;
+                deal.GiveFund = 0;
+                deal.GiveFood = 0;
+            }
+
+            // 6. 交好的势力缺钱缺粮时白送援助
+            Architecture otherCapital = other.Capital;
+            if ((allied || relation.Relation >= 160) && (!otherCapital.IsFundEnough || !otherCapital.IsFoodEnough) && GameObject.GetChance(50))
+            {
                 double generosity = DiplomacyEvaluator.GetGenerosity(relation, other, this);
                 int spareFood = Math.Max(0, this.Capital.Food - this.Capital.EnoughFood);
                 deal.GiveFund = Math.Min(Math.Max(0, otherCapital.EnoughFund - otherCapital.Fund), (int)(spareFund * AidShare * generosity)) / 1000 * 1000;
@@ -1936,13 +2011,34 @@ namespace GameObjects
                 deal.GiveFood = 0;
             }
 
+            // 7. 缺粮时以钱换粮
             if (relation.Relation >= 0 && !this.Capital.IsFoodEnough && spareFund >= 20000 && otherCapital.Food > otherCapital.EnoughFood * 2)
             {
-                // 出的钱比市价略高，对方才肯卖
                 deal.GiveFund = Math.Min(spareFund / 2, 100000) / 1000 * 1000;
                 deal.RequestFood = (int)(deal.GiveFund * DiplomacyEvaluator.FoodPerFund / 1.3) / 10000 * 10000;
                 priority = 1;
                 return deal.RequestFood > 0 ? deal : null;
+            }
+
+            // 8. 双方关系尚可、商路可达、仍有通商席位且有互补地域物产时，主动提议缔结物产通商协定
+            if (relation.Relation >= 20
+                && !relation.IsTrading
+                && ResourceTradeHelper.GetActiveTradePactCount(this) < ResourceTradeHelper.GetMaxTradePacts(this)
+                && ResourceTradeHelper.GetActiveTradePactCount(other) < ResourceTradeHelper.GetMaxTradePacts(other))
+            {
+                ResourceTradeHelper.GetTradePairSummary(this, other, allied, out var exports, out var imports, out int monthlyFund, out var route);
+                if (route.IsReachable && exports.Count + imports.Count >= 2 && monthlyFund >= 600)
+                {
+                    deal.TradeMonths = allied ? 24 : 12;
+                    if (DiplomacyEvaluator.TryBalanceProposal(deal))
+                    {
+                        priority = 1;
+                        return deal;
+                    }
+                    deal.TradeMonths = 0;
+                    deal.GiveFund = 0;
+                    deal.GiveFood = 0;
+                }
             }
 
             return null;
@@ -1959,10 +2055,9 @@ namespace GameObjects
             var neighbors = this.GetAdjecentFactions();
             if (!neighbors.Contains(other)) return false;
 
-            int threshold = Session.GlobalVariables.FriendlyDiplomacyThreshold;
             foreach (var f in neighbors)
             {
-                if (f != other && Session.Current.Scenario.GetDiplomaticRelation(this.ID, f.ID) < threshold) return false;
+                if (f != other && (!Session.Current.Scenario.TryGetDiplomaticRelation(this.ID, f.ID, out var rel) || !rel.IsAlliance)) return false;
             }
             return neighbors.Exists(f => f.Power < this.Power);
         }
@@ -2047,28 +2142,26 @@ namespace GameObjects
 
         class DistanceComparer : IComparer<GameObject>
         {
-            private Architecture target;
+            private readonly int targetX;
+            private readonly int targetY;
             public DistanceComparer(Architecture target)
             {
-                this.target = target;
+                var pos = target.Position;
+                targetX = pos.X;
+                targetY = pos.Y;
             }
 
             public int Compare(GameObject x, GameObject y)
             {
-                double a = Session.Current.Scenario.GetDistance(target.Position, ((Architecture)x).Position);
-                double b = Session.Current.Scenario.GetDistance(target.Position, ((Architecture)y).Position);
-                if (a > b)
-                {
-                    return 1;
-                }
-                else if (a < b)
-                {
-                    return -1;
-                }
-                else
-                {
-                    return 0;
-                }
+                var px = ((Architecture)x).Position;
+                var py = ((Architecture)y).Position;
+                long dx1 = px.X - targetX;
+                long dy1 = px.Y - targetY;
+                long dx2 = py.X - targetX;
+                long dy2 = py.Y - targetY;
+                long a = dx1 * dx1 + dy1 * dy1;
+                long b = dx2 * dx2 + dy2 * dy2;
+                return a.CompareTo(b);
             }
         }
 
@@ -2095,12 +2188,20 @@ namespace GameObjects
             {
                 if (a.Abandoned) continue;
 
-                var candidates = new List<Architecture>(destArch);
-                candidates.Sort(new DistanceComparer(a));
+                List<Architecture> candidates = null;
+                List<Architecture> GetCandidates()
+                {
+                    if (candidates == null)
+                    {
+                        candidates = new List<Architecture>(destArch);
+                        candidates.Sort(new DistanceComparer(a));
+                    }
+                    return candidates;
+                }
 
                 if (a.Fund >= a.FundCeiling * 0.9 && resource && a.IsFundAbundant)
                 {
-                    foreach (var b in candidates)
+                    foreach (var b in GetCandidates())
                     {
                         if (b.Fund + b.FundInPack < b.FundCeiling * 0.8 && !b.Abandoned && b != a)
                         {
@@ -2112,7 +2213,7 @@ namespace GameObjects
                 }
                 if (a.Food >= a.FoodCeiling * 0.9 && resource && a.IsFoodAbundant)
                 {
-                    foreach (var b in candidates)
+                    foreach (var b in GetCandidates())
                     {
                         if (b.Food + b.FoodInPack < b.FoodCeiling * 0.8 && !b.Abandoned && b != a)
                         {
@@ -2126,7 +2227,7 @@ namespace GameObjects
                 if (a.IsTroopExceedsLimit && military && !a.FrontLine)
                 {
                     int toSend = a.ArmyScale / 2;
-                    foreach (var b in candidates)
+                    foreach (var b in GetCandidates())
                     {
                         if (b.FrontLine && b.IsFoodTwiceAbundant && !b.Abandoned & b != a)
                         {
@@ -2183,8 +2284,6 @@ namespace GameObjects
 
         public void AllocationTransfer(List<Architecture> srcArch, List<Architecture> destArch, bool resource, bool person, bool military)
         {
-            var scope = new List<Architecture>();
-
             Dictionary<Architecture, int> minPerson = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> minFund = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> minFood = new Dictionary<Architecture, int>();
@@ -2193,6 +2292,31 @@ namespace GameObjects
             Dictionary<Architecture, int> goodFund = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> goodFood = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> goodTroop = new Dictionary<Architecture, int>();
+            Dictionary<Architecture, bool> hostileInViewCache = new Dictionary<Architecture, bool>();
+            Dictionary<Architecture, List<Architecture>> sortedSrcCache = null;
+
+            bool IsHostileInView(Architecture arch)
+            {
+                if (!hostileInViewCache.TryGetValue(arch, out bool hasHostile))
+                {
+                    hasHostile = arch.HasHostileTroopsInView();
+                    hostileInViewCache[arch] = hasHostile;
+                }
+                return hasHostile;
+            }
+
+            List<Architecture> GetSortedSrc(Architecture dest)
+            {
+                sortedSrcCache ??= new Dictionary<Architecture, List<Architecture>>();
+                if (!sortedSrcCache.TryGetValue(dest, out var sorted))
+                {
+                    sorted = new List<Architecture>(srcArch);
+                    sorted.Sort(new DistanceComparer(dest));
+                    sortedSrcCache[dest] = sorted;
+                }
+                return sorted;
+            }
+
             bool urgent = false;
 
             int totalPerson = 0;
@@ -2225,9 +2349,7 @@ namespace GameObjects
             {
                 if (!a.Abandoned)
                 {
-                    scope.Add(a);
-
-                    if (a.HasHostileTroopsInView() || a.RecentlyAttacked > 0)
+                    if (IsHostileInView(a) || a.RecentlyAttacked > 0)
                     {
                         minPerson.Add(a, a.EnoughPeople + a.JianzhuGuimo);
                         minTroop.Add(a, a.TroopReserveScale); // defensiveCampaign will deal with this
@@ -2254,7 +2376,8 @@ namespace GameObjects
                         minTroop.Add(a, 0);
                     }
                     int foodCap = (int)(a.FoodCeiling * 9L / 10L);
-                    minFund.Add(a, a.EnoughFund);
+                    int enoughFund = a.EnoughFund;
+                    minFund.Add(a, enoughFund);
                     minFood.Add(a, Math.Min(foodCap, a.EnoughFood));
 
                     if (a.HostileLine || a.orientationFrontLine)
@@ -2303,10 +2426,22 @@ namespace GameObjects
                             minPerson[a] = Math.Max(minPerson[a], 2);
                             goodPerson[a] = Math.Max(goodPerson[a], 3);
 
-                            int desiredGoodFund = a.EnoughFund + eliteFundNeed;
-                            int desiredMinFund = (a.EnoughFund + eliteFundNeed + 1) / 2;
+                            int desiredGoodFund = enoughFund + eliteFundNeed;
+                            int desiredMinFund = (enoughFund + eliteFundNeed + 1) / 2;
                             minFund[a] = Math.Max(minFund[a], desiredMinFund);
                             goodFund[a] = Math.Max(goodFund[a], desiredGoodFund);
+                        }
+
+                        // 前线兵力薄弱的可征兵城池：提高保底调拨资金与启动粮草目标，避免前线空城无钱无粮招兵
+                        if ((a.FrontLine || a.HostileLine) && a.Kind.HasPopulation && a.ArmyScale < minTroop[a])
+                        {
+                            int frontlineMinFund = enoughFund + 5000;
+                            minFund[a] = Math.Max(minFund[a], frontlineMinFund);
+                            goodFund[a] = Math.Max(goodFund[a], minFund[a] + 3000);
+
+                            int frontlineMinFood = Math.Min(foodCap, 200000);
+                            minFood[a] = Math.Max(minFood[a], frontlineMinFood);
+                            goodFood[a] = Math.Max(goodFood[a], Math.Min(foodCap, Math.Max(goodFood[a], frontlineMinFood * 2)));
                         }
                     }
                     else if (IsAlien && a == Capital && PersonCount >= 2)
@@ -2318,16 +2453,15 @@ namespace GameObjects
                 }
             }
 
-            scope.Sort((a, b) => b.Population.CompareTo(a.Population));
-
             for (int priority = 0; priority < 3; ++priority)
             {
                 foreach (var a in destArch)
                 {
                     if (a.Abandoned) continue;
 
-                    if (!a.HasHostileTroopsInView() && priority < 1) continue;
-                    if (a.HasHostileTroopsInView() && priority >= 1) continue;
+                    bool hostileInView = IsHostileInView(a);
+                    if (!hostileInView && priority < 1) continue;
+                    if (hostileInView && priority >= 1) continue;
 
                     if (!a.FrontLine && priority < 2) continue;
                     if (a.FrontLine && priority >= 2) continue;
@@ -2336,8 +2470,7 @@ namespace GameObjects
                     {
                         int deficit = minTroop[a] * 2 - a.ArmyScale;
 
-                        var candidates = new List<Architecture>(srcArch);
-                        candidates.Sort(new DistanceComparer(a));
+                        var candidates = GetSortedSrc(a);
 
                         foreach (Architecture b in candidates)
                         {
@@ -2379,8 +2512,7 @@ namespace GameObjects
                     {
                         int deficit = minPerson[a] - a.PersonCount - a.MovingPersonCount;
 
-                        var candidates = new List<Architecture>(srcArch);
-                        candidates.Sort(new DistanceComparer(a));
+                        var candidates = GetSortedSrc(a);
 
                         foreach (var b in candidates)
                         {
@@ -2425,7 +2557,7 @@ namespace GameObjects
                             foreach (var b in candidates)
                             {
                                 if (b.Abandoned || b == a) continue;
-                                if (b.PersonCount + b.MovingPersonCount > 1 && !b.HasHostileTroopsInView() && b.RecentlyAttacked == 0)
+                                if (b.PersonCount + b.MovingPersonCount > 1 && !IsHostileInView(b) && b.RecentlyAttacked == 0)
                                 {
                                     int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - minPerson[b]);
                                     send = a.CallPeople(b, send);
@@ -2451,13 +2583,12 @@ namespace GameObjects
 
                         if (deficitFund > 0 || deficitFood > 0)
                         {
-                            var candidates = new List<Architecture>(srcArch);
-                            candidates.Sort(new DistanceComparer(a));
+                            var candidates = GetSortedSrc(a);
 
                             foreach (var b in candidates)
                             {
                                 if (b.Abandoned || b == a) continue;
-                                if (!b.withoutTruceFrontline && !b.HasHostileTroopsInView())
+                                if (!b.withoutTruceFrontline && !IsHostileInView(b))
                                 {
                                     if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
                                     {
@@ -2480,7 +2611,7 @@ namespace GameObjects
                                 foreach (var b in candidates)
                                 {
                                     if (b.Abandoned || b == a) continue;
-                                    if (!b.HasHostileTroopsInView())
+                                    if (!IsHostileInView(b))
                                     {
                                         if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
                                         {
@@ -2504,7 +2635,7 @@ namespace GameObjects
                                 foreach (var b in candidates)
                                 {
                                     if (b.Abandoned || b == a) continue;
-                                    if (!b.HasHostileTroopsInView())
+                                    if (!IsHostileInView(b))
                                     {
                                         if (b.Fund >= goodFund[b] || b.Food >= goodFood[b])
                                         {
@@ -2536,8 +2667,7 @@ namespace GameObjects
                 {
                     int deficit = goodTroop[a] * 2 - a.ArmyScale;
 
-                    var candidates = new List<Architecture>(srcArch);
-                    candidates.Sort(new DistanceComparer(a));
+                    var candidates = GetSortedSrc(a);
 
                     foreach (var b in candidates)
                     {
@@ -2563,8 +2693,7 @@ namespace GameObjects
                 {
                     int deficit = goodPerson[a] - a.PersonCount - a.MovingPersonCount;
 
-                    var candidates = new List<Architecture>(srcArch);
-                    candidates.Sort(new DistanceComparer(a));
+                    var candidates = GetSortedSrc(a);
 
                     foreach (var b in candidates)
                     {
@@ -2593,13 +2722,12 @@ namespace GameObjects
 
                     if (deficitFund > 0 || deficitFood > 0)
                     {
-                        var candidates = new List<Architecture>(srcArch);
-                        candidates.Sort(new DistanceComparer(a));
+                        var candidates = GetSortedSrc(a);
 
                         foreach (var b in candidates)
                         {
                             if (b.Abandoned || b == a) continue;
-                            if (!b.withoutTruceFrontline && !b.HasHostileTroopsInView())
+                            if (!b.withoutTruceFrontline && !IsHostileInView(b))
                             {
                                 if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
                                 {
@@ -2622,7 +2750,7 @@ namespace GameObjects
                             foreach (var b in candidates)
                             {
                                 if (b.Abandoned || b == a) continue;
-                                if (!b.HasHostileTroopsInView())
+                                if (!IsHostileInView(b))
                                 {
                                     if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
                                     {
@@ -3439,6 +3567,8 @@ namespace GameObjects
         public void ChangeFaction(Faction faction)
         {
             var architectures = Architectures.ToList();
+            // 若原势力拥立天子，优先移交天子所在城池，使后续爵位门槛校验立即生效
+            architectures.Sort((a, b) => b.huangdisuozai.CompareTo(a.huangdisuozai));
             foreach (var architecture in architectures)
             {
                 architecture.ChangeFaction(faction);
@@ -3679,7 +3809,7 @@ namespace GameObjects
                 {
                     if (relation.RelationFaction1 == null || relation.RelationFaction2 == null) continue;
                     float attr = Person.GetIdealAttraction(relation.RelationFaction1.Leader, relation.RelationFaction2.Leader);
-                    if ((relation.Relation >= Session.GlobalVariables.FriendlyDiplomacyThreshold) && 
+                    if (relation.IsAlliance &&
                         (num < attr) &&
                         !relation.RelationFaction1.IsAlien && !relation.RelationFaction2.IsAlien)
                     {
@@ -3766,6 +3896,7 @@ namespace GameObjects
                 }
                 person2.PromoteFromNvGuan();
                 this.Leader = person2;
+                person2.StripIneligibleOfficesForFaction(this);
                 if (!((this.Leader.LocationTroop == null) || this.Leader.IsCaptive))
                 {
                     Leader.LocationTroop.RefreshWithPersonList(Leader.LocationTroop.Persons);
@@ -3875,68 +4006,66 @@ namespace GameObjects
 
         public void RefreshImportantPerson()
         {
-            //阿柒:得到本势力除君主外的所有人物的名单
-            List<Person> PersonInCurrentFaction = new List<Person>();
+            Person bestIntelPerson = null;
+            int bestIntel = int.MinValue;
+            Person bestCmdPerson = null;
+            int bestCmd = int.MinValue;
+
+            Person[] topStrPersons = new Person[5];
+            int[] topStrVals = new int[5];
+            int topStrCount = 0;
+
             foreach (Person person in this.Persons)
             {
-                if (person != this.Leader)
-                {
-                    PersonInCurrentFaction.Add(person);
-                }
-            }
+                if (person == this.Leader) continue;
 
-            //阿柒:排序得到智力最高的命名为军师
-            if (PersonInCurrentFaction.Count >= 1)
-            {
-                List<Person> t = PersonInCurrentFaction.OrderByDescending(Person => Person.IntelligenceIncludingExperience).ToList();
-                if (t[0].IntelligenceIncludingExperience >= 70)
+                int intel = person.IntelligenceIncludingExperience;
+                if (bestIntelPerson == null || intel > bestIntel)
                 {
-                    Counsellor = string.Concat(new object[] { t[0].Name, "(", t[0].IntelligenceIncludingExperience.ToString(), ")" });
+                    bestIntel = intel;
+                    bestIntelPerson = person;
                 }
-                else
-                {
-                    Counsellor = string.Concat(new object[] { "----" });
-                }
-            }
-            else
-            {
-                Counsellor = string.Concat(new object[] { "----" });
-            }
 
-            //阿柒:排序得到统帅最高的命名为都督
-            if (PersonInCurrentFaction.Count >= 1)
-            {
-                List<Person> t = PersonInCurrentFaction.OrderByDescending(Person => Person.CommandIncludingExperience).ToList();
-                if (t[0].CommandIncludingExperience >= 70)
+                int cmd = person.CommandIncludingExperience;
+                if (bestCmdPerson == null || cmd > bestCmd)
                 {
-                    Governor = string.Concat(new object[] { t[0].Name, "(", t[0].CommandIncludingExperience.ToString(), ")" });
+                    bestCmd = cmd;
+                    bestCmdPerson = person;
                 }
-                else
-                {
-                    Governor = string.Concat(new object[] { "----" });
-                }
-            }
-            else
-            {
-                Governor = string.Concat(new object[] { "----" });
-            }
 
-            //阿柒:排序得到武勇最高的命名为五虎将
-            string[] FivetigerString = new string[5] { "----", "----", "----", "----", "----" };
-
-            if (PersonInCurrentFaction.Count >= 1)
-            {
-                List<Person> Fivetiger = PersonInCurrentFaction.OrderByDescending(Person => Person.StrengthIncludingExperience).ToList();
-                for (int i = 0; i < PersonInCurrentFaction.Count; i++)
+                int str = person.StrengthIncludingExperience;
+                if (topStrCount < 5 || str > topStrVals[4])
                 {
-                    if (Fivetiger[i].StrengthIncludingExperience >= 70)
+                    int insertAt = topStrCount < 5 ? topStrCount : 4;
+                    while (insertAt > 0 && str > topStrVals[insertAt - 1])
                     {
-                        FivetigerString[i] = Fivetiger[i].Name + "(" + Fivetiger[i].StrengthIncludingExperience.ToString() + ")";
+                        topStrPersons[insertAt] = topStrPersons[insertAt - 1];
+                        topStrVals[insertAt] = topStrVals[insertAt - 1];
+                        insertAt--;
                     }
-                    if (i == 4) break;
+                    topStrPersons[insertAt] = person;
+                    topStrVals[insertAt] = str;
+                    if (topStrCount < 5) topStrCount++;
                 }
             }
-            FiveTigers = string.Concat(new object[] { FivetigerString[0], " • ", FivetigerString[1], " • ", FivetigerString[2], " • ", FivetigerString[3], " • ", FivetigerString[4] });
+
+            Counsellor = (bestIntelPerson != null && bestIntel >= 70)
+                ? $"{bestIntelPerson.Name}({bestIntel})"
+                : "----";
+
+            Governor = (bestCmdPerson != null && bestCmd >= 70)
+                ? $"{bestCmdPerson.Name}({bestCmd})"
+                : "----";
+
+            string[] fivetigerString = new string[5] { "----", "----", "----", "----", "----" };
+            for (int i = 0; i < topStrCount; i++)
+            {
+                if (topStrVals[i] >= 70)
+                {
+                    fivetigerString[i] = $"{topStrPersons[i].Name}({topStrVals[i]})";
+                }
+            }
+            FiveTigers = $"{fivetigerString[0]} • {fivetigerString[1]} • {fivetigerString[2]} • {fivetigerString[3]} • {fivetigerString[4]}";
         }
 
         [DataMember]
@@ -4772,7 +4901,7 @@ namespace GameObjects
         }
         */
          
-        public bool IsMilitaryKindOverLimit(int kindId)
+        public bool IsMilitaryKindOverLimit(int kindId, int? upgradingFromKindId = null)
         {
             if (Session.Current.Scenario.GameCommonData.AllMilitaryKinds.TryGetValue(kindId, out var militaryKind))
             {
@@ -4785,7 +4914,28 @@ namespace GameObjects
                     }
                 }
 
-                return count >= militaryKind.RecruitLimit;
+                if (count >= militaryKind.RecruitLimit)
+                {
+                    return true;
+                }
+
+                // 战略资源精英兵种共享产能配额（按已开发 L1/L2 资源设施提供总编制上限）
+                var pool = ResourceTradeHelper.GetMilitaryQuotaPool(kindId);
+                if (pool != ResourceMilitaryPool.None)
+                {
+                    int quota = ResourceTradeHelper.GetFactionPoolQuota(this, pool);
+                    if (quota <= 0)
+                    {
+                        return true;
+                    }
+                    int used = ResourceTradeHelper.GetFactionPoolUsed(this, pool);
+                    bool samePoolUpgrade = upgradingFromKindId.HasValue
+                        && ResourceTradeHelper.GetMilitaryQuotaPool(upgradingFromKindId.Value) == pool;
+                    if (samePoolUpgrade ? used > quota : used >= quota)
+                    {
+                        return true;
+                    }
+                }
             }
 
             return false;
@@ -4889,25 +5039,54 @@ namespace GameObjects
 
             if (faction == this) return true;
 
-            // 友好度和停战在同一条外交关系上，只查一次
+            // 主动缔结的和平/同盟类条约（军事同盟、停战、互不侵犯、军事通行、藩属）生效期间视为友方（不可相互攻击）
             if (!Session.Current.Scenario.TryGetDiplomaticRelation(base.ID, faction.ID, out var diplomaticRelation))
             {
-                return 0 >= Session.GlobalVariables.FriendlyDiplomacyThreshold;
+                return false;
             }
 
-            return diplomaticRelation.Relation >= Session.GlobalVariables.FriendlyDiplomacyThreshold || diplomaticRelation.Truce > 0;
+            return diplomaticRelation.IsPeaceTreatyActive;
         }
 
-        // 只有同盟算友方，协议停战不算。部队是否可见、伏兵能否被发现都按这个判断
+        // 只有主动缔结的军事同盟算真正盟友（共享视野、夹击协同、州牧效果等），停战/互不侵犯不算
         public bool IsFriendlyWithoutTruce(Faction faction)
         {
             if (faction == null) return false;
 
             if (faction == this) return true;
 
-            var relation = Session.Current.Scenario.GetDiplomaticRelation(base.ID, faction.ID);
+            if (!Session.Current.Scenario.TryGetDiplomaticRelation(base.ID, faction.ID, out var diplomaticRelation))
+            {
+                return false;
+            }
 
-            return relation >= Session.GlobalVariables.FriendlyDiplomacyThreshold;
+            return diplomaticRelation.IsAlliance;
+        }
+
+        /// <summary>
+        /// 是否对目标势力拥有军事通行（借道）权（含军事同盟、借道条约或藩属关系）
+        /// </summary>
+        public bool HasMilitaryPassage(Faction faction)
+        {
+            if (faction == null) return false;
+            if (faction == this) return true;
+            return Session.Current.Scenario.TryGetDiplomaticRelation(base.ID, faction.ID, out var rel) && rel.AllowsMilitaryPassage;
+        }
+
+        /// <summary>
+        /// 本势力当前是否正参与针对 enemy 的共同讨伐协定
+        /// </summary>
+        public bool HasJointCampaignAgainst(Faction enemy)
+        {
+            if (enemy == null || enemy == this) return false;
+            foreach (var rel in GetDiplomaticRelations())
+            {
+                if (rel.HasJointCampaign && rel.JointCampaignTargetFactionID == enemy.ID)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         public bool IsHostile(Faction faction)
@@ -5436,13 +5615,51 @@ namespace GameObjects
 
         public List<Faction> GetAdjecentFactions()
         {
-            var result = new List<Faction>();
+            var adjacentSet = new HashSet<Faction>();
+            HashSet<Architecture> nullFactionLinks = null;
 
+            void CollectLinks(List<Architecture> links)
+            {
+                foreach (var j in links)
+                {
+                    if (j == null) continue;
+                    var owner = j.BelongedFaction;
+                    if (owner != null)
+                    {
+                        if (owner != this) adjacentSet.Add(owner);
+                    }
+                    else
+                    {
+                        nullFactionLinks ??= new HashSet<Architecture>();
+                        nullFactionLinks.Add(j);
+                    }
+                }
+            }
+
+            foreach (var i in Architectures)
+            {
+                CollectLinks(i.AILandLinks);
+                CollectLinks(i.AIWaterLinks);
+            }
+
+            var result = new List<Faction>();
             foreach (var faction in Session.Current.Scenario.Factions.Values)
             {
-                if (adjacentTo(faction))
+                if (faction == this) continue;
+                if (adjacentSet.Contains(faction))
                 {
                     result.Add(faction);
+                }
+                else if (nullFactionLinks != null)
+                {
+                    foreach (var arch in faction.Architectures)
+                    {
+                        if (nullFactionLinks.Contains(arch))
+                        {
+                            result.Add(faction);
+                            break;
+                        }
+                    }
                 }
             }
             return result;
@@ -5513,14 +5730,13 @@ namespace GameObjects
         {
             get
             {
-                int relationThreshold = Session.GlobalVariables.FriendlyDiplomacyThreshold;
                 foreach (var i in Architectures)
                 {
                     foreach (Architecture j in i.AILandLinks)
                     {
                         if (j.BelongedFaction == null || j.BelongedFaction.ID == ID) continue;
 
-                        if (Session.Current.Scenario.GetDiplomaticRelation(j.BelongedFaction.ID, ID) < relationThreshold)
+                        if (!IsFriendly(j.BelongedFaction))
                         {
                             return true;
                         }
@@ -5529,7 +5745,7 @@ namespace GameObjects
                     {
                         if (j.BelongedFaction == null || j.BelongedFaction.ID == ID) continue;
 
-                        if (Session.Current.Scenario.GetDiplomaticRelation(j.BelongedFaction.ID, ID) < relationThreshold)
+                        if (!IsFriendly(j.BelongedFaction))
                         {
                             return true;
                         }
@@ -5620,6 +5836,8 @@ namespace GameObjects
                 }
             }
             //加入包围圈判定
+            Session.Current.Scenario.AddDiplomacyRecord(this, toEncircle, "Denounce",
+                $"{this.Name}传檄天下声讨{toEncircle.Name}，各方关系剧烈动荡。");
             this.CheckEncircleDiplomatic(toEncircle);
         }
 
@@ -5669,16 +5887,15 @@ namespace GameObjects
 
             if ((this.Leader.StrategyTendency != PersonStrategyTendency.维持现状))
             {
-                // Break Relations
-                int relationThreshold = Session.GlobalVariables.FriendlyDiplomacyThreshold;
-                // 非友好的接壤势力：数量与实力总和
+                // Break Relations（仅针对主动缔结中的军事同盟）
+                // 非同盟的接壤势力：数量与实力总和
                 int nonFriendlyCount = 0;
                 int totalPower = 0;
                 var nearbyFactions = GetAdjecentFactions();
 
                 foreach (var faction in nearbyFactions)
                 {
-                    if (Session.Current.Scenario.GetDiplomaticRelation(ID, faction.ID) < relationThreshold)
+                    if (!Session.Current.Scenario.TryGetDiplomaticRelation(ID, faction.ID, out var rel) || !rel.IsAlliance)
                     {
                         nonFriendlyCount++;
                         totalPower += faction.Power;
@@ -5690,15 +5907,8 @@ namespace GameObjects
 
                 foreach (var faction in nearbyFactions)
                 {
-                    int truce = 0;
-                    int relation = 0;
-                    if (Session.Current.Scenario.TryGetDiplomaticRelation(ID, faction.ID, out var nearbyRelation))
-                    {
-                        truce = nearbyRelation.Truce;
-                        relation = nearbyRelation.Relation;
-                    }
-
-                    if (truce > 0) continue;
+                    if (!Session.Current.Scenario.TryGetDiplomaticRelation(ID, faction.ID, out var nearbyRelation)) continue;
+                    if (!nearbyRelation.IsAlliance || nearbyRelation.Truce > 0) continue;
 
                     int unAmbition = 4 - Leader.Ambition;
                     if (nonFriendlyCount == 0 && faction.Power < Power)
@@ -5709,10 +5919,10 @@ namespace GameObjects
                             toBreak = faction;
                         }
                     }
-                    else if (Power > totalPower * ((unAmbition * unAmbition + (Leader.Calmness - Leader.Braveness) / 4) * 0.2 + 0.6) 
-                            && relation >= relationThreshold)
+                    else if (!nearbyRelation.HasMarriage && !nearbyRelation.HasHostage
+                            && Power > totalPower * ((unAmbition * unAmbition + (Leader.Calmness - Leader.Braveness) / 4) * 0.2 + 0.6))
                     {
-                        float ratio = (float)Power / faction.Power;
+                        float ratio = (float)Power / Math.Max(1, faction.Power);
                         if (GameObject.GetChance((int)((ratio - 1) * Leader.Ambition * 10)) && faction.Power < power)
                         {
                             power = faction.Power;
@@ -6093,7 +6303,7 @@ namespace GameObjects
         /// 是否拥立皇帝
         /// </summary>
         /// <returns></returns>
-        private bool HasEmperor()
+        public bool HasEmperor()
         {
             foreach (var architecture in Architectures)
             {
@@ -6939,7 +7149,7 @@ namespace GameObjects
 
         public void AddBasicMilitaryKinds()
         {
-            var basicKindIds = new int[]{ 0, 1, 2, 30};
+            var basicKindIds = new int[]{ 0, 1, 2, TroopDetail.EngineerBlueprint.EngineerKindId};
 
             foreach (var kindId in basicKindIds)
             {
@@ -7104,7 +7314,7 @@ namespace GameObjects
                 int num = 0;
                 foreach (var relation in GetDiplomaticRelations())
                 {
-                    if (relation.Relation >= Session.GlobalVariables.FriendlyDiplomacyThreshold)
+                    if (relation.IsAlliance)
                     {
                         num++;
                     }
@@ -7134,7 +7344,7 @@ namespace GameObjects
             {
                 foreach (var relation in GetDiplomaticRelations())
                 {
-                    if (relation.Relation >= Session.GlobalVariables.FriendlyDiplomacyThreshold)
+                    if (relation.IsAlliance)
                     {
                         return true;
                     }
@@ -7145,10 +7355,11 @@ namespace GameObjects
 
         public int feiziCount()
         {
+            var scenario = Session.Current.Scenario;
             var num = 0;
             foreach (var architecture in Architectures)
             {
-                num += architecture.GetConcubines().Count;
+                num += scenario.GetPrincessPersonCount(architecture);
             }
             return num;
         }
@@ -7333,23 +7544,16 @@ namespace GameObjects
                 var result = 0;
                 foreach (var architecture in Architectures)
                 {
-                    result += architecture.Persons.Count;
-                    result += architecture.GetMovingPersons().Count;
+                    result += architecture.PersonCount;
+                    result += architecture.MovingPersonCount;
                 }
                 foreach (var troop in Troops)
                 {
                     result += troop.PersonCount;
                 }
 
-                var captives = Session.Current.Scenario.GetCaptives();
-                foreach (var captive in captives)
-                {
-                    if (captive.CaptiveFaction == this)
-                    {
-                        result++;
-                    }
-                }
-                
+                result += Session.Current.Scenario.GetFactionCaptiveCount(this);
+
                 return result;
             }
         }

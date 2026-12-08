@@ -40,135 +40,52 @@ namespace GameObjects.TroopDetail
             }
         }
 
+        private PlatformTexture GetOrSyncTexture(ref PlatformTexture field, string fileName)
+        {
+            if (field == null)
+            {
+                field = CacheManager.GetTempTexture(fileName);
+                field.Width = TextureWidth;
+                field.Height = TextureHeight;
+            }
+            CacheManager.TrySyncTextureSize(field);
+            return field;
+        }
+
         public PlatformTexture MoveTexture
         {
-            get
-            {
-                //try
-                //{
-                    if (this.moveTexture == null)
-                    {
-                        this.moveTexture = CacheManager.GetTempTexture(this.MoveTextureFileName);
-                        this.moveTexture.Width = TextureWidth;
-                        this.moveTexture.Height = TextureHeight;
-                    }
-                //}
-                //catch
-                //{
-                //    if (this.moveTexture == null)
-                //    {
-                //        this.moveTexture = new PlatformTexture(1, 1);
-                //    }
-                //}
-                return this.moveTexture;
-            }
+            get => this.GetOrSyncTexture(ref this.moveTexture, this.MoveTextureFileName);
         }
         public PlatformTexture AttackTexture
         {
-            get
-            {
-                //try
-                //{
-                    if (this.attackTexture == null)
-                    {
-                        this.attackTexture = CacheManager.GetTempTexture(this.AttackTextureFileName);
-                    this.attackTexture.Width = TextureWidth;
-                    this.attackTexture.Height = TextureHeight;
-                }
-                //}
-                //catch
-                //{
-                //    if (this.attackTexture == null)
-                //    {
-                //        this.attackTexture = new Texture2D(1, 1);
-                //    }
-                //}
-                return this.attackTexture;
-            }
+            get => this.GetOrSyncTexture(ref this.attackTexture, this.AttackTextureFileName);
         }
         public PlatformTexture BeAttackedTexture
         {
-            get
-            {
-                //try
-                //{
-                    if (this.beAttackedTexture == null)
-                    {
-                        this.beAttackedTexture = CacheManager.GetTempTexture(this.BeAttackedTextureFileName);
-                    this.beAttackedTexture.Width = TextureWidth;
-                    this.beAttackedTexture.Height = TextureHeight;
-                }
-                //}
-                //catch
-                //{
-                //    if (this.beAttackedTexture == null)
-                //    {
-                //        this.beAttackedTexture = new Texture2D(1, 1);
-                //    }
-                //}
-                return this.beAttackedTexture;
-            }
+            get => this.GetOrSyncTexture(ref this.beAttackedTexture, this.BeAttackedTextureFileName);
         }
         public PlatformTexture CastTexture
         {
             get
             {
-                //try
-                //{
-                    if (this.castTexture == null)
-                    {
-                        if (this.CastTextureFileName == this.AttackTextureFileName)
-                        {
-                            this.castTexture = this.AttackTexture;
-                        this.castTexture.Width = TextureWidth;
-                        this.castTexture.Height = TextureHeight;
-                    }
-                        else
-                        {
-                            this.castTexture = CacheManager.GetTempTexture(this.CastTextureFileName);
-                        this.castTexture.Width = TextureWidth;
-                        this.castTexture.Height = TextureHeight;
-                    }
-                    }
-                //}
-                //catch
-                //{
-                //    if (this.castTexture == null)
-                //    {
-                //        this.castTexture = new Texture2D(1, 1);
-                //    }
-                //}
-                return this.castTexture;
+                if (this.castTexture == null && this.CastTextureFileName == this.AttackTextureFileName)
+                {
+                    this.castTexture = this.AttackTexture;
+                    return this.castTexture;
+                }
+                return this.GetOrSyncTexture(ref this.castTexture, this.CastTextureFileName);
             }
         }
         public PlatformTexture BeCastedTexture
         {
             get
             {
-                //try
-                //{
-                    if (this.beCastedTexture == null)
-                    {
-                        if (this.BeCastedTextureFileName == this.BeAttackedTextureFileName)
-                        {
-                            this.beCastedTexture = this.BeAttackedTexture;
-                        }
-                        else
-                        {
-                            this.beCastedTexture = CacheManager.GetTempTexture(this.BeCastedTextureFileName);
-                        }
-                    this.beCastedTexture.Width = TextureWidth;
-                    this.beCastedTexture.Height = TextureHeight;
+                if (this.beCastedTexture == null && this.BeCastedTextureFileName == this.BeAttackedTextureFileName)
+                {
+                    this.beCastedTexture = this.BeAttackedTexture;
+                    return this.beCastedTexture;
                 }
-                //}
-                //catch
-                //{
-                //    if (this.beCastedTexture == null)
-                //    {
-                //        this.beCastedTexture = new PlatformTexture(1, 1);
-                //    }
-                //}
-                return this.beCastedTexture;
+                return this.GetOrSyncTexture(ref this.beCastedTexture, this.BeCastedTextureFileName);
             }
         }
         //public void Dispose()

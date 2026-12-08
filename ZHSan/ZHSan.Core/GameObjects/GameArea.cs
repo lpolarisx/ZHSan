@@ -39,7 +39,24 @@ namespace GameObjects
             topleft = null;
         }
 
-        private static void CheckPoint(GameArea Area, List<Point> BlackAngles, Point point, Faction faction)
+        private readonly struct BlackAngleEntry
+        {
+            public readonly int Dx;
+            public readonly int Dy;
+            public readonly double Angle;
+            public readonly double RoundedThreshold;
+
+            public BlackAngleEntry(Point centre, Point point)
+            {
+                Dx = point.X - centre.X;
+                Dy = point.Y - centre.Y;
+                double dist = Math.Sqrt((double)((Dx * Dx) + (Dy * Dy)));
+                Angle = Math.Asin(Dy / dist);
+                RoundedThreshold = Math.Round(3.1415926535897931 / (5.0 * dist), 5);
+            }
+        }
+
+        private static void CheckPoint(GameArea Area, List<BlackAngleEntry> BlackAngles, Point point, Faction faction)
         {
             var terrain = Session.Current.Scenario.GetTerrainDetailByPosition(point);
 
@@ -52,7 +69,7 @@ namespace GameObjects
                     var architecture = Session.Current.Scenario.GetArchitectureByPosition(point);
                     if (architecture != null && architecture.Endurance > 0 && !faction.IsFriendlyWithoutTruce(architecture.BelongedFaction))
                     {
-                        BlackAngles.Add(point);
+                        BlackAngles.Add(new BlackAngleEntry(Area.Centre, point));
                         return;
                     }
                 }
@@ -63,7 +80,7 @@ namespace GameObjects
             }
             else
             {
-                BlackAngles.Add(point);
+                BlackAngles.Add(new BlackAngleEntry(Area.Centre, point));
             }
         }
 
@@ -120,7 +137,6 @@ namespace GameObjects
         public static GameArea GetArea(Point Centre, int Radius, bool Oblique)
         {
             GameArea area = new GameArea();
-            List<float> list = new List<float>();
             area.Centre = Centre;
             if (Oblique)
             {
@@ -294,7 +310,7 @@ namespace GameObjects
         public static GameArea GetViewArea(Point Centre, int Radius, bool Oblique, Faction faction)
         {
             GameArea area = new GameArea();
-            List<Point> blackAngles = new List<Point>();
+            List<BlackAngleEntry> blackAngles = new List<BlackAngleEntry>();
             area.Centre = Centre;
             if (Radius < 0)
                 return area;
@@ -366,26 +382,34 @@ namespace GameObjects
             return false;
         }
 
-        private static bool IsInBlackAngle(Point centre, List<Point> BlackAngles, Point anglePoint)
+        private static bool IsInBlackAngle(Point centre, List<BlackAngleEntry> BlackAngles, Point anglePoint)
         {
-            foreach (Point point in BlackAngles)
+            int count = BlackAngles.Count;
+            if (count == 0)
             {
-                int num = point.X - centre.X;
-                int num2 = point.Y - centre.Y;
-                double num3 = 3.1415926535897931 / (5.0 * Math.Sqrt((double) ((num * num) + (num2 * num2))));
-                double angle = GetAngle(centre, point);
-                double num5 = GetAngle(centre, anglePoint);
-                if (IsInSameRegion(centre, point, anglePoint) && (Math.Round(Math.Abs((double) (angle - num5)), 5) <= Math.Round(num3, 5)))
+                return false;
+            }
+            int adx = anglePoint.X - centre.X;
+            int ady = anglePoint.Y - centre.Y;
+            double anglePointAngle = 0.0;
+            bool angleComputed = false;
+            for (int i = 0; i < count; i++)
+            {
+                BlackAngleEntry entry = BlackAngles[i];
+                if (((entry.Dx * adx) >= 0) && ((entry.Dy * ady) >= 0))
                 {
-                    return true;
+                    if (!angleComputed)
+                    {
+                        anglePointAngle = GetAngle(centre, anglePoint);
+                        angleComputed = true;
+                    }
+                    if (Math.Round(Math.Abs(entry.Angle - anglePointAngle), 5) <= entry.RoundedThreshold)
+                    {
+                        return true;
+                    }
                 }
             }
             return false;
-        }
-
-        private static bool IsInSameRegion(Point centre, Point point1, Point point2)
-        {
-            return ((((point1.X - centre.X) * (point2.X - centre.X)) >= 0) && (((point1.Y - centre.Y) * (point2.Y - centre.Y)) >= 0));
         }
 
         public void MoveArea(int XOffset, int YOffset)

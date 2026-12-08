@@ -219,7 +219,7 @@ namespace tupianwenziPlugin
                 GameObjectTextBranch a = this.TextTree.GetBranch(branchName);
                 if (a != null)
                 {
-                    this.BuildingRichText.AddGameObjectTextBranch(gameObject, a);
+                    this.BuildingRichText.AddGameObjectTextBranch(gameObject, a, false);
                 }
                 else
                 {
@@ -231,14 +231,15 @@ namespace tupianwenziPlugin
                 GameObjectTextBranch a = this.TextTree.GetBranch(branchName);
                 if (a != null)
                 {
-                    this.BuildingRichText.AddGameObjectTextBranch(gongfang, a);
+                    this.BuildingRichText.AddGameObjectTextBranch(gongfang, a, false);
                 }
                 else
                 {
                     this.BuildingRichText.AddText(branchName);
                 }
             }
-            if (DisplayQueue.Count > Session.GlobalVariables.MaxTupianwenzi)
+            int maxTupianwenzi = Session.GlobalVariables.MaxTupianwenzi;
+            if (maxTupianwenzi > 0 && DisplayQueue.Count > maxTupianwenzi)
             {
                 this.DisplayQueue.Dequeue();
             }
@@ -411,8 +412,9 @@ namespace tupianwenziPlugin
                     this.iConfirmationDialog = null;
                     if (this.CloseFunction != null)
                     {
-                        this.CloseFunction();
+                        var closeFunction = this.CloseFunction;
                         this.CloseFunction = null;
+                        closeFunction();
                     }
                 }
             }

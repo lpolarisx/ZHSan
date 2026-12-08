@@ -41,8 +41,43 @@ namespace GameFreeText
         //     }
         // }
 
-        public int Width => string.IsNullOrEmpty(Text) ? 0 : (int)Math.Ceiling(GameManager.TextManager.MeasureText(Text, Builder.Scale).X);
+        private string cachedWidthText;
+        private float cachedWidthScale = -1f;
+        private int cachedWidth;
+        private float cachedHeightScale = -1f;
+        private int cachedHeight;
 
-        public int Height => (int)Math.Ceiling(GameManager.TextManager.MeasureText("国", Builder.Scale).Y);
+        public int Width
+        {
+            get
+            {
+                string text = Text;
+                if (string.IsNullOrEmpty(text)) return 0;
+                float scale = Builder.Scale;
+                if (cachedWidthScale == scale && string.Equals(cachedWidthText, text, StringComparison.Ordinal))
+                {
+                    return cachedWidth;
+                }
+                cachedWidth = (int)Math.Ceiling(GameManager.TextManager.MeasureText(text, scale).X);
+                cachedWidthText = text;
+                cachedWidthScale = scale;
+                return cachedWidth;
+            }
+        }
+
+        public int Height
+        {
+            get
+            {
+                float scale = Builder.Scale;
+                if (cachedHeightScale == scale)
+                {
+                    return cachedHeight;
+                }
+                cachedHeight = (int)Math.Ceiling(GameManager.TextManager.MeasureText("国", scale).Y);
+                cachedHeightScale = scale;
+                return cachedHeight;
+            }
+        }
     }
 }

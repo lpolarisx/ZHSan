@@ -146,22 +146,36 @@ namespace AirViewPlugin
 
         private void drawTroop(GameTime gameTime)
         {
-            var factions = new List<Faction>();
-
+            var scenario = Session.Current.Scenario;
             if (Session.GlobalVariables.SkyEye)
             {
-                factions = Session.Current.Scenario.Factions.Values.ToList();
-            }
-            else if (Session.Current.Scenario.CurrentPlayer != null)
-            {
-                factions.Add(Session.Current.Scenario.CurrentPlayer);
-            }
-
-            foreach (var faction in factions)
-            {
-                foreach (var troop in faction.GetVisibleTroops())
+                foreach (var troop in scenario.Troops.Values)
                 {
-                    renderTroop( gameTime, troop);
+                    if (troop == null || troop.Destroyed || troop.Status == TroopStatus.Ambushing) continue;
+                    if (troop.BelongedFaction != null)
+                    {
+                        renderTroop(gameTime, troop);
+                        continue;
+                    }
+                    foreach (var faction in scenario.Factions.Values)
+                    {
+                        if (faction.IsPositionKnown(troop.Position))
+                        {
+                            renderTroop(gameTime, troop);
+                            break;
+                        }
+                    }
+                }
+            }
+            else if (scenario.CurrentPlayer != null)
+            {
+                var player = scenario.CurrentPlayer;
+                foreach (var troop in scenario.Troops.Values)
+                {
+                    if (troop != null && !troop.Destroyed && troop.Status != TroopStatus.Ambushing && player.IsPositionKnown(troop.Position))
+                    {
+                        renderTroop(gameTime, troop);
+                    }
                 }
             }
         }

@@ -19,6 +19,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
     {
         // 各列表名称列的宽度，按名称一般有几个字定，再长的截短。概览和各视图共用
         private const int PersonNameWidth = 84;
+        private const int PersonNameColumnWidth = PersonRowPortraitWidth + PersonRowPortraitSpacing + PersonNameWidth;
         private const int ArchitectureNameWidth = 84;
         private const int TroopNameWidth = 120;
         private const int MilitaryNameWidth = 120;
@@ -82,7 +83,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         /// <summary>
         /// 一个视图：第一列是名称，后面是给出的列（null的跳过）。详细程度不够的列不显示，一列都不剩时整个视图不要
         /// </summary>
-        private static InfoView<T> View<T>(string name, Func<T, string> nameText, int nameWidth, params ViewColumn<T>[] columns)
+        private static InfoView<T> View<T>(string name, InfoColumn<T> firstColumn, params ViewColumn<T>[] columns)
         {
             int level = Session.GlobalVariables.TabListDetailLevel;
             List<InfoColumn<T>> shown = columns.Where(x => x != null && x.Level <= level).Select(x => x.Column).ToList();
@@ -90,8 +91,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 return null;
             }
-            shown.Insert(0, new InfoColumn<T>("名称", nameWidth, nameText, x => nameText(x)));
+            shown.Insert(0, firstColumn);
             return new InfoView<T>(name, shown);
+        }
+
+        private static InfoView<T> View<T>(string name, Func<T, string> nameText, int nameWidth, params ViewColumn<T>[] columns)
+        {
+            return View(name, new InfoColumn<T>("名称", nameWidth, nameText, x => nameText(x)), columns);
         }
 
         private static List<InfoView<T>> Views<T>(params InfoView<T>[] views)
@@ -163,9 +169,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private static List<InfoView<Person>> CreatePersonViews()
         {
-            Func<Person, string> name = x => x.Name;
-            int nameWidth = PersonNameWidth;
-            return Views(                View("能力", name, nameWidth,
+            InfoColumn<Person> nameCol = CreatePersonNameColumn("名称");
+            return Views(
+                View("能力", nameCol,
                     Col<Person, int>("综合实力", 72, x => x.Merit, 4),
                     Col<Person, int>("主将战斗", 72, x => x.FightingForce, 4),
                     Col<Person, int>("副将战斗", 72, x => x.SubFightingForce, 4),
@@ -178,7 +184,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<Person, int>("冷静", 44, x => x.Calmness, 2),
                     Col<Person, int>("功绩", 60, x => x.OfficerMerit, 3),
                     Col<Person, string>("培育方针", 72, x => x.TrainPolicyString, 2)),
-                View("个人", name, nameWidth,
+                View("个人", nameCol,
                     Col<Person, string>("字", 50, x => x.CalledName, 2),
                     Col<Person, string>("性别", 44, x => x.SexString),
                     Col<Person, string>("性格", 50, x => x.CharacterString, 5),
@@ -196,7 +202,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<Person, int>("银两", 56, x => x.Fund, 9),
                     Col<Person, int>("名声", 64, x => x.Reputation, 2),
                     Col<Person, int>("善名", 56, x => x.Karma, 7)),
-                View("内政", name, nameWidth,
+                View("内政", nameCol,
                     Col<Person, string>("工作", 60, x => x.WorkKindString, 2),
                     Col<Person, int>("农业能力", 72, x => x.NormalAgricultureAbility, 3),
                     Col<Person, int>("商业能力", 72, x => x.NormalCommerceAbility, 3),
@@ -205,7 +211,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<Person, int>("民心能力", 72, x => x.NormalMoraleAbility, 3),
                     Col<Person, int>("耐久能力", 72, x => x.NormalEnduranceAbility, 3),
                     Col<Person, bool>("内政不需资金", 100, x => x.InternalNoFundNeeded, 6)),
-                View("军事", name, nameWidth,
+                View("军事", nameCol,
                     Col<Person, int>("主将战斗", 72, x => x.FightingForce, 4),
                     Col<Person, int>("副将战斗", 72, x => x.SubFightingForce, 4),
                     Col<Person, string>("工作", 60, x => x.WorkKindString, 2),
@@ -214,7 +220,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<Person, bool>("有军队追随", 86, x => x.HasFollowingArmy, 3),
                     Col<Person, bool>("有军队带领", 86, x => x.HasLeadingArmy, 2),
                     Col<Person, bool>("副将", 44, x => x.IsBeingTroopPerson, 4)),
-                View("策略", name, nameWidth,
+                View("策略", nameCol,
                     Col<Person, string>("任务", 60, x => x.OutsideTaskString),
                     NumCol<Person>("期限", 56, x => x.OutsideTaskDaysString, 2),
                     Col<Person, int>("情报能力", 72, x => x.InformationAbility, 3),
@@ -226,7 +232,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<Person, int>("说服能力", 72, x => x.ConvinceAbility, 3),
                     Col<Person, int>("劫狱能力", 72, x => x.JailBreakAbility, 3),
                     Col<Person, int>("暗杀能力", 72, x => x.AssassinateAbility, 3)),
-                View("称号", name, nameWidth,
+                View("称号", nameCol,
                     TitleCol("称号", 1),
                     TitleCol("氏族", 55),
                     TitleCol("君主", 3),
@@ -238,17 +244,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     TitleCol("统领", 4),
                     TitleCol("合称", 2),
                     TitleCol("女官", 5)),
-                View("技能特技", name, nameWidth,
+                View("技能特技", nameCol,
                     Col<Person, int>("技能数", 56, x => x.SkillCount, 7),
                     Col<Person, string>("特技", 0, x => string.Join("、", x.Stunts.Values.Select(s => s.Name)), 3)),
-                View("能力经验", name, nameWidth,
+                View("能力经验", nameCol,
                     Col<Person, int>("内政经验", 72, x => x.InternalExperience, 4),
                     Col<Person, int>("武学经验", 72, x => x.StrengthExperience, 4),
                     Col<Person, int>("将略经验", 72, x => x.CommandExperience, 4),
                     Col<Person, int>("谋略经验", 72, x => x.IntelligenceExperience, 4),
                     Col<Person, int>("政理经验", 72, x => x.PoliticsExperience, 4),
                     Col<Person, int>("风度经验", 72, x => x.GlamourExperience, 4)),
-                View("战斗经验", name, nameWidth,
+                View("战斗经验", nameCol,
                     Col<Person, int>("策略经验", 72, x => x.TacticsExperience, 4),
                     Col<Person, int>("计略经验", 72, x => x.StratagemExperience, 4),
                     Col<Person, int>("步兵经验", 72, x => x.BubingExperience, 4),
@@ -259,7 +265,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<Person, int>("总士兵伤害", 86, x => x.TroopDamageDealt, 7),
                     Col<Person, int>("总受士兵伤害", 100, x => x.TroopBeDamageDealt, 7),
                     Col<Person, int>("总建筑伤害", 86, x => x.ArchitectureDamageDealt, 7)),
-                View("战斗次数", name, nameWidth,
+                View("战斗次数", nameCol,
                     Col<Person, int>("击破", 44, x => x.RoutCount, 4),
                     Col<Person, int>("被击破", 56, x => x.RoutedCount, 4),
                     Col<Person, int>("反叛数", 56, x => x.RebelCount, 7),
@@ -272,7 +278,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<Person, int>("计略失败次数", 100, x => x.StratagemFailCount, 7),
                     Col<Person, int>("计略中计次数", 100, x => x.StratagemBeSuccessCount, 7),
                     Col<Person, int>("计略阻挡次数", 100, x => x.StratagemBeFailCount, 7)),
-                View("人物关系", name, nameWidth,
+                View("人物关系", nameCol,
                     Col<Person, string>("父亲", 80, x => x.FatherName, 4),
                     Col<Person, string>("母亲", 80, x => x.MotherName, 4),
                     Col<Person, string>("配偶", 80, x => x.SpouseName, 4),
@@ -280,14 +286,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<Person, int>("子女数量", 72, x => x.NumberOfChildren, 4),
                     Col<Person, string>("已怀孕", 56, x => x.FoundPregnantString, 2),
                     Col<Person, int>("怀孕月数", 72, x => x.PregnantDayForShowing, 3)),
-                View("关系武将", name, nameWidth,
+                View("关系武将", nameCol,
                     Col<Person, int>("对君主", 56, x => x.RelationToLeader, 8),
                     Col<Person, string>("关系武将", 0, x => x.PersonSpecialRelationString, 8)),
-                View("行军步兵", name, nameWidth, SkillCols(20, 21, 22, 23, 24, 25, 26, 30, 31, 32, 36, 33, 34, 35)),
-                View("弩兵骑兵", name, nameWidth, SkillCols(40, 41, 42, 46, 43, 44, 45, 50, 51, 52, 56, 53, 54, 55)),
-                View("水战兵器", name, nameWidth, SkillCols(60, 61, 62, 63, 64, 65, 66, 70, 71, 72, 73, 74, 75, 76)),
-                View("练兵计略", name, nameWidth, SkillCols(80, 81, 82, 83, 84, 85, 86, 90, 91, 92, 93, 94, 95, 96, 110, 111)),
-                View("宝物", name, nameWidth,
+                View("行军步兵", nameCol, SkillCols(20, 21, 22, 23, 24, 25, 26, 30, 31, 32, 36, 33, 34, 35)),
+                View("弩兵骑兵", nameCol, SkillCols(40, 41, 42, 46, 43, 44, 45, 50, 51, 52, 56, 53, 54, 55)),
+                View("水战兵器", nameCol, SkillCols(60, 61, 62, 63, 64, 65, 66, 70, 71, 72, 73, 74, 75, 76)),
+                View("练兵计略", nameCol, SkillCols(80, 81, 82, 83, 84, 85, 86, 90, 91, 92, 93, 94, 95, 96, 110, 111)),
+                View("宝物", nameCol,
                     TreasureGroupCol("武器", 1100),
                     TreasureGroupCol("马", 300),
                     TreasureGroupCol("政书", 1300),
@@ -354,6 +360,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<Architecture, int>("军队数量", 80, x => x.ArmyQuantity, 3),
                     Col<Architecture, int>("编队数量", 72, x => x.MilitaryCount, 3),
                     Col<Architecture, int>("驻军月饷", 80, x => x.ExpectedGarrisonFund, 3),
+                    Col<Architecture, int>("出征月饷", 80, x => x.ExpectedCampaignFund, 3),
                     Col<Architecture, int>("驻军月粮", 86, x => x.ExpectedGarrisonFood, 3),
                     Col<Architecture, int>("武将月俸", 76, x => x.ExpectedSalary, 3),
                     Col<Architecture, int>("粮道维持费", 86, x => x.RoutewayActiveCost, 3),

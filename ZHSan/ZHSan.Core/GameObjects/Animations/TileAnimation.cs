@@ -50,7 +50,7 @@ namespace GameObjects.Animations
 
         public override int GetHashCode()
         {
-            return ((this.Position.ToString().GetHashCode() ^ this.Kind.ToString().GetHashCode()) ^ this.Looping.GetHashCode());
+            return HashCode.Combine(this.Position, this.Kind, this.Looping);
         }
     }
 }

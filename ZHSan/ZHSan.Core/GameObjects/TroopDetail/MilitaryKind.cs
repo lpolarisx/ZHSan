@@ -505,6 +505,7 @@ public class MilitaryKind : GameObject
     public bool CreateAvail(Architecture arch)
     {
         if (IsShell) return false;
+        if (EngineerBlueprint.IsFieldConstructOnlyKind(ID)) return false;
         
         if (arch.Fund < CreateCost * GetRateOfNewMilitary(arch) || arch.Technology < CreateTechnology)
         {
@@ -671,7 +672,7 @@ public class MilitaryKind : GameObject
         foreach (int id in LevelUpKindID)
         {
             if (arch?.BelongedFaction != null
-                && !arch.BelongedFaction.IsMilitaryKindOverLimit(id)
+                && !arch.BelongedFaction.IsMilitaryKindOverLimit(id, this.ID)
                 && militaryKinds.TryGetValue(id, out var militaryKind)
                 && militaryKind.CheckConditions(arch))
             {

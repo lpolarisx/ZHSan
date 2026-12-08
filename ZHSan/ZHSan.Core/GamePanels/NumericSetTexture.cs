@@ -194,6 +194,7 @@ namespace GamePanels
         public bool IsModeS = false;
 
         public bool Enable = true;
+        public bool ChangedByInput { get; private set; }
         public int Heightchange = 0;
         public int Widthchange = 0;
         int groundTextureWidth, groundTextureHeight, fillTextureWidth, fillTextureHeight;
@@ -244,6 +245,7 @@ namespace GamePanels
 
         public void Update(int poX, int poY, ref float nowNumber, ref bool pressed, Vector2? basePosition)
         {
+            ChangedByInput = false;
             if (!Enable)
             {
                 nowNumber = NowNumber ?? 0;
@@ -255,6 +257,7 @@ namespace GamePanels
             rightTexture.MouseOver = rightTexture.IsInTexture(poX, poY, new Vector2(basePos.X + Widthchange, basePos.Y));
             if (InputManager.IsPressed)
             {
+                float? beforeInput = NowNumber;
                 if (leftTexture.MouseOver)
                 {
                     if (NowNumber > MinNumber) { NowNumber -= Unit; }
@@ -273,6 +276,10 @@ namespace GamePanels
                 else
                 {
                     pressed = false;
+                }
+                if (NowNumber != beforeInput)
+                {
+                    ChangedByInput = true;
                 }
             }
             if (NowNumber < MinNumber)

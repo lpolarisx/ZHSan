@@ -369,4 +369,24 @@ public class TroopConfig : BaseConfig
     /// 玩家上次给该部队选的战法，快捷键R重复使用
     /// </summary>
     public int LastCombatMethodID { get; set; } = -1;
+
+    /// <summary>
+    /// 工兵营正在构筑的目标兵种ID（-1 表示未在施工）
+    /// </summary>
+    public int ConstructingKindId { get; set; } = -1;
+
+    /// <summary>
+    /// 构筑剩余天数
+    /// </summary>
+    public int ConstructDaysLeft { get; set; }
+
+    /// <summary>
+    /// 本次构筑总工期
+    /// </summary>
+    public int ConstructTotalDays { get; set; }
+
+    /// <summary>
+    /// 最近一次构筑/升级投入的军资（用于取消施工与拆毁收装折价退还）
+    /// </summary>
+    public int ConstructFundSpent { get; set; }
 }

@@ -533,16 +533,55 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
             return null;
         }
 
-        private static void DrawCenteredOutlineText(string text, Vector2 center, float fontScale, Color color, Color outlineColor, float outlineOffset, float depth, float outlineDepthDelta = 0.0005f, Rectangle? clampRect = null)
+        private static readonly Dictionary<(string Text, float Scale), Vector2> outlineTextSizeCache = new();
+        private static object outlineTextSizeCacheFontRef;
+
+        private static Vector2 MeasureOutlineText(string text, float fontScale)
         {
+            if (!ReferenceEquals(outlineTextSizeCacheFontRef, TextManager.font))
+            {
+                outlineTextSizeCache.Clear();
+                outlineTextSizeCacheFontRef = TextManager.font;
+            }
+            var key = (text, fontScale);
+            if (outlineTextSizeCache.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
             var bounds = CacheManager.CalculateTextBounds(null, text, Vector2.Zero, fontScale);
             float width = 0f;
             float height = 0f;
             if (bounds != null && bounds.Count > 0)
             {
-                width = bounds.Max(b => b.X2) - bounds.Min(b => b.X);
-                height = bounds.Max(b => b.Y2) - bounds.Min(b => b.Y);
+                float minX = float.MaxValue, maxX = float.MinValue;
+                float minY = float.MaxValue, maxY = float.MinValue;
+                for (int i = 0; i < bounds.Count; i++)
+                {
+                    var b = bounds[i];
+                    if (b.X < minX) minX = b.X;
+                    if (b.X2 > maxX) maxX = b.X2;
+                    if (b.Y < minY) minY = b.Y;
+                    if (b.Y2 > maxY) maxY = b.Y2;
+                }
+                width = maxX - minX;
+                height = maxY - minY;
             }
+
+            var size = new Vector2(width, height);
+            if (outlineTextSizeCache.Count >= 512)
+            {
+                outlineTextSizeCache.Clear();
+            }
+            outlineTextSizeCache[key] = size;
+            return size;
+        }
+
+        private static void DrawCenteredOutlineText(string text, Vector2 center, float fontScale, Color color, Color outlineColor, float outlineOffset, float depth, float outlineDepthDelta = 0.0005f, Rectangle? clampRect = null)
+        {
+            Vector2 size = MeasureOutlineText(text, fontScale);
+            float width = size.X;
+            float height = size.Y;
 
             float left = center.X - width * 0.5f;
             float top = center.Y - height * 0.5f;

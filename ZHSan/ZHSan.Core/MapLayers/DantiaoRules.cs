@@ -230,6 +230,15 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
         }
 
         /// <summary>
+        /// 骂阵的几率：性急（冷静低）、勇猛高、智力低的偶尔骂阵；沉稳儒雅的极少骂阵
+        /// </summary>
+        public static float TauntChance(DantiaoGeneral a)
+        {
+            var p = a.Person;
+            return Clamp(0.004f + (p.Braveness - 5) * 0.0018f + (65 - p.Intelligence) * 0.0002f - (p.Calmness - 5) * 0.0012f, 0.001f, 0.02f);
+        }
+
+        /// <summary>
         /// 诈败的几率：武力、智力都高的才会用，带点伤时更像真败
         /// </summary>
         public static float FeintChance(DantiaoGeneral a)
@@ -410,6 +419,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
         public static bool PrefersRelay(Person helper, float enemyForce)
         {
             return helper.ChallengeStrength + (helper.Braveness - 5) * 2 - (helper.Calmness - 5) >= enemyForce - 3;
+        }
+
+        /// <summary>
+        /// 胜出一场、迎战接棒援将前的保底体力：第1次接棒恢复至80%，之后每连战一场递减15%（最低50%）
+        /// </summary>
+        public static float RelayStaminaFloor(int wins)
+        {
+            return Math.Max(50f, 80f - Math.Max(0, wins - 1) * 15f);
         }
 
         #endregion

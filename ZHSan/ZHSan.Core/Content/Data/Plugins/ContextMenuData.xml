@@ -68,12 +68,15 @@
           <MenuItem ID="2" Name="Demolish" DisplayName="拆除" DisplayIfTrue="HaskechaichuFacility" />
           <MenuItem ID="3" Name="StopBuilding" DisplayName="停工"
             DisplayIfTrue="StopBuildingFacilityAvail" />
+          <MenuItem ID="4" Name="RushBuild" DisplayName="急建"
+            DisplayIfTrue="RushBuildFacilityAvail" />
         </MenuItem>
         <MenuItem ID="9" Name="Trade" DisplayName="交易">
           <MenuItem ID="1" Name="BuyFood" DisplayName="买粮" DisplayIfTrue="BuyFoodAvail" />
           <MenuItem ID="2" Name="SellFood" DisplayName="卖粮" DisplayIfTrue="SellFoodAvail" />
         </MenuItem>
         <MenuItem ID="10" Name="Expand" DisplayName="扩建" DisplayIfTrue="ExpandAvail" />
+        <MenuItem ID="12" Name="EmergencyRepair" DisplayName="抢修" DisplayIfTrue="EmergencyRepairAvail" />
         <MenuItem ID="11" Name="AutoWorking" DisplayName="委任工作" OppositeName="手动工作"
           OppositeIfTrue="AutoWorking" DisplayIfTrue="AutoWorkingAvail" />
       </MenuItem>
@@ -83,6 +86,7 @@
         <MenuItem ID="2" Name="Troopership" DisplayName="运兵船" DisplayIfTrue="TroopershipAvail" />
         <MenuItem ID="3" Name="Transfer" DisplayName="运兵" DisplayIfTrue="TransferMilitaryAvail" />
         <MenuItem ID="10" Name="Training" DisplayName="训练" DisplayIfTrue="TrainingAvail" />
+        <MenuItem ID="17" Name="Feast" DisplayName="犒赏" DisplayIfTrue="WartimeFeastAvail" />
         <MenuItem ID="11" Name="Recruitment" DisplayName="补充" DisplayIfTrue="RecruitmentAvail" />
         <MenuItem ID="12" Name="New" DisplayName="新编" DisplayIfTrue="NewMilitaryAvail" />
         <MenuItem ID="13" Name="Merge" DisplayName="合并" DisplayIfTrue="MergeAvail" />

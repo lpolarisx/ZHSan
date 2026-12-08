@@ -21,11 +21,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
             bool playerControlling = Session.Current.Scenario.IsPlayerControlling();
             if (Setting.Current.GlobalVariables.DrawTroopAnimation)
             {
-                bool hold = false;
-                
             //Label_097B:
                 foreach (var troop in Session.Current.Scenario.Troops.Values)
                 {
+                    bool hold = false;
                     if (troop.Destroyed)
                     {
                         continue;
@@ -84,7 +83,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                         else if (troop.Action == TroopAction.Move)
                         {
                             Rectangle currentDirectionAnimationRectangle = troop.GetCurrentDirectionAnimationRectangle(Session.MainGame.mainGameScreen.mainMapLayer.Tiles[troop.Position.X, troop.Position.Y].Destination);
-                            CacheManager.Draw(troop.TroopTexture, currentDirectionAnimationRectangle, new Rectangle?(troop.GetCurrentStopDisplayRectangle(troop.TroopTexture.Width / troop.CurrentAnimation.FrameCount)), white, 0f, Vector2.Zero, SpriteEffects.None, 0.7f);
+                            var troopTexture = troop.TroopTexture;
+                            CacheManager.Draw(troopTexture, currentDirectionAnimationRectangle, new Rectangle?(troop.GetCurrentStopDisplayRectangle(troopTexture.Width / troop.CurrentAnimation.FrameCount)), white, 0f, Vector2.Zero, SpriteEffects.None, 0.7f);
                             if (troop.CurrentStunt != null)
                             {
                                 CacheManager.Draw(troop.StuntTileAnimation.Texture, currentDirectionAnimationRectangle, new Rectangle?(troop.GetStuntTroopTileAnimationRectangle(troop.StuntTileAnimation.Texture.Width / troop.StuntTileAnimation.FrameCount)), Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.6998f);
@@ -101,7 +101,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                                     hold = true;
                                 }
                                 troop.PlayCriticalAttackSound();
-                                CacheManager.Draw(troop.TroopTexture, Session.MainGame.mainGameScreen.mainMapLayer.Tiles[troop.Position.X, troop.Position.Y].Destination, new Rectangle?(troop.GetCurrentDisplayRectangle(troop.TroopTexture.Width / troop.CurrentAnimation.FrameCount, hold)), white, 0f, Vector2.Zero, SpriteEffects.None, 0.7f);
+                                var troopTexture = troop.TroopTexture;
+                                CacheManager.Draw(troopTexture, Session.MainGame.mainGameScreen.mainMapLayer.Tiles[troop.Position.X, troop.Position.Y].Destination, new Rectangle?(troop.GetCurrentDisplayRectangle(troopTexture.Width / troop.CurrentAnimation.FrameCount, hold)), white, 0f, Vector2.Zero, SpriteEffects.None, 0.7f);
                                 nullable = null;
                                 CacheManager.Draw(Session.MainGame.mainGameScreen.Textures.TileFrameTextures[4], Session.MainGame.mainGameScreen.mainMapLayer.Tiles[troop.Position.X, troop.Position.Y].Destination, nullable, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.699f);
                                 if (troop.CurrentStunt != null)
@@ -111,7 +112,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                             }
                             else if ((troop.Action == TroopAction.BeAttacked) || (troop.Action == TroopAction.BeCasted))
                             {
-                                if (troop.OrientationTroop != null)
+                                if (troop.OrientationTroop != null && !troop.OrientationTroop.Destroyed)
                                 {
                                     hold = troop.OrientationTroop.PreAction != TroopPreAction.None;
                                 }
@@ -119,7 +120,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                                 {
                                     CacheManager.Draw(troop.EffectTileAnimation.Texture, Session.MainGame.mainGameScreen.mainMapLayer.Tiles[troop.Position.X, troop.Position.Y].Destination, new Rectangle?(troop.GetEffectTroopTileAnimationRectangle(troop.EffectTileAnimation.Texture.Width / troop.EffectTileAnimation.FrameCount)), Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.6998f);
                                 }
-                                CacheManager.Draw(troop.TroopTexture, Session.MainGame.mainGameScreen.mainMapLayer.Tiles[troop.Position.X, troop.Position.Y].Destination, new Rectangle?(troop.GetCurrentDisplayRectangle(troop.TroopTexture.Width / troop.CurrentAnimation.FrameCount, hold)), white, 0f, Vector2.Zero, SpriteEffects.None, 0.7f);
+                                var troopTexture = troop.TroopTexture;
+                                CacheManager.Draw(troopTexture, Session.MainGame.mainGameScreen.mainMapLayer.Tiles[troop.Position.X, troop.Position.Y].Destination, new Rectangle?(troop.GetCurrentDisplayRectangle(troopTexture.Width / troop.CurrentAnimation.FrameCount, hold)), white, 0f, Vector2.Zero, SpriteEffects.None, 0.7f);
                                 nullable = null;
                                 CacheManager.Draw(Session.MainGame.mainGameScreen.Textures.TileFrameTextures[2], Session.MainGame.mainGameScreen.mainMapLayer.Tiles[troop.Position.X, troop.Position.Y].Destination, nullable, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.699f);
                                 if (troop.CurrentStunt != null)
@@ -131,9 +133,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                             {
                                 if (troop.WaitForDeepChaosFrameCount > 0)
                                 {
-                                    if ((troop.OrientationTroop == null) || troop.OrientationTroop.Destroyed)
+                                    if (troop.Status == TroopStatus.Chaos || troop.DeepChaosTargetTroop == null || troop.DeepChaosTargetTroop.Destroyed
+                                        || troop.IsFriendly(troop.DeepChaosTargetTroop.BelongedFaction))
                                     {
                                         troop.WaitForDeepChaos = false;
+                                        troop.DeepChaosTargetTroop = null;
                                         troop.WaitForDeepChaosFrameCount = 0;
                                     }
                                     else
@@ -200,7 +204,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
             {
                 white = Color.Green;
             }
-            CacheManager.Draw(troop.TroopTexture, Session.MainGame.mainGameScreen.mainMapLayer.Tiles[troop.Position.X, troop.Position.Y].Destination, new Rectangle?(troop.GetCurrentStopDisplayRectangle(troop.TroopTexture.Width / troop.CurrentAnimation.FrameCount)), white, 0f, Vector2.Zero, SpriteEffects.None, 0.7f);
+            var troopTexture = troop.TroopTexture;
+            CacheManager.Draw(troopTexture, Session.MainGame.mainGameScreen.mainMapLayer.Tiles[troop.Position.X, troop.Position.Y].Destination, new Rectangle?(troop.GetCurrentStopDisplayRectangle(troopTexture.Width / troop.CurrentAnimation.FrameCount)), white, 0f, Vector2.Zero, SpriteEffects.None, 0.7f);
             if (Session.MainGame.mainGameScreen.SelectorTroops.Contains(troop))
             {
                 nullable = null;

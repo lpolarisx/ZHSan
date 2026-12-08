@@ -9,17 +9,16 @@ public class InfluenceKind394 : InfluenceKind
     public override void ApplyInfluenceKind(Influence influence, Troop troop)
     {
         // 计略影响只在施计时有效，被特技等其他途径触发时没有当前计略/目标，直接跳过
-        if (troop.CurrentStratagem == null || troop.OrientationTroop == null) return;
+        var enemy = troop.StratagemTargetTroop;
+        if (troop.CurrentStratagem == null || enemy == null || enemy.Destroyed || troop.IsFriendly(enemy.BelongedFaction)) return;
 
         var scale = influence.GetIntParam();
-
-        var enemy = troop.OrientationTroop;
         var inevitableSuccess = troop.InevitableHuogongOnLowerIntelligence || troop.InevitableStratagemOnLowerIntelligence;
 
         if (troop.GetCurrentStratagemSuccess(enemy, inevitableSuccess, enemy.InvincibleHuogong, enemy.InvincibleStratagemFromLowerIntelligence))
         {
             var terrain = Session.Current.Scenario.GetTerrainDetailByPositionNoCheck(enemy.Position);
-            troop.OrientationTroop.SetOnFire(troop.GenerateFireDamageScale(scale, terrain));
+            enemy.SetOnFire(troop.GenerateFireDamageScale(scale, terrain));
         }
 
         foreach (var troop2 in troop.AreaStratagemTroops)

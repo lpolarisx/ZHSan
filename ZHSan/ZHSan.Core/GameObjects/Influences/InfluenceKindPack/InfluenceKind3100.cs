@@ -17,6 +17,6 @@ public class InfluenceKind3100 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        return (influence.GetFloatParam() - 1.0) * 26.0 * GetFrontlineWeight(arch);
+        return (influence.GetFloatParam() - 1.0) * 26.0 * GetFrontlineWeight(arch) * GetArmyReadinessWeight(arch);
     }
 }

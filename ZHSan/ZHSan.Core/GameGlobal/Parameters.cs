@@ -32,7 +32,7 @@ namespace GameGlobal
         [DataMember]
         public int AIAntiSurround = 0;
         [DataMember]
-        public int BuyFoodAgriculture = 500;
+        public int BuyFoodAgriculture = 150;
         [DataMember]
         public int ChangeCapitalCost = 0x1388;
         [DataMember]
@@ -86,7 +86,7 @@ namespace GameGlobal
         [DataMember]
         public int RewardPersonCost = 100;
         [DataMember]
-        public int SellFoodCommerce = 500;
+        public int SellFoodCommerce = 150;
         [DataMember]
         public int SurroundArchitectureDominationUnit = 2;
         [DataMember]
@@ -341,6 +341,12 @@ namespace GameGlobal
         public int OfficerBaseSalary = 10;
         [DataMember]
         public float SalaryLoyaltyLoss = 0.2f;
+        [DataMember]
+        public int AdminDistanceFreeRadius = 40;
+        [DataMember]
+        public float AdminDistanceMaxRate = 0.30f;
+        [DataMember]
+        public int ResourceTradeBaseFund = 600;
 
         public Parameters () {}
 
@@ -510,6 +516,9 @@ namespace GameGlobal
             TrainAbilityAmount = config.TrainAbilityAmount;
             OfficerBaseSalary = config.OfficerBaseSalary;
             SalaryLoyaltyLoss = config.SalaryLoyaltyLoss;
+            AdminDistanceFreeRadius = config.AdminDistanceFreeRadius;
+            AdminDistanceMaxRate = config.AdminDistanceMaxRate;
+            ResourceTradeBaseFund = config.ResourceTradeBaseFund;
         }
 
         public ParametersConfig ToConfig()
@@ -680,6 +689,9 @@ namespace GameGlobal
                 TrainAbilityAmount = TrainAbilityAmount,
                 OfficerBaseSalary = OfficerBaseSalary,
                 SalaryLoyaltyLoss = SalaryLoyaltyLoss,
+                AdminDistanceFreeRadius = AdminDistanceFreeRadius,
+                AdminDistanceMaxRate = AdminDistanceMaxRate,
+                ResourceTradeBaseFund = ResourceTradeBaseFund,
             };
         }
 
@@ -878,6 +890,18 @@ namespace GameGlobal
                 TrainAbilityAmount = int.Parse(nextSibling.Attributes.GetNamedItem("TrainAbilityAmount").Value);
                 OfficerBaseSalary = int.Parse(nextSibling.Attributes.GetNamedItem("OfficerBaseSalary").Value);
                 SalaryLoyaltyLoss = float.Parse(nextSibling.Attributes.GetNamedItem("SalaryLoyaltyLoss").Value);
+                if (nextSibling.Attributes.GetNamedItem("AdminDistanceFreeRadius") is XmlNode adminRadiusAttr)
+                {
+                    AdminDistanceFreeRadius = int.Parse(adminRadiusAttr.Value);
+                }
+                if (nextSibling.Attributes.GetNamedItem("AdminDistanceMaxRate") is XmlNode adminMaxRateAttr)
+                {
+                    AdminDistanceMaxRate = float.Parse(adminMaxRateAttr.Value);
+                }
+                if (nextSibling.Attributes.GetNamedItem("ResourceTradeBaseFund") is XmlNode tradeBaseFundAttr)
+                {
+                    ResourceTradeBaseFund = int.Parse(tradeBaseFundAttr.Value);
+                }
             }
 
             else
@@ -959,8 +983,9 @@ namespace GameGlobal
 
         public void DayEvent(int year)
         {
-            AIFundRate = year * AIFundYearIncreaseRate + BasicAIFundRate;
-            AIFoodRate = year * AIFoodYearIncreaseRate + BasicAIFoodRate;
+            // 对 AI 资源倍率年度增幅设置封顶（基础倍率 +1.0），防止超长剧本中后期经济失控通胀
+            AIFundRate = Math.Min(BasicAIFundRate + 1.0f, year * AIFundYearIncreaseRate + BasicAIFundRate);
+            AIFoodRate = Math.Min(BasicAIFoodRate + 1.0f, year * AIFoodYearIncreaseRate + BasicAIFoodRate);
             AITroopOffenceRate = year * AITroopOffenceYearIncreaseRate + BasicAITroopOffenceRate;
             AITroopDefenceRate = year * AITroopDefenceYearIncreaseRate + BasicAITroopDefenceRate;
             AIArchitectureDamageRate = year * AIArchitectureDamageYearIncreaseRate + BasicAIArchitectureDamageRate;
@@ -1131,6 +1156,9 @@ namespace GameGlobal
             element.SetAttribute("TrainAbilityAmount", TrainAbilityAmount.ToString());
             element.SetAttribute("OfficerBaseSalary", OfficerBaseSalary.ToString());
             element.SetAttribute("SalaryLoyaltyLoss", SalaryLoyaltyLoss.ToString());
+            element.SetAttribute("AdminDistanceFreeRadius", AdminDistanceFreeRadius.ToString());
+            element.SetAttribute("AdminDistanceMaxRate", AdminDistanceMaxRate.ToString());
+            element.SetAttribute("ResourceTradeBaseFund", ResourceTradeBaseFund.ToString());
 
             document.AppendChild(element);
 

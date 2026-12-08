@@ -300,6 +300,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (Session.Current.Scenario.CurrentPlayer != null)
             {
                 Session.Current.Scenario.CurrentPlayer.Passed = true;
+                Session.Current.Scenario.CurrentPlayer.Controlling = false;
                 if (Session.Current.Scenario.IsLastPlayer(Session.Current.Scenario.CurrentPlayer))
                 {
                     this.Plugins.DateRunnerPlugin.RunDays(Days);

@@ -117,7 +117,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 int reqRank = title.RequiredFactionOfficialRank;
                 if (reqRank > 0 && Session.Current.Scenario.GameCommonData.AllOfficialTitleKinds.TryGetValue(reqRank, out var rankKind))
                 {
-                    AddStat(panel, "君主官爵", $"需达到「{rankKind.Name}」", width);
+                    string reqText = $"需达到「{rankKind.Name}」";
+                    if (title.SupportsEmperorProxyPeerage && Session.Current.Scenario.GameCommonData.AllOfficialTitleKinds.TryGetValue(11, out var proxyRankKind))
+                    {
+                        reqText += $"（或拥立天子且达「{proxyRankKind.Name}」）";
+                    }
+                    AddStat(panel, "君主官爵", reqText, width);
                 }
                 var player = Session.Current.Scenario.CurrentPlayer;
                 if (player != null)
@@ -342,7 +347,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private static Widget BuildKindCreation(MilitaryKind kind, int width)
         {
             var page = CreatePage();
-            page.Widgets.Add(CreateStatList(new List<(string, string)>
+            var stats = new List<(string, string)>
             {
                 ("规模", kind.MinScale + " ～ " + kind.MaxScale),
                 ("新编费用", kind.CreateCost.ToString()),
@@ -352,7 +357,18 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 ("编队上限", kind.RecruitLimit.ToString()),
                 ("每兵耗粮", kind.FoodPerSoldier.ToString()),
                 ("新编地点", kind.CreateBesideWater ? "须在水边" : "不限")
-            }, width));
+            };
+            var quotaPool = ResourceTradeHelper.GetMilitaryQuotaPool(kind.ID);
+            if (quotaPool != ResourceMilitaryPool.None)
+            {
+                var info = ResourceTradeHelper.GetPoolDisplayInfo(quotaPool);
+                Faction player = Session.Current?.Scenario?.CurrentPlayer;
+                string quotaText = player != null
+                    ? $"{ResourceTradeHelper.GetFactionPoolUsed(player, quotaPool)} / {ResourceTradeHelper.GetFactionPoolQuota(player, quotaPool)} 队（{info.PoolName}，L1+{info.PerL1}/L2+{info.PerL2}）"
+                    : $"{info.PoolName}（{info.ResourceHint} L1+{info.PerL1}/L2+{info.PerL2}）";
+                stats.Add(("战略配额", quotaText));
+            }
+            page.Widgets.Add(CreateStatList(stats, width));
             AddConditions(page, "编成条件", Unchecked(kind.CreateConditions), width);
             return page;
         }
@@ -981,12 +997,21 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 facilitiesByResource.TryGetValue(resource.ID, out var list) ? list : EmptyFacilities;
             List<Technique> GetTechniques(ResourceKind resource) =>
                 techniquesByResource.TryGetValue(resource.ID, out var list) ? list : EmptyTechniques;
-            bool PlayerHasResource(ResourceKind resource) =>
+            var importedResourceIds = player != null ? ResourceTradeHelper.GetImportedResourceIds(player) : new HashSet<int>();
+            bool PlayerDevelopedResource(ResourceKind resource) =>
+                player != null && ResourceTradeHelper.FactionHasResource(player, resource.ID);
+            bool PlayerOwnsRawResource(ResourceKind resource) =>
                 player != null && GetArchitectures(resource).Any(a => a.BelongedFaction == player);
+            bool PlayerUndevelopedResource(ResourceKind resource) =>
+                PlayerOwnsRawResource(resource) && !PlayerDevelopedResource(resource);
+            bool PlayerImportsResource(ResourceKind resource) =>
+                importedResourceIds.Contains(resource.ID);
+            int PlayerResourceState(ResourceKind resource) =>
+                PlayerDevelopedResource(resource) ? 2 : PlayerOwnsRawResource(resource) ? 1 : 0;
 
             var columns = new[]
             {
-                new InfoColumn<ResourceKind>("名称", 130, (x, w) => CreateResourceNameCell(x, PlayerHasResource(x)), x => x.ID),
+                new InfoColumn<ResourceKind>("名称", 130, (x, w) => CreateResourceNameCell(x, PlayerResourceState(x)), x => x.ID),
                 new InfoColumn<ResourceKind>("产地数", 64, x => GetArchitectures(x).Count.ToString(), x => GetArchitectures(x).Count),
                 new InfoColumn<ResourceKind>("关联设施", 72, x => FormatCountOrDash(GetFacilities(x).Count), x => GetFacilities(x).Count),
                 new InfoColumn<ResourceKind>("关联科技", 72, x => FormatCountOrDash(GetTechniques(x).Count), x => GetTechniques(x).Count),
@@ -996,14 +1021,15 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var filterList = new List<InfoFilter<ResourceKind>>();
             if (player != null)
             {
-                filterList.Add(new InfoFilter<ResourceKind>("本势力拥有", PlayerHasResource));
+                filterList.Add(new InfoFilter<ResourceKind>("本势力已开发", PlayerDevelopedResource));
+                filterList.Add(new InfoFilter<ResourceKind>("本势力待开发", PlayerUndevelopedResource));
             }
             filterList.Add(new InfoFilter<ResourceKind>("有产地", x => GetArchitectures(x).Count > 0));
             filterList.Add(new InfoFilter<ResourceKind>("无产地", x => GetArchitectures(x).Count == 0));
             var filters = KeepUsefulFilters(filterList, resources);
 
             InfoListDialog<ResourceKind>.ShowWithDetail("资源", resources, columns, filters,
-                (panel, resource, width) => FillResource(panel, resource, GetArchitectures(resource), GetFacilities(resource), GetTechniques(resource), player, width));
+                (panel, resource, width) => FillResource(panel, resource, GetArchitectures(resource), GetFacilities(resource), GetTechniques(resource), player, PlayerImportsResource(resource), width));
         }
 
         private static readonly List<Architecture> EmptyArchitectures = new List<Architecture>();
@@ -1037,7 +1063,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
         }
 
-        private static Widget CreateResourceNameCell(ResourceKind resource, bool ownedByPlayer)
+        private static Widget CreateResourceNameCell(ResourceKind resource, int playerState)
         {
             var cell = new HorizontalStackPanel
             {
@@ -1055,7 +1081,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     VerticalAlignment = VerticalAlignment.Center
                 });
             }
-            var name = CreateLabel(resource.Name, 17, ownedByPlayer ? Accent : MyraSkin.TextPrimary);
+            Color nameColor = playerState == 2 ? Accent : playerState == 1 ? MyraSkin.TextWarning : MyraSkin.TextPrimary;
+            var name = CreateLabel(resource.Name, 17, nameColor);
             name.VerticalAlignment = VerticalAlignment.Center;
             cell.Widgets.Add(name);
             return cell;
@@ -1068,9 +1095,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             List<FacilityKindLevel> facilities,
             List<Technique> techniques,
             Faction player,
+            bool importedByTrade,
             int width)
         {
             int ownedCount = player != null ? architectures.Count(a => a.BelongedFaction == player) : 0;
+            int developedCount = player != null
+                ? architectures.Count(a => a.BelongedFaction == player && ResourceTradeHelper.ArchitectureHasDevelopedResource(a, resource.ID))
+                : 0;
             var header = new HorizontalStackPanel
             {
                 Spacing = 12
@@ -1095,8 +1126,19 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Spacing = 4,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            string caption = ownedCount > 0 ? "资源 · 本势力已拥有" : "资源";
-            names.Widgets.Add(CreateLabel(caption, 13, ownedCount > 0 ? Accent : MyraSkin.TextSecondary));
+            string caption = developedCount > 0
+                ? "资源 · 本势力已开发（生效中）"
+                : ownedCount > 0
+                    ? "资源 · 本势力已占产地（待建资源设施）"
+                    : importedByTrade
+                        ? "资源 · 通商互补中（仅钱粮红利）"
+                        : "资源";
+            Color captionColor = developedCount > 0
+                ? Accent
+                : ownedCount > 0
+                    ? MyraSkin.TextWarning
+                    : MyraSkin.TextSecondary;
+            names.Widgets.Add(CreateLabel(caption, 13, captionColor));
             names.Widgets.Add(CreateWrappedLabel(resource.Name, 24, MyraSkin.TextPrimary, textWidth));
             header.Widgets.Add(names);
             panel.Widgets.Add(header);
@@ -1106,6 +1148,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 AddNote(panel, resource.Description, width);
             }
 
+            if (ResourceTradeHelper.GetResourceMilitaryQuotaSummary(player, resource.ID, out var poolName, out int used, out int cap, out int perL1, out int perL2))
+            {
+                string quotaMsg = player != null
+                    ? $"{poolName}：本势力当前 {used} / {cap} 队（每座已开发产地 L1 +{perL1} / L2 +{perL2} 队；须建成对应资源设施后生效）"
+                    : $"{poolName}：每座已开发产地 L1 提供 {perL1} 队、L2 提供 {perL2} 队（须建成对应资源设施后生效）";
+                AddNote(panel, quotaMsg, width);
+            }
+
             panel.Widgets.Add(CreateSpacer(6));
             var cards = new List<(string, string, Color)>
             {
@@ -1113,7 +1163,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             if (player != null)
             {
-                cards.Add(("本势力拥有", ownedCount.ToString(), ownedCount > 0 ? Accent : MyraSkin.TextSecondary));
+                Color ownColor = developedCount > 0 ? Accent : ownedCount > 0 ? MyraSkin.TextWarning : MyraSkin.TextSecondary;
+                cards.Add(("已开发/占领", $"{developedCount}/{ownedCount}", ownColor));
             }
             cards.Add(("关联设施", facilities.Count.ToString(), MyraSkin.TextPrimary));
             cards.Add(("关联科技", techniques.Count.ToString(), MyraSkin.TextPrimary));
@@ -1131,7 +1182,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     : (IEnumerable<Architecture>)architectures;
                 AddFlow(panel, orderedArchs.Select(a =>
                 {
-                    string label = a.BelongedFaction != null ? $"{a.Name}（{a.BelongedFaction.Name}）" : a.Name;
+                    int lv = ResourceTradeHelper.GetArchitectureResourceFacilityLevel(a, resource.ID);
+                    string label;
+                    if (a.BelongedFaction != null)
+                    {
+                        string devTag = lv >= 1 ? $"·Lv{lv}" : (a.BelongedFaction == player ? "·未开发" : "");
+                        label = $"{a.Name}（{a.BelongedFaction.Name}{devTag}）";
+                    }
+                    else
+                    {
+                        label = a.Name;
+                    }
                     return CreateLink(label, () => ArchitectureDetailDialog.Show(a));
                 }), width);
             }

@@ -180,6 +180,7 @@ namespace PersonBubble
         {
             if ((this.count++ % 2) <= 0)
             {
+                if (this.Bubbles.Count == 0) return;
                 int num;
                 DateTime now = DateTime.Now;
                 List<int> list = new List<int>();

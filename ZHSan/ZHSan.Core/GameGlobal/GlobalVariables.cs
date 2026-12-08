@@ -416,7 +416,7 @@ namespace GameGlobal
             ScenarioMapPerTime = config.ScenarioMapPerTime;
             KeepSpousePersonalLoyalty = config.KeepSpousePersonalLoyalty;
             TroopVoice = config.TroopVoice;
-            MaxTupianwenzi = config.MaxTupianwenzi;
+            MaxTupianwenzi = config.MaxTupianwenzi > 0 ? config.MaxTupianwenzi : 50;
             ShowNumberAddTime = config.ShowNumberAddTime;
             DantiaoScenario = config.DantiaoScenario ?? "";
             DantiaoMinStrength = config.DantiaoMinStrength;
@@ -1408,7 +1408,11 @@ namespace GameGlobal
                 }
                 try
                 {
-                    MaxTupianwenzi = int.Parse(nextSibling.Attributes.GetNamedItem("MaxTupianwenzi").Value);
+                    int parsedMaxTupianwenzi = int.Parse(nextSibling.Attributes.GetNamedItem("MaxTupianwenzi").Value);
+                    if (parsedMaxTupianwenzi > 0)
+                    {
+                        MaxTupianwenzi = parsedMaxTupianwenzi;
+                    }
                 }
                 catch (Exception exception24)
                 {

@@ -430,6 +430,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             if (base.MouseArrowTexture != null)
             {
+                if (Platform.Current.ApplyHardwareCursor(base.MouseArrowTexture.Name))
+                {
+                    return;
+                }
                 CacheManager.Draw(base.MouseArrowTexture.Name, InputManager.Position, null, Color.White, SpriteEffects.None, 1f);
                 //base.CacheManager.Draw(base.MouseArrowTexture, new Vector2((float)InputManager.NowMouse.X, (float)InputManager.NowMouse.Y), null, Color.White, 0f, Vector2.Zero, (float)1f, SpriteEffects.None, 0f);
             }
@@ -1524,7 +1528,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         // 与TroopLayer.Draw中决定是否绘制部队的条件保持一致
         private bool IsTroopDisplayed(Troop troop)
         {
-            if (!troop.DrawAnimation || !this.mainMapLayer.TileInScreen(troop.Position))
+            if (!Setting.Current.GlobalVariables.DrawTroopAnimation || !troop.DrawAnimation || !this.mainMapLayer.TileInScreen(troop.Position))
             {
                 return false;
             }
@@ -1538,6 +1542,18 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 return false;
             }
             return scenario.CurrentPlayer.IsFriendlyWithoutTruce(troop.BelongedFaction) || scenario.CurrentPlayer.IsPositionKnown(troop.Position);
+        }
+
+        private bool HasAnyPendingEffect()
+        {
+            foreach (var troop in Session.Current.Scenario.Troops.Values)
+            {
+                if (!troop.Destroyed && troop.HasPendingEffect)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         // 不会显示在屏幕上的部队，动画、数字和待结算效果原本要等到下一次绘制才清除，这里直接结算，不用白等一帧绘制
@@ -1559,6 +1575,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 {
                     troop.SetNotShowing();
                 }
+                else if (troop.HasPendingEffect
+                    && troop.Action != TroopAction.Attack
+                    && troop.Action != TroopAction.Cast
+                    && troop.WaitForDeepChaosFrameCount <= 0)
+                {
+                    // 部队在屏幕上但未进入攻击/施计动画（如无玩家视角或移动覆盖了动作），直接结算待生效效果，避免卡住队列
+                    troop.SettlePendingEffects(false);
+                }
             }
         }
 
@@ -1567,7 +1591,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (!Session.Current.Scenario.Threading)
             {
                 this.SettleUndisplayedTroops();
-                if (!Session.Current.Scenario.Animating || Setting.Current.GlobalVariables.FastBattleSpeed < 2)
+                if ((!Session.Current.Scenario.Animating || Setting.Current.GlobalVariables.FastBattleSpeed < 2) && !this.HasAnyPendingEffect())
                 //if (!Session.Current.Scenario.Animating)
                 {
                     if (this.ShouldSkipAIStep())
@@ -1802,7 +1826,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 do
                 {
                     factionsQueue.RunQueue();
-                    if (factionsQueue.QueueEmpty)
+                    if (factionsQueue.QueueEmpty && factionsQueue.RunningFaction == null)
                     {
                         return false;
                     }
@@ -1819,6 +1843,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         public override void SaveGame()
         {
+            GameScenario.WaitForPendingSave();
             var dialog = Plugins.OptionDialogPlugin;
 
             dialog.SetStyle("SaveAndLoad");
@@ -1841,13 +1866,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         /// 存档
         /// </summary>
         /// <param name="fileName"></param>
-        private void SaveGameToDisk(string fileName)
+        private void SaveGameToDisk(string fileName, bool asyncWrite = false)
         {
             Session.Current.Scenario.EnableLoadAndSave = false;
+            bool handoffToAsync = false;
 
             try
             {
-                this.mainMapLayer.freeTilesMemory();
+                if (!asyncWrite && Platform.IsMobilePlatForm)
+                {
+                    this.mainMapLayer.freeTilesMemory();
+                }
 
                 if (!Platform.Current.UserDirectoryExist("Save"))
                     Platform.Current.UserDirectoryCreate("Save");
@@ -1857,20 +1886,26 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Session.Current.Scenario.ScenarioMap.JumpPosition = mainMapLayer.GetCurrentScreenCenter(viewportSize);
                 saveMap = saveMap || mapEdited;
 
-                Session.Current.Scenario.SaveGameScenario(fileName, saveMap, saveMap);
+                Session.Current.Scenario.SaveGameScenario(fileName, saveMap, saveMap, disposeMemory: true, asyncWrite: asyncWrite);
+                handoffToAsync = asyncWrite;
 
-                mainMapLayer.freeTilesMemory();
+                if (!asyncWrite && Platform.IsMobilePlatForm)
+                {
+                    mainMapLayer.freeTilesMemory();
+                }
             }
             finally
             {
-
-                Session.Current.Scenario.EnableLoadAndSave = true;
+                if (!handoffToAsync)
+                {
+                    Session.Current.Scenario.EnableLoadAndSave = true;
+                }
             }
         }
 
         public void SaveGameAutoPosition()
         {
-            SaveGameToDisk("Save00");
+            SaveGameToDisk("Save00", asyncWrite: true);
         }
 
         private void SaveGameQuitPosition()
@@ -2838,7 +2873,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             StopThreads();
             if (Session.GlobalVariables.HardcoreMode)
             {
-                this.SaveGameAutoPosition();
+                SaveGameToDisk("Save00", asyncWrite: false);
             }
             
             if (Platform.PlatFormType == PlatFormType.Win || Platform.PlatFormType == PlatFormType.Desktop || Platform.PlatFormType == PlatFormType.Android)
@@ -2872,7 +2907,23 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             if ((this.viewMove == ViewMove.Stop) && !this.AfterDayPassed(gameTime))
             {
+                bool checkBudget = !Session.GlobalVariables.EnableResposiveThreading;
+                if (checkBudget && this.aiRanInBudget && !this.HasAITimeLeft)
+                {
+                    return;
+                }
+
+                bool wasDateRunning = Session.Current.Scenario.Date.IsRunning;
                 this.Plugins.DateRunnerPlugin.DateGo();
+                if (!wasDateRunning && Session.Current.Scenario.Date.IsRunning)
+                {
+                    this.aiRanInBudget = true;
+                    if (checkBudget && !this.HasAITimeLeft)
+                    {
+                        return;
+                    }
+                }
+
                 if (!this.AfterDayStarting(gameTime))
                 {
                     if (Session.GlobalVariables.EnableResposiveThreading)
@@ -2881,7 +2932,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     }
                     else
                     {
+                        if (this.aiRanInBudget && !this.HasAITimeLeft)
+                        {
+                            return;
+                        }
                         this.Plugins.DateRunnerPlugin.DateStop();
+                        this.aiRanInBudget = true;
                     }
                 }
             }
@@ -2904,6 +2960,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             aiThread?.Abort();
             aiThread?.Join(1000);
             mainMapLayer?.StopThreads();
+            GameScenario.WaitForPendingSave();
         }
 
         private bool loaded = false;
@@ -3799,6 +3856,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.Plugins.ContextMenuPlugin.SetMenuKindByName("ArchitectureTroopLeftClick");
                     this.Plugins.ContextMenuPlugin.Prepare(this.SelectorStartPosition.X, this.SelectorStartPosition.Y, base.viewportSize);
                     this.bianduiLiebiaoBiaoji = "ArchitectureTroopLeftClick";
+                }
+            }
+            else if ((this.CurrentTroop != null) && (this.CurrentTroop.BelongedFaction == Session.Current.Scenario.CurrentPlayer) && this.CurrentTroop.IsConstructing)
+            {
+                if (!this.Plugins.ContextMenuPlugin.IsShowing && Session.Current.Scenario.IsPlayerControlling())
+                {
+                    EngineerConstructDialog.Show(this.CurrentTroop);
                 }
             }
             else if ((this.CurrentTroop != null) && (this.CurrentTroop.BelongedFaction == Session.Current.Scenario.CurrentPlayer) && this.CurrentTroop.Operated == false)

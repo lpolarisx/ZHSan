@@ -332,4 +332,10 @@ public class ParametersConfig
     public int OfficerBaseSalary { get; set; }
 
     public float SalaryLoyaltyLoss { get; set; }
+
+    public int AdminDistanceFreeRadius { get; set; } = 40;
+
+    public float AdminDistanceMaxRate { get; set; } = 0.30f;
+
+    public int ResourceTradeBaseFund { get; set; } = 600;
 }

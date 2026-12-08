@@ -3556,7 +3556,7 @@ namespace ArchitectureDetail
                     if (this.ShowingArchitecture.Domination == 0 || this.ShowingArchitecture.DominationCeiling == 0) { Bar2 = 0; A2 = 0; }
                     else { Bar2 = 100 * this.ShowingArchitecture.Domination / this.ShowingArchitecture.DominationCeiling; A2 = 100; }
                     if (this.ShowingArchitecture.Endurance == 0 || this.ShowingArchitecture.EnduranceCeiling == 0) { Bar3 = 0; A3 = 0; }
-                    else { Bar3 = 100 * this.ShowingArchitecture.Domination / this.ShowingArchitecture.EnduranceCeiling; A3 = 100; }
+                    else { Bar3 = Math.Min(100, 100 * this.ShowingArchitecture.Endurance / this.ShowingArchitecture.EnduranceCeiling); A3 = 100; }
                     if (this.ShowingArchitecture.Agriculture == 0 || this.ShowingArchitecture.AgricultureCeiling == 0) { Bar4 = 0; A4 = 0; }
                     else { Bar4 = 100 * this.ShowingArchitecture.Agriculture / this.ShowingArchitecture.AgricultureCeiling; A4 = 100; }
                     if (this.ShowingArchitecture.Commerce == 0 || this.ShowingArchitecture.CommerceCeiling == 0) { Bar5 = 0; A5 = 0; }
@@ -4075,17 +4075,27 @@ namespace ArchitectureDetail
                 return new Rectangle(0, 0, this.IntegrationBar1Client.Width * this.Integration / this.AllIntegration, this.IntegrationBar1Client.Height);                 
             }
         }
+        private static int CalcClampedBarWidth(int maxWidth, int value, int ceiling)
+        {
+            if (maxWidth <= 0 || value <= 0 || ceiling <= 0)
+            {
+                return 0;
+            }
+            return (int)((long)maxWidth * Math.Min(value, ceiling) / ceiling);
+        }
+
         private Rectangle DominationBar1DisplayPosition
         {
             get
             {
                 if (Switch22 == "on" && InformationButton == true)
                 {
-                    if (this.ShowingArchitecture.Domination == 0 || this.ShowingArchitecture.DominationCeiling == 0)
+                    int width = CalcClampedBarWidth(this.DominationBar1Client.Width, this.ShowingArchitecture.Domination, this.ShowingArchitecture.DominationCeiling);
+                    if (width <= 0)
                     {
                         return new Rectangle(0, 0, 0, 0);
                     }
-                    return new Rectangle(this.DominationBar1Client.X + this.DisplayOffset.X, this.DominationBar1Client.Y + this.DisplayOffset.Y, this.DominationBar1Client.Width * this.ShowingArchitecture.Domination / this.ShowingArchitecture.DominationCeiling, this.DominationBar1Client.Height);
+                    return new Rectangle(this.DominationBar1Client.X + this.DisplayOffset.X, this.DominationBar1Client.Y + this.DisplayOffset.Y, width, this.DominationBar1Client.Height);
                 }
                 return new Rectangle(0, 0, 0, 0);
             }
@@ -4094,12 +4104,12 @@ namespace ArchitectureDetail
         {
             get
             {
-                if (this.ShowingArchitecture.Domination == 0 || this.ShowingArchitecture.DominationCeiling == 0)
+                int width = CalcClampedBarWidth(this.DominationBar1Client.Width, this.ShowingArchitecture.Domination, this.ShowingArchitecture.DominationCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.DominationBar1Client.Width * this.ShowingArchitecture.Domination / this.ShowingArchitecture.DominationCeiling, this.DominationBar1Client.Height);
-                
+                return new Rectangle(0, 0, width, this.DominationBar1Client.Height);
             }
         }
         private Rectangle EnduranceBar1DisplayPosition
@@ -4108,11 +4118,12 @@ namespace ArchitectureDetail
             {
                 if (Switch22 == "on" && InformationButton == true)
                 {
-                    if (this.ShowingArchitecture.Endurance == 0 || this.ShowingArchitecture.EnduranceCeiling == 0)
+                    int width = CalcClampedBarWidth(this.EnduranceBar1Client.Width, this.ShowingArchitecture.Endurance, this.ShowingArchitecture.EnduranceCeiling);
+                    if (width <= 0)
                     {
                         return new Rectangle(0, 0, 0, 0);
                     }
-                    return new Rectangle(this.EnduranceBar1Client.X + this.DisplayOffset.X, this.EnduranceBar1Client.Y + this.DisplayOffset.Y, this.EnduranceBar1Client.Width * this.ShowingArchitecture.Endurance / this.ShowingArchitecture.EnduranceCeiling, this.EnduranceBar1Client.Height);
+                    return new Rectangle(this.EnduranceBar1Client.X + this.DisplayOffset.X, this.EnduranceBar1Client.Y + this.DisplayOffset.Y, width, this.EnduranceBar1Client.Height);
                 }
                 return new Rectangle(0, 0, 0, 0);
             }
@@ -4121,11 +4132,12 @@ namespace ArchitectureDetail
         {
             get
             {
-                if (this.ShowingArchitecture.Endurance == 0 || this.ShowingArchitecture.EnduranceCeiling == 0)
+                int width = CalcClampedBarWidth(this.EnduranceBar1Client.Width, this.ShowingArchitecture.Endurance, this.ShowingArchitecture.EnduranceCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.EnduranceBar1Client.Width * this.ShowingArchitecture.Endurance / this.ShowingArchitecture.EnduranceCeiling, this.EnduranceBar1Client.Height);                
+                return new Rectangle(0, 0, width, this.EnduranceBar1Client.Height);
             }
         }
         private Rectangle AgricultureBar1DisplayPosition
@@ -4134,11 +4146,12 @@ namespace ArchitectureDetail
             {
                 if (Switch22 == "on" && InformationButton == true)
                 {
-                    if (this.ShowingArchitecture.Agriculture == 0 || this.ShowingArchitecture.AgricultureCeiling == 0)
+                    int width = CalcClampedBarWidth(this.AgricultureBar1Client.Width, this.ShowingArchitecture.Agriculture, this.ShowingArchitecture.AgricultureCeiling);
+                    if (width <= 0)
                     {
                         return new Rectangle(0, 0, 0, 0);
                     }
-                    return new Rectangle(this.AgricultureBar1Client.X + this.DisplayOffset.X, this.AgricultureBar1Client.Y + this.DisplayOffset.Y, this.AgricultureBar1Client.Width * this.ShowingArchitecture.Agriculture / this.ShowingArchitecture.AgricultureCeiling, this.AgricultureBar1Client.Height);
+                    return new Rectangle(this.AgricultureBar1Client.X + this.DisplayOffset.X, this.AgricultureBar1Client.Y + this.DisplayOffset.Y, width, this.AgricultureBar1Client.Height);
                 }
                 return new Rectangle(0, 0, 0, 0);
             }
@@ -4147,11 +4160,12 @@ namespace ArchitectureDetail
         {
             get
             {
-                if (this.ShowingArchitecture.Agriculture == 0 || this.ShowingArchitecture.AgricultureCeiling == 0)
+                int width = CalcClampedBarWidth(this.AgricultureBar1Client.Width, this.ShowingArchitecture.Agriculture, this.ShowingArchitecture.AgricultureCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.AgricultureBar1Client.Width * this.ShowingArchitecture.Agriculture / this.ShowingArchitecture.AgricultureCeiling, this.AgricultureBar1Client.Height);                
+                return new Rectangle(0, 0, width, this.AgricultureBar1Client.Height);
             }
         }
         private Rectangle CommerceBar1DisplayPosition
@@ -4160,11 +4174,12 @@ namespace ArchitectureDetail
             {
                 if (Switch22 == "on" && InformationButton == true)
                 {
-                    if (this.ShowingArchitecture.Commerce == 0 || this.ShowingArchitecture.CommerceCeiling == 0)
+                    int width = CalcClampedBarWidth(this.CommerceBar1Client.Width, this.ShowingArchitecture.Commerce, this.ShowingArchitecture.CommerceCeiling);
+                    if (width <= 0)
                     {
                         return new Rectangle(0, 0, 0, 0);
                     }
-                    return new Rectangle(this.CommerceBar1Client.X + this.DisplayOffset.X, this.CommerceBar1Client.Y + this.DisplayOffset.Y, this.CommerceBar1Client.Width * this.ShowingArchitecture.Commerce / this.ShowingArchitecture.CommerceCeiling, this.CommerceBar1Client.Height);
+                    return new Rectangle(this.CommerceBar1Client.X + this.DisplayOffset.X, this.CommerceBar1Client.Y + this.DisplayOffset.Y, width, this.CommerceBar1Client.Height);
                 }
                 return new Rectangle(0, 0, 0, 0);
             }
@@ -4173,11 +4188,12 @@ namespace ArchitectureDetail
         {
             get
             {
-                if (this.ShowingArchitecture.Commerce == 0 || this.ShowingArchitecture.CommerceCeiling == 0)
+                int width = CalcClampedBarWidth(this.CommerceBar1Client.Width, this.ShowingArchitecture.Commerce, this.ShowingArchitecture.CommerceCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.CommerceBar1Client.Width * this.ShowingArchitecture.Commerce / this.ShowingArchitecture.CommerceCeiling, this.CommerceBar1Client.Height);              
+                return new Rectangle(0, 0, width, this.CommerceBar1Client.Height);
             }
         }
         private Rectangle TechnologyBar1DisplayPosition
@@ -4186,11 +4202,12 @@ namespace ArchitectureDetail
             {
                 if (Switch22 == "on" && InformationButton == true)
                 {
-                    if (this.ShowingArchitecture.Technology == 0 || this.ShowingArchitecture.TechnologyCeiling == 0)
+                    int width = CalcClampedBarWidth(this.TechnologyBar1Client.Width, this.ShowingArchitecture.Technology, this.ShowingArchitecture.TechnologyCeiling);
+                    if (width <= 0)
                     {
                         return new Rectangle(0, 0, 0, 0);
                     }
-                    return new Rectangle(this.TechnologyBar1Client.X + this.DisplayOffset.X, this.TechnologyBar1Client.Y + this.DisplayOffset.Y, this.TechnologyBar1Client.Width * this.ShowingArchitecture.Technology / this.ShowingArchitecture.TechnologyCeiling, this.TechnologyBar1Client.Height);
+                    return new Rectangle(this.TechnologyBar1Client.X + this.DisplayOffset.X, this.TechnologyBar1Client.Y + this.DisplayOffset.Y, width, this.TechnologyBar1Client.Height);
                 }
                 return new Rectangle(0, 0, 0, 0);
             }
@@ -4199,11 +4216,12 @@ namespace ArchitectureDetail
         {
             get
             {
-                if (this.ShowingArchitecture.Technology == 0 || this.ShowingArchitecture.TechnologyCeiling == 0)
+                int width = CalcClampedBarWidth(this.TechnologyBar1Client.Width, this.ShowingArchitecture.Technology, this.ShowingArchitecture.TechnologyCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.TechnologyBar1Client.Width * this.ShowingArchitecture.Technology / this.ShowingArchitecture.TechnologyCeiling, this.TechnologyBar1Client.Height);              
+                return new Rectangle(0, 0, width, this.TechnologyBar1Client.Height);
             }
         }
         private Rectangle MoraleBar1DisplayPosition
@@ -4212,11 +4230,12 @@ namespace ArchitectureDetail
             {
                 if (Switch22 == "on" && InformationButton == true)
                 {
-                    if (this.ShowingArchitecture.Morale == 0 || this.ShowingArchitecture.MoraleCeiling == 0)
+                    int width = CalcClampedBarWidth(this.MoraleBar1Client.Width, this.ShowingArchitecture.Morale, this.ShowingArchitecture.MoraleCeiling);
+                    if (width <= 0)
                     {
                         return new Rectangle(0, 0, 0, 0);
                     }
-                    return new Rectangle(this.MoraleBar1Client.X + this.DisplayOffset.X, this.MoraleBar1Client.Y + this.DisplayOffset.Y, this.MoraleBar1Client.Width * this.ShowingArchitecture.Morale / this.ShowingArchitecture.MoraleCeiling, this.MoraleBar1Client.Height);
+                    return new Rectangle(this.MoraleBar1Client.X + this.DisplayOffset.X, this.MoraleBar1Client.Y + this.DisplayOffset.Y, width, this.MoraleBar1Client.Height);
                 }
                 return new Rectangle(0, 0, 0, 0);
             }
@@ -4225,11 +4244,12 @@ namespace ArchitectureDetail
         {
             get
             {
-                if (this.ShowingArchitecture.Morale == 0 || this.ShowingArchitecture.MoraleCeiling == 0)
+                int width = CalcClampedBarWidth(this.MoraleBar1Client.Width, this.ShowingArchitecture.Morale, this.ShowingArchitecture.MoraleCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.MoraleBar1Client.Width * this.ShowingArchitecture.Morale / this.ShowingArchitecture.MoraleCeiling, this.MoraleBar1Client.Height);                
+                return new Rectangle(0, 0, width, this.MoraleBar1Client.Height);
             }
         }
         private Rectangle FacilityCountBar1DisplayPosition
@@ -4238,11 +4258,13 @@ namespace ArchitectureDetail
             {
                 if (Switch22 == "on" && InformationButton == true)
                 {
-                    if (this.ShowingArchitecture.FacilityPositionCount - this.ShowingArchitecture.FacilityPositionLeft == 0 || this.ShowingArchitecture.FacilityPositionCount == 0)
+                    int used = this.ShowingArchitecture.FacilityPositionCount - this.ShowingArchitecture.FacilityPositionLeft;
+                    int width = CalcClampedBarWidth(this.FacilityCountBar1Client.Width, used, this.ShowingArchitecture.FacilityPositionCount);
+                    if (width <= 0)
                     {
                         return new Rectangle(0, 0, 0, 0);
                     }
-                    return new Rectangle(this.FacilityCountBar1Client.X + this.DisplayOffset.X, this.FacilityCountBar1Client.Y + this.DisplayOffset.Y, this.FacilityCountBar1Client.Width * (this.ShowingArchitecture.FacilityPositionCount - this.ShowingArchitecture.FacilityPositionLeft) / this.ShowingArchitecture.FacilityPositionCount, this.FacilityCountBar1Client.Height);
+                    return new Rectangle(this.FacilityCountBar1Client.X + this.DisplayOffset.X, this.FacilityCountBar1Client.Y + this.DisplayOffset.Y, width, this.FacilityCountBar1Client.Height);
                 }
                 return new Rectangle(0, 0, 0, 0);
             }
@@ -4251,11 +4273,13 @@ namespace ArchitectureDetail
         {
             get
             {
-                if (this.ShowingArchitecture.FacilityPositionCount - this.ShowingArchitecture.FacilityPositionLeft == 0 || this.ShowingArchitecture.FacilityPositionCount == 0)
+                int used = this.ShowingArchitecture.FacilityPositionCount - this.ShowingArchitecture.FacilityPositionLeft;
+                int width = CalcClampedBarWidth(this.FacilityCountBar1Client.Width, used, this.ShowingArchitecture.FacilityPositionCount);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.FacilityCountBar1Client.Width * (this.ShowingArchitecture.FacilityPositionCount - this.ShowingArchitecture.FacilityPositionLeft) / this.ShowingArchitecture.FacilityPositionCount, this.FacilityCountBar1Client.Height);               
+                return new Rectangle(0, 0, width, this.FacilityCountBar1Client.Height);
             }
         }
         //

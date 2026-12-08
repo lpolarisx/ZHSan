@@ -9,13 +9,10 @@ public class EventEffectKind100 : EventEffectKind
 {
     public override void ApplyEffectKind(EventEffect eventEffect, Person person)
     {
-        var troop = person.LocationTroop;
-        var influenceId = eventEffect.GetIntParam();
-
-        if (troop != null && Session.Current.Scenario.GameCommonData.AllInfluences.TryGetValue(influenceId, out var influence))
+        var troop = person?.LocationTroop;
+        if (troop != null)
         {
-            troop.EventInfluences.Add(influence);
-            influence.ApplyInfluence(troop, Applier.Event, 0);
+            ApplyEffectKind(eventEffect, troop);
         }
     }
 
@@ -23,10 +20,14 @@ public class EventEffectKind100 : EventEffectKind
     {
         var influenceId = eventEffect.GetIntParam();
 
-        if (Session.Current.Scenario.GameCommonData.AllInfluences.TryGetValue(influenceId, out var influence))
+        if (troop != null && Session.Current.Scenario.GameCommonData.AllInfluences.TryGetValue(influenceId, out var influence))
         {
-            troop.EventInfluences.Add(influence);
+            if (!troop.EventInfluences.Contains(influence))
+            {
+                troop.EventInfluences.Add(influence);
+            }
             influence.ApplyInfluence(troop, Applier.Event, 0);
+            troop.RefreshAllData();
         }
     }
 }

@@ -100,23 +100,45 @@ namespace GameFreeText
             }
         }
 
+        private string cachedSizeText;
+        private float cachedSizeFontSize = -1f;
+        private int cachedWidth;
+        private int cachedHeight;
+
+        private void EnsureSizeCached()
+        {
+            string currentText = Text.NullToString("");
+            float currentFontSize = Builder != null ? Builder.Size : 0f;
+            if (!ReferenceEquals(cachedSizeText, currentText)
+                && !string.Equals(cachedSizeText, currentText, StringComparison.Ordinal)
+                || cachedSizeFontSize != currentFontSize)
+            {
+                var size = Builder.GetWidthHeight(currentText);
+                cachedSizeText = currentText;
+                cachedSizeFontSize = currentFontSize;
+                cachedWidth = Convert.ToInt32(size.X);
+                cachedHeight = Convert.ToInt32(size.Y);
+            }
+        }
+
         private void ResetAlignedPosition()
         {
             if (((this.align != TextAlign.None) && !String.IsNullOrEmpty(this.Text)) && !(this.position == Microsoft.Xna.Framework.Rectangle.Empty))
             {
-                
+                EnsureSizeCached();
+                var textRect = new Microsoft.Xna.Framework.Rectangle(0, 0, cachedWidth, cachedHeight);
                 switch (this.align)
                 {
                     case TextAlign.Left:
-                        this.alignedPosition = StaticMethods.LeftRectangle(this.DisplayPosition, new Microsoft.Xna.Framework.Rectangle(0, 0, this.Width, this.Height));
+                        this.alignedPosition = StaticMethods.LeftRectangle(this.DisplayPosition, textRect);
                         break;
 
                     case TextAlign.Middle:
-                        this.alignedPosition = StaticMethods.CenterRectangle(this.DisplayPosition, new Microsoft.Xna.Framework.Rectangle(0, 0, this.Width, this.Height));
+                        this.alignedPosition = StaticMethods.CenterRectangle(this.DisplayPosition, textRect);
                         break;
 
                     case TextAlign.Right:
-                        this.alignedPosition = StaticMethods.RightRectangle(this.DisplayPosition, new Microsoft.Xna.Framework.Rectangle(0, 0, this.Width, this.Height));
+                        this.alignedPosition = StaticMethods.RightRectangle(this.DisplayPosition, textRect);
                         break;
                 }
             }
@@ -138,6 +160,7 @@ namespace GameFreeText
             }
             set
             {
+                if (this.align == value) return;
                 this.align = value;
                 this.ResetAlignedPosition();
             }
@@ -159,6 +182,7 @@ namespace GameFreeText
             }
             set
             {
+                if (this.displayOffset == value) return;
                 this.displayOffset = value;
                 this.ResetAlignedPosition();
             }
@@ -180,6 +204,7 @@ namespace GameFreeText
             }
             set
             {
+                if (this.position == value) return;
                 this.position = value;
                 this.ResetAlignedPosition();
             }
@@ -193,6 +218,7 @@ namespace GameFreeText
             }
             set
             {
+                if (string.Equals(this.text, value, StringComparison.Ordinal)) return;
                 this.text = value;
                 this.ResetAlignedPosition();
                 //this.ResetTextTexture();
@@ -229,7 +255,8 @@ namespace GameFreeText
         {
             get
             {
-                return Convert.ToInt32(Builder.GetWidthHeight(Text.NullToString("")).X);
+                EnsureSizeCached();
+                return cachedWidth;
                 //return ((this.textTexture == null) ? 0 : this.textTexture.Width);
             }
 
@@ -239,7 +266,8 @@ namespace GameFreeText
         {
             get
             {
-                return Convert.ToInt32(Builder.GetWidthHeight(Text.NullToString("")).Y);
+                EnsureSizeCached();
+                return cachedHeight;
                 //return ((this.textTexture == null) ? 0 : this.textTexture.Height);
             }
         }

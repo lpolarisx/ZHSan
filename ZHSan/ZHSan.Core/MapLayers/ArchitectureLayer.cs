@@ -25,52 +25,68 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
         int millisecondsPerFrame = 180;
         Point frameSize = new Point(100, 100);
         Point sheetSize = new Point(6, 1);
+        private GetDisplayRectangle cachedGetDestination;
+        private readonly Dictionary<string, string> flagFirstCharCache = new Dictionary<string, string>();
+
+        private string GetFlagFirstChar(Faction faction)
+        {
+            string name = faction.ToString();
+            if (string.IsNullOrEmpty(name)) return string.Empty;
+            if (!flagFirstCharCache.TryGetValue(name, out string firstChar))
+            {
+                firstChar = name.Substring(0, 1);
+                flagFirstCharCache[name] = firstChar;
+            }
+            return firstChar;
+        }
 
         public void Draw(Point viewportSize, GameTime gameTime)
         {
-            foreach (var architecture in Session.Current.Scenario.Architectures.Values)
+            var mainGameScreen = Session.MainGame.mainGameScreen;
+            var mainMapLayer = mainGameScreen.mainMapLayer;
+            var scenario = Session.Current.Scenario;
+            cachedGetDestination ??= mainMapLayer.GetDestination;
+
+            foreach (var architecture in scenario.Architectures.Values)
             {
-                if (Session.MainGame.mainGameScreen.ShowArchitectureConnectedLine && Session.MainGame.mainGameScreen.mainMapLayer.TileInScreen(architecture.zhongxindian))
+                if (mainGameScreen.ShowArchitectureConnectedLine && mainMapLayer.TileInScreen(architecture.zhongxindian))
                 {
                     this.drawArchitectureConnectedLine(architecture);
                 }
 
-                Color zainanyanse = new Color();
-                if (architecture.youzainan)
+                Color zainanyanse = architecture.youzainan ? Color.Red : Color.White;
+                bool hasNumbers = !architecture.IncrementNumberList.IsEmpty || !architecture.DecrementNumberList.IsEmpty;
+                bool archNumbersAllowed = false;
+                bool archNumbersDrawn = false;
+                bool anyTileOffscreen = false;
+                if (hasNumbers)
                 {
-                    zainanyanse = Color.Red;
+                    archNumbersAllowed = mainMapLayer.TileInScreen(architecture.Position)
+                        && (Session.GlobalVariables.SkyEye || scenario.NoCurrentPlayer || scenario.CurrentPlayer.IsArchitectureKnown(architecture));
                 }
-                else
-                {
-                    zainanyanse = Color.White;
-                }
-
 
                 foreach (Point point in architecture.ArchitectureArea.Area)
                 {
-                    if (Session.MainGame.mainGameScreen.mainMapLayer.TileInScreen(point))
+                    if (mainMapLayer.TileInScreen(point))
                     {
-                        if ((point == architecture.zhongxindian || Session.Current.Scenario.ScenarioMap.UseSimpleArchImages))
+                        if ((point == architecture.zhongxindian || scenario.ScenarioMap.UseSimpleArchImages))
                         {
                             var texture = this.huoqujianzhutupian(architecture);
                             if (texture != null)
                             {
-                                CacheManager.Draw(texture, Session.MainGame.mainGameScreen.mainMapLayer.huoqujianzhujuxing(point, architecture), null, zainanyanse, 0, Vector2.Zero, SpriteEffects.None, 0.8f);
+                                CacheManager.Draw(texture, mainMapLayer.huoqujianzhujuxing(point, architecture), null, zainanyanse, 0, Vector2.Zero, SpriteEffects.None, 0.8f);
                             }
                         }
 
                         if (point == architecture.dingdian && point.Y > 0)
                         {
-                            //////////////////////////////////////////////////////////
-                            //architecture.jianzhubiaoti.Position = this.mainMapLayer.GetDestination(point);
-                            Point pointXiaYige = new Point(point.X, point.Y + 1);
-                            Rectangle jianzhubiaotiPosition = Session.MainGame.mainGameScreen.mainMapLayer.GetDestination(point);
-                            //////////architecture.jianzhubiaoti.DisplayOffset = new Point(0, -this.mainMapLayer.TileWidth / 2);
-                            //architecture.jianzhubiaoti.Draw(0.7999f);
+                            Rectangle jianzhubiaotiPosition = mainMapLayer.GetDestination(point);
 
-                            Rectangle jianzhubiaotibeijingweizhi;
-                            jianzhubiaotibeijingweizhi = new Rectangle(jianzhubiaotiPosition.X + Session.MainGame.mainGameScreen.mainMapLayer.TileWidth / 2 - architecture.CaptionTexture.Width / 2, jianzhubiaotiPosition.Y + Session.MainGame.mainGameScreen.mainMapLayer.TileHeight / 2 - architecture.CaptionTexture.Height / 2, architecture.CaptionTexture.Width, architecture.CaptionTexture.Height);
-                            //CacheManager.Draw(Session.MainGame.mainGameScreen.Textures.jianzhubiaotibeijing, jianzhubiaotibeijingweizhi, null, Color.White, 0, Vector2.Zero, SpriteEffects.None, 0.79996f);
+                            Rectangle jianzhubiaotibeijingweizhi = new Rectangle(
+                                jianzhubiaotiPosition.X + mainMapLayer.TileWidth / 2 - architecture.CaptionTexture.Width / 2,
+                                jianzhubiaotiPosition.Y + mainMapLayer.TileHeight / 2 - architecture.CaptionTexture.Height / 2,
+                                architecture.CaptionTexture.Width,
+                                architecture.CaptionTexture.Height);
                             CacheManager.Draw(architecture.CaptionTexture, jianzhubiaotibeijingweizhi, null, Color.White, 0, Vector2.Zero, SpriteEffects.None, 0.79996f);
 
                             if (architecture.ResourceKinds.Count > 0)
@@ -78,7 +94,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                                 this.drawResourceKinds(architecture, jianzhubiaotibeijingweizhi);
                             }
 
-                            if (architecture.BelongedFaction != null && Session.MainGame.mainGameScreen.mainMapLayer.TileInScreen(architecture.jianzhuqizi.qizipoint))      //不是空城的话绘制旗子
+                            if (architecture.BelongedFaction != null && mainMapLayer.TileInScreen(architecture.jianzhuqizi.qizipoint))      //不是空城的话绘制旗子
                             {
                                 timeSinceLastFrame += gameTime.ElapsedGameTime.Milliseconds;
                                 if (timeSinceLastFrame > millisecondsPerFrame)
@@ -88,71 +104,75 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                                     if (currentFrame.X >= sheetSize.X)
                                     {
                                         currentFrame.X = 0;
-                                        //++currentFrame.Y;
-                                        //if (currentFrame.Y >= sheetSize.Y)
-                                        //    currentFrame.Y = 0;
                                     }
                                 }
 
-                                var des = Session.MainGame.mainGameScreen.mainMapLayer.GetDestination(architecture.jianzhuqizi.qizipoint);
+                                var des = mainMapLayer.GetDestination(architecture.jianzhuqizi.qizipoint);
 
                                 var rec = new Rectangle(currentFrame.X * frameSize.X,
                                       currentFrame.Y * frameSize.Y,
                                       frameSize.X,
                                       frameSize.Y);
 
-                                CacheManager.Draw(Session.MainGame.mainGameScreen.Textures.qizitupian, des, rec,
+                                CacheManager.Draw(mainGameScreen.Textures.qizitupian, des, rec,
                                 architecture.BelongedFaction.FactionColor, 0, Vector2.Zero, SpriteEffects.None, 0.79998f);
-
-                                //Session.MainGame.mainGameScreen.qizidezi.Text = architecture.BelongedFaction.ToString().Substring(0, 1);
-                                //Session.MainGame.mainGameScreen.qizidezi.Position = this.mainMapLayer.huoquqizijuxing (architecture.jianzhuqizi.qizipoint);
-                                //Session.MainGame.mainGameScreen.qizidezi.Draw(0.7999f, Session.MainGame.mainGameScreen.qizidezi.Position);
 
                                 // 字号是按地图格宽100时的旗子大小定的，随旗子一起缩放
                                 var scale = des.Width / 100f;
 
-                                var text = architecture.BelongedFaction.ToString().Substring(0, 1);
-                                var pos = Session.MainGame.mainGameScreen.mainMapLayer.huoquqizijuxing(architecture.jianzhuqizi.qizipoint);
-                                var color = Color.White;  // architecture.BelongedFaction.FactionColor;
+                                var text = GetFlagFirstChar(architecture.BelongedFaction);
+                                var pos = mainMapLayer.huoquqizijuxing(architecture.jianzhuqizi.qizipoint);
+                                var color = Color.White;
 
-                                //"方正北魏楷书繁体", 30f
-                                //depth:  0.7999f
-                                CacheManager.DrawString(Session.Current.Font, architecture.BelongedFaction.ToString().Substring(0, 1), new Vector2(pos.X, pos.Y), color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.7999f);
+                                CacheManager.DrawString(Session.Current.Font, text, new Vector2(pos.X, pos.Y), color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.7999f);
 
                                 if (architecture.huangdisuozai)
                                 {
-                                    CacheManager.Draw(Session.MainGame.mainGameScreen.Textures.huangditupian,
-                                        Session.MainGame.mainGameScreen.mainMapLayer.GetDestination(new Point(architecture.jianzhuqizi.qizipoint.X + 1, architecture.jianzhuqizi.qizipoint.Y)),
+                                    CacheManager.Draw(mainGameScreen.Textures.huangditupian,
+                                        mainMapLayer.GetDestination(new Point(architecture.jianzhuqizi.qizipoint.X + 1, architecture.jianzhuqizi.qizipoint.Y)),
                                         null, Color.White, 0, Vector2.Zero, SpriteEffects.None, 0.8f);
                                 }
 
                             }
                         } //end      if (point == architecture.ArchitectureArea.TopLeft && point.Y>0)
 
-                        if (Session.MainGame.mainGameScreen.mainMapLayer.TileInScreen(architecture.Position) && ((Session.GlobalVariables.SkyEye || Session.Current.Scenario.NoCurrentPlayer) || Session.Current.Scenario.CurrentPlayer.IsArchitectureKnown(architecture)))
+                        if (hasNumbers)
                         {
-                            if (!architecture.IncrementNumberList.IsEmpty)
+                            if (archNumbersAllowed)
                             {
-                                architecture.IncrementNumberList.Draw(Session.Current.Scenario.GameCommonData.NumberGenerator, new GetDisplayRectangle(Session.MainGame.mainGameScreen.mainMapLayer.GetDestination), Session.MainGame.mainGameScreen.mainMapLayer.TileWidth, gameTime);
+                                if (!archNumbersDrawn)
+                                {
+                                    archNumbersDrawn = true;
+                                    if (!architecture.IncrementNumberList.IsEmpty)
+                                    {
+                                        architecture.IncrementNumberList.Draw(scenario.GameCommonData.NumberGenerator, cachedGetDestination, mainMapLayer.TileWidth, gameTime);
+                                    }
+                                    if (!architecture.DecrementNumberList.IsEmpty)
+                                    {
+                                        architecture.DecrementNumberList.Draw(scenario.GameCommonData.NumberGenerator, cachedGetDestination, mainMapLayer.TileWidth, gameTime);
+                                    }
+                                }
+                                if (!architecture.DecrementNumberList.IsEmpty)
+                                {
+                                    CacheManager.Draw(mainGameScreen.Textures.TileFrameTextures[2], mainMapLayer.GetDestination(point), null, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.799f);
+                                }
                             }
-                            if (!architecture.DecrementNumberList.IsEmpty)
+                            else
                             {
-                                architecture.DecrementNumberList.Draw(Session.Current.Scenario.GameCommonData.NumberGenerator, new GetDisplayRectangle(Session.MainGame.mainGameScreen.mainMapLayer.GetDestination), Session.MainGame.mainGameScreen.mainMapLayer.TileWidth, gameTime);
-                                //sourceRectangle = null;
-                                CacheManager.Draw(Session.MainGame.mainGameScreen.Textures.TileFrameTextures[2], Session.MainGame.mainGameScreen.mainMapLayer.GetDestination(point), null, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.799f);
+                                anyTileOffscreen = true;
                             }
-                        }
-                        else
-                        {
-                            architecture.IncrementNumberList.Clear();
-                            architecture.DecrementNumberList.Clear();
                         }
                     }
-                    else
+                    else if (hasNumbers)
                     {
-                        architecture.IncrementNumberList.Clear();
-                        architecture.DecrementNumberList.Clear();
+                        anyTileOffscreen = true;
                     }
+                }
+
+                if (hasNumbers && anyTileOffscreen)
+                {
+                    architecture.IncrementNumberList.Clear();
+                    architecture.DecrementNumberList.Clear();
                 }
             }
         }

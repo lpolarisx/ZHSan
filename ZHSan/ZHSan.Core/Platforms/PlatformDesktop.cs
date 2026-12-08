@@ -96,6 +96,94 @@ namespace Platforms
             GraphicsDeviceManager.ApplyChanges();
         }
 
+        private readonly Dictionary<string, MouseCursor> hardwareCursors = new(StringComparer.OrdinalIgnoreCase);
+        private string activeHardwareCursorName;
+        private bool hardwareCursorSupported = true;
+
+        public override bool UseHardwareCursor => hardwareCursorSupported;
+
+        public override bool ApplyHardwareCursor(string textureName)
+        {
+            if (!hardwareCursorSupported || string.IsNullOrEmpty(textureName) || MainGame == null || GraphicsDevice == null)
+            {
+                return false;
+            }
+
+            string key = textureName.Replace('\\', '/');
+            if (string.Equals(activeHardwareCursorName, key, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!MainGame.IsMouseVisible)
+                {
+                    MainGame.IsMouseVisible = true;
+                }
+                return true;
+            }
+
+            try
+            {
+                if (!hardwareCursors.TryGetValue(key, out MouseCursor cursor))
+                {
+                    using (Texture2D tex = LoadTexture(key, false))
+                    {
+                        if (tex == null)
+                        {
+                            hardwareCursors[key] = null;
+                            return false;
+                        }
+                        cursor = MouseCursor.FromTexture2D(tex, 0, 0);
+                        hardwareCursors[key] = cursor;
+                    }
+                }
+
+                if (cursor == null)
+                {
+                    return false;
+                }
+
+                Mouse.SetCursor(cursor);
+                activeHardwareCursorName = key;
+                if (!MainGame.IsMouseVisible)
+                {
+                    MainGame.IsMouseVisible = true;
+                }
+                return true;
+            }
+            catch
+            {
+                hardwareCursorSupported = false;
+                activeHardwareCursorName = null;
+                if (MainGame != null)
+                {
+                    MainGame.IsMouseVisible = false;
+                }
+                return false;
+            }
+        }
+
+        public override void ResetHardwareCursorCache()
+        {
+            activeHardwareCursorName = null;
+            try
+            {
+                Mouse.SetCursor(MouseCursor.Arrow);
+            }
+            catch
+            {
+            }
+            foreach (var cursor in hardwareCursors.Values)
+            {
+                try
+                {
+                    cursor?.Dispose();
+                }
+                catch
+                {
+                }
+            }
+            hardwareCursors.Clear();
+            hardwareCursorSupported = true;
+        }
+
         public override void SetMouseVisible(bool visible)
         {
             MainGame.IsMouseVisible = visible;

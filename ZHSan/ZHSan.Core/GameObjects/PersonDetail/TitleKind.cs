@@ -35,7 +35,9 @@ public class TitleKind : GameObject
 
     private bool? inheritable;
 
-    public bool IsInheritable(List<Title> titles)
+    public bool IsInheritable(List<Title> titles) => IsInheritable((IEnumerable<Title>)titles);
+
+    public bool IsInheritable(IEnumerable<Title> titles)
     {
         if (inheritable.HasValue) return inheritable.Value;
 

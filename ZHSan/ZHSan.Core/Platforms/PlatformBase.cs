@@ -536,6 +536,29 @@ namespace Platforms
 
             }
         }
+        private static readonly Dictionary<string, SoundEffect> soundEffectCache = new(StringComparer.OrdinalIgnoreCase);
+
+        public static void ClearSoundEffectCache()
+        {
+            lock (soundEffectCache)
+            {
+                foreach (var effect in soundEffectCache.Values)
+                {
+                    if (effect != null && !effect.IsDisposed)
+                    {
+                        effect.Dispose();
+                    }
+                }
+                soundEffectCache.Clear();
+            }
+        }
+
+        public virtual bool UseHardwareCursor => false;
+
+        public virtual bool ApplyHardwareCursor(string textureName) => false;
+
+        public virtual void ResetHardwareCursorCache() { }
+
         /// <summary>
         /// 播放音效
         /// </summary>
@@ -546,22 +569,80 @@ namespace Platforms
             {
                 return true;
             }
+            float volume = Convert.ToSingle(Setting.Current.SoundVolume) / 100f;
+            if (volume <= 0f)
+            {
+                return true;
+            }
             if (String.IsNullOrEmpty(Path.GetExtension(res)))
             {
                 res = res + ".wav";
             }
+            string cacheKey = res.Replace('\\', '/');
+
+            SoundEffect cached;
+            bool found;
+            lock (soundEffectCache)
+            {
+                found = soundEffectCache.TryGetValue(cacheKey, out cached);
+                if (found && cached != null && cached.IsDisposed)
+                {
+                    soundEffectCache.Remove(cacheKey);
+                    found = false;
+                    cached = null;
+                }
+            }
+
+            if (found)
+            {
+                if (cached == null)
+                {
+                    return false;
+                }
+                try
+                {
+                    cached.Play(volume, 0.0f, 0.0f);
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
             try
             {
                 var bytes = Current.LoadFile(res);
-                var mem = new MemoryStream(bytes);
-                SoundEffect effect = SoundEffect.FromStream(mem); // Session.Current.SoundContent.Load<SoundEffect>(res);
-                effect.Play(Convert.ToSingle(Setting.Current.SoundVolume) / 100, 0.0f, 0.0f);
+                SoundEffect effect;
+                using (var mem = new MemoryStream(bytes))
+                {
+                    effect = SoundEffect.FromStream(mem);
+                }
+
+                lock (soundEffectCache)
+                {
+                    if (soundEffectCache.TryGetValue(cacheKey, out var existing) && existing != null && !existing.IsDisposed)
+                    {
+                        effect.Dispose();
+                        effect = existing;
+                    }
+                    else
+                    {
+                        soundEffectCache[cacheKey] = effect;
+                    }
+                }
+
+                effect.Play(volume, 0.0f, 0.0f);
                 return true;
             }
 #pragma warning disable CS0168 // The variable 'ex' is declared but never used
             catch (Exception ex)
 #pragma warning restore CS0168 // The variable 'ex' is declared but never used
             {
+                lock (soundEffectCache)
+                {
+                    soundEffectCache[cacheKey] = null;
+                }
                 //监控此
                 return false;
             }

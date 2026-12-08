@@ -589,159 +589,179 @@ namespace ArchitectureSurveyPlugin
                     return new Rectangle(this.AKBackground0Client.X + this.DisplayOffset.X, this.AKBackground0Client.Y + this.DisplayOffset.Y, this.AKBackground0Client.Width, this.AKBackground0Client.Height);
             }
         }        
+        private static int CalcClampedBarWidth(int maxWidth, int value, int ceiling)
+        {
+            if (maxWidth <= 0 || value <= 0 || ceiling <= 0)
+            {
+                return 0;
+            }
+            return (int)((long)maxWidth * Math.Min(value, ceiling) / ceiling);
+        }
+
         private Rectangle DominationBarDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Domination == 0 || this.ArchitectureToSurvey.DominationCeiling == 0)
+                int width = CalcClampedBarWidth(this.DominationBarClient.Width, this.ArchitectureToSurvey.Domination, this.ArchitectureToSurvey.DominationCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(this.DominationBarClient.X + this.DisplayOffset.X, this.DominationBarClient.Y + this.DisplayOffset.Y, this.DominationBarClient.Width * this.ArchitectureToSurvey.Domination / this.ArchitectureToSurvey.DominationCeiling, this.DominationBarClient.Height);
+                return new Rectangle(this.DominationBarClient.X + this.DisplayOffset.X, this.DominationBarClient.Y + this.DisplayOffset.Y, width, this.DominationBarClient.Height);
             }
         }
         private Rectangle DominationDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Domination == 0 || this.ArchitectureToSurvey.DominationCeiling == 0)
+                int width = CalcClampedBarWidth(this.DominationBarClient.Width, this.ArchitectureToSurvey.Domination, this.ArchitectureToSurvey.DominationCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.DominationBarClient.Width * this.ArchitectureToSurvey.Domination / this.ArchitectureToSurvey.DominationCeiling, this.DominationBarClient.Height);
+                return new Rectangle(0, 0, width, this.DominationBarClient.Height);
             }
         }
         private Rectangle EnduranceBarDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Endurance == 0 || this.ArchitectureToSurvey.EnduranceCeiling == 0)
-                {
-                    return new Rectangle(this.EnduranceBarClient.X + this.DisplayOffset.X, this.EnduranceBarClient.Y + this.DisplayOffset.Y, 0, this.EnduranceBarClient.Height);
-
-                }
-                return new Rectangle(this.EnduranceBarClient.X + this.DisplayOffset.X, this.EnduranceBarClient.Y + this.DisplayOffset.Y, this.EnduranceBarClient.Width * this.ArchitectureToSurvey.Endurance / this.ArchitectureToSurvey.EnduranceCeiling, this.EnduranceBarClient.Height);
+                int width = CalcClampedBarWidth(this.EnduranceBarClient.Width, this.ArchitectureToSurvey.Endurance, this.ArchitectureToSurvey.EnduranceCeiling);
+                return new Rectangle(this.EnduranceBarClient.X + this.DisplayOffset.X, this.EnduranceBarClient.Y + this.DisplayOffset.Y, width, this.EnduranceBarClient.Height);
             }
         }
         private Rectangle EnduranceDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Endurance == 0 || this.ArchitectureToSurvey.EnduranceCeiling == 0)
+                int width = CalcClampedBarWidth(this.EnduranceBarClient.Width, this.ArchitectureToSurvey.Endurance, this.ArchitectureToSurvey.EnduranceCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.EnduranceBarClient.Width * this.ArchitectureToSurvey.Endurance / this.ArchitectureToSurvey.EnduranceCeiling, this.EnduranceBarClient.Height);
+                return new Rectangle(0, 0, width, this.EnduranceBarClient.Height);
             }
         }
         private Rectangle AgricultureBarDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Agriculture == 0 || this.ArchitectureToSurvey.AgricultureCeiling == 0)
+                int width = CalcClampedBarWidth(this.AgricultureBarClient.Width, this.ArchitectureToSurvey.Agriculture, this.ArchitectureToSurvey.AgricultureCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(this.AgricultureBarClient.X + this.DisplayOffset.X, this.AgricultureBarClient.Y + this.DisplayOffset.Y, this.AgricultureBarClient.Width * this.ArchitectureToSurvey.Agriculture / this.ArchitectureToSurvey.AgricultureCeiling, this.AgricultureBarClient.Height);
+                return new Rectangle(this.AgricultureBarClient.X + this.DisplayOffset.X, this.AgricultureBarClient.Y + this.DisplayOffset.Y, width, this.AgricultureBarClient.Height);
             }
         }
         private Rectangle AgricultureDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Agriculture == 0 || this.ArchitectureToSurvey.AgricultureCeiling == 0)
+                int width = CalcClampedBarWidth(this.AgricultureBarClient.Width, this.ArchitectureToSurvey.Agriculture, this.ArchitectureToSurvey.AgricultureCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.AgricultureBarClient.Width * this.ArchitectureToSurvey.Agriculture / this.ArchitectureToSurvey.AgricultureCeiling, this.AgricultureBarClient.Height);
+                return new Rectangle(0, 0, width, this.AgricultureBarClient.Height);
             }
         }
         private Rectangle CommerceBarDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Commerce == 0 || this.ArchitectureToSurvey.CommerceCeiling == 0)
+                int width = CalcClampedBarWidth(this.CommerceBarClient.Width, this.ArchitectureToSurvey.Commerce, this.ArchitectureToSurvey.CommerceCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(this.CommerceBarClient.X + this.DisplayOffset.X, this.CommerceBarClient.Y + this.DisplayOffset.Y, this.CommerceBarClient.Width * this.ArchitectureToSurvey.Commerce / this.ArchitectureToSurvey.CommerceCeiling, this.CommerceBarClient.Height);
+                return new Rectangle(this.CommerceBarClient.X + this.DisplayOffset.X, this.CommerceBarClient.Y + this.DisplayOffset.Y, width, this.CommerceBarClient.Height);
             }
         }
         private Rectangle CommerceDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Commerce == 0 || this.ArchitectureToSurvey.CommerceCeiling == 0)
+                int width = CalcClampedBarWidth(this.CommerceBarClient.Width, this.ArchitectureToSurvey.Commerce, this.ArchitectureToSurvey.CommerceCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.CommerceBarClient.Width * this.ArchitectureToSurvey.Commerce / this.ArchitectureToSurvey.CommerceCeiling, this.CommerceBarClient.Height);
+                return new Rectangle(0, 0, width, this.CommerceBarClient.Height);
             }
         }
         private Rectangle TechnologyBarDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Technology == 0 || this.ArchitectureToSurvey.TechnologyCeiling == 0)
+                int width = CalcClampedBarWidth(this.TechnologyBarClient.Width, this.ArchitectureToSurvey.Technology, this.ArchitectureToSurvey.TechnologyCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(this.TechnologyBarClient.X + this.DisplayOffset.X, this.TechnologyBarClient.Y + this.DisplayOffset.Y, this.TechnologyBarClient.Width * this.ArchitectureToSurvey.Technology / this.ArchitectureToSurvey.TechnologyCeiling, this.TechnologyBarClient.Height);
+                return new Rectangle(this.TechnologyBarClient.X + this.DisplayOffset.X, this.TechnologyBarClient.Y + this.DisplayOffset.Y, width, this.TechnologyBarClient.Height);
             }
         }
         private Rectangle TechnologyDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Technology == 0 || this.ArchitectureToSurvey.TechnologyCeiling == 0)
+                int width = CalcClampedBarWidth(this.TechnologyBarClient.Width, this.ArchitectureToSurvey.Technology, this.ArchitectureToSurvey.TechnologyCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.TechnologyBarClient.Width * this.ArchitectureToSurvey.Technology / this.ArchitectureToSurvey.TechnologyCeiling, this.TechnologyBarClient.Height);
+                return new Rectangle(0, 0, width, this.TechnologyBarClient.Height);
             }
         }
         private Rectangle MoraleBarDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Morale == 0 || this.ArchitectureToSurvey.MoraleCeiling == 0)
+                int width = CalcClampedBarWidth(this.MoraleBarClient.Width, this.ArchitectureToSurvey.Morale, this.ArchitectureToSurvey.MoraleCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(this.MoraleBarClient.X + this.DisplayOffset.X, this.MoraleBarClient.Y + this.DisplayOffset.Y, this.MoraleBarClient.Width * this.ArchitectureToSurvey.Morale / this.ArchitectureToSurvey.MoraleCeiling, this.MoraleBarClient.Height);
+                return new Rectangle(this.MoraleBarClient.X + this.DisplayOffset.X, this.MoraleBarClient.Y + this.DisplayOffset.Y, width, this.MoraleBarClient.Height);
             }
         }
         private Rectangle MoraleDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.Morale == 0 || this.ArchitectureToSurvey.MoraleCeiling == 0)
+                int width = CalcClampedBarWidth(this.MoraleBarClient.Width, this.ArchitectureToSurvey.Morale, this.ArchitectureToSurvey.MoraleCeiling);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.MoraleBarClient.Width * this.ArchitectureToSurvey.Morale / this.ArchitectureToSurvey.MoraleCeiling, this.MoraleBarClient.Height);
+                return new Rectangle(0, 0, width, this.MoraleBarClient.Height);
             }
         }
         private Rectangle FacilityCountBarDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.FacilityPositionCount - this.ArchitectureToSurvey.FacilityPositionLeft == 0 || this.ArchitectureToSurvey.FacilityPositionCount == 0)
+                int used = this.ArchitectureToSurvey.FacilityPositionCount - this.ArchitectureToSurvey.FacilityPositionLeft;
+                int width = CalcClampedBarWidth(this.FacilityCountBarClient.Width, used, this.ArchitectureToSurvey.FacilityPositionCount);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(this.FacilityCountBarClient.X + this.DisplayOffset.X, this.FacilityCountBarClient.Y + this.DisplayOffset.Y, this.FacilityCountBarClient.Width * (this.ArchitectureToSurvey.FacilityPositionCount - this.ArchitectureToSurvey.FacilityPositionLeft) / this.ArchitectureToSurvey.FacilityPositionCount, this.FacilityCountBarClient.Height);
+                return new Rectangle(this.FacilityCountBarClient.X + this.DisplayOffset.X, this.FacilityCountBarClient.Y + this.DisplayOffset.Y, width, this.FacilityCountBarClient.Height);
             }
         }
         private Rectangle FacilityCountDisplayPosition
         {
             get
             {
-                if (this.ArchitectureToSurvey.FacilityPositionCount - this.ArchitectureToSurvey.FacilityPositionLeft == 0 || this.ArchitectureToSurvey.FacilityPositionCount == 0)
+                int used = this.ArchitectureToSurvey.FacilityPositionCount - this.ArchitectureToSurvey.FacilityPositionLeft;
+                int width = CalcClampedBarWidth(this.FacilityCountBarClient.Width, used, this.ArchitectureToSurvey.FacilityPositionCount);
+                if (width <= 0)
                 {
                     return new Rectangle(0, 0, 0, 0);
                 }
-                return new Rectangle(0, 0, this.FacilityCountBarClient.Width * (this.ArchitectureToSurvey.FacilityPositionCount - this.ArchitectureToSurvey.FacilityPositionLeft) / this.ArchitectureToSurvey.FacilityPositionCount, this.FacilityCountBarClient.Height);
+                return new Rectangle(0, 0, width, this.FacilityCountBarClient.Height);
             }
         }
 

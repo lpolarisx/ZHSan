@@ -660,6 +660,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         public void LoadScenario(string filename, List<int> playerFactions, bool fromScenario, MainGameScreen mainGameScreen)
         {
+            GameScenario.WaitForPendingSave();
             while (CommonData.CurrentReady == false)
             {
                 Platform.Sleep(100);

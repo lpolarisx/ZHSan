@@ -25,6 +25,15 @@ namespace GameObjects
 
         private int kindID { get; set; }
 
+        /// <summary>
+        /// 工兵营野外展开后的器械/工事兵种 ID（-1 表示未展开，处于行军态）
+        /// </summary>
+        public int DeployedKindId { get; set; } = -1;
+
+        public bool IsDeployed => DeployedKindId > 0 && BelongedArchitecture == null;
+
+        public bool IsEngineerUnit => RealKindID == EngineerBlueprint.EngineerKindId;
+
         private Person leader;
 
         private int leaderExperience { get; set; }
@@ -89,6 +98,7 @@ namespace GameObjects
             StratagemBeFailCount = config.StratagemBeFailCount;
             OfficerKillCount = config.OfficerKillCount;
             CaptiveCount = config.CaptiveCount;
+            DeployedKindId = config.DeployedKindId;
         }
 
         public MilitaryConfig ToConfig()
@@ -124,6 +134,7 @@ namespace GameObjects
                 StratagemBeFailCount = StratagemBeFailCount,
                 OfficerKillCount = OfficerKillCount,
                 CaptiveCount = CaptiveCount,
+                DeployedKindId = DeployedKindId,
             };
         }
 
@@ -538,18 +549,30 @@ namespace GameObjects
 
         public string FollowedLeaderName => FollowedLeader?.Name ?? "----";
 
-        public int FoodCostPerDay => Kind.FoodPerSoldier * TotalQuantity;
+        /// <summary>
+        /// 野外每回合耗粮（以标准 3 天/回合为基准按 DayInTurn 等比例折算，确保 1~6 天/回合下自然月耗粮一致）
+        /// </summary>
+        public int FoodCostPerDay
+        {
+            get
+            {
+                var foodKind = IsDeployed ? (RealMilitaryKind ?? Kind) : Kind;
+                if (foodKind == null || foodKind.FoodPerSoldier <= 0 || TotalQuantity <= 0) return 0;
+                int dayInTurn = Math.Max(1, Session.Parameters.DayInTurn);
+                return Math.Max(1, (int)Math.Round(foodKind.FoodPerSoldier * TotalQuantity * (dayInTurn / 3.0)));
+            }
+        }
 
         /// <summary>
-        /// 驻城常态月耗粮（野外月耗粮的 25%，运输兵与无耗粮兵种不计）
+        /// 驻城常态月耗粮（标准野外月耗粮的 25%，不随每回合天数波动；运输兵与无耗粮兵种不计）
         /// </summary>
         public int GarrisonFoodCostPerMonth
         {
             get
             {
                 if (IsTransport || Kind == null || Kind.FoodPerSoldier <= 0 || TotalQuantity <= 0) return 0;
-                int turnsPerMonth = Math.Max(1, 30 / Math.Max(1, Session.Parameters.DayInTurn));
-                return (int)Math.Round(FoodCostPerDay * turnsPerMonth * 0.25);
+                // 野外标准月耗粮恒为 10 × Kind.FoodPerSoldier × TotalQuantity
+                return Math.Max(1, (int)Math.Round(Kind.FoodPerSoldier * TotalQuantity * 10.0 * 0.25));
             }
         }
 
@@ -563,9 +586,14 @@ namespace GameObjects
                 if (IsTransport || Kind == null || TotalQuantity <= 0) return 0;
                 if (Kind.FoodPerSoldier <= 0 && Kind.CreateCost <= 0) return 0;
                 double fillRatio = (double)TotalQuantity / Math.Max(1, Kind.MaxScale);
-                return Math.Max(1, (int)Math.Round(TotalQuantity * 0.06 + Kind.CreateCost * 0.04 * fillRatio));
+                return Math.Max(1, (int)Math.Round(TotalQuantity * 0.10 + Kind.CreateCost * 0.06 * fillRatio));
             }
         }
+
+        /// <summary>
+        /// 出征野外月军费（为驻城常态月军饷的 2 倍，模拟行军补给与战时双饷；运输兵与无耗兵种不计）
+        /// </summary>
+        public int CampaignFundCostPerMonth => GarrisonFundCostPerMonth * 2;
 
         public int FoodMax => FoodCostPerDay * RationDays;
 
@@ -596,7 +624,7 @@ namespace GameObjects
             }
         }
 
-        public MilitaryKind Kind  //小写为真实值，大写转换为运兵船时改变为假值
+        public MilitaryKind ActiveLandKind
         {
             get
             {
@@ -605,6 +633,31 @@ namespace GameObjects
                 if (kind == null && allMilitaryKinds.TryGetValue(kindID, out var militaryKind))
                 {
                     kind = militaryKind;
+                }
+
+                if (IsDeployed && allMilitaryKinds.TryGetValue(DeployedKindId, out var deployedKind))
+                {
+                    return deployedKind;
+                }
+
+                return kind;
+            }
+        }
+
+        public MilitaryKind Kind  //小写为真实值，大写转换为运兵船或工兵展开态时改变为表现值
+        {
+            get
+            {
+                var allMilitaryKinds = Session.Current.Scenario.GameCommonData.AllMilitaryKinds;
+
+                if (kind == null && allMilitaryKinds.TryGetValue(kindID, out var militaryKind))
+                {
+                    kind = militaryKind;
+                }
+
+                if (IsDeployed && allMilitaryKinds.TryGetValue(DeployedKindId, out var deployedKind))
+                {
+                    return deployedKind;
                 }
 
                 if (BelongedArchitecture == null && bushiShuijunBingqieChuyuShuiyu() && allMilitaryKinds.TryGetValue(28, out militaryKind))
@@ -621,10 +674,12 @@ namespace GameObjects
             }
         }
 
-        public int KindID   //小写为真实值，大写转换为运兵船时改变为假值
+        public int KindID   //小写为真实值，大写转换为运兵船或工兵展开态时改变为表现值
         {
             get
             {
+                if (IsDeployed) return DeployedKindId;
+
                 if (BelongedArchitecture == null && bushiShuijunBingqieChuyuShuiyu()) return 28;
                 
                 return kindID;
@@ -829,9 +884,9 @@ namespace GameObjects
             }
         }
 
-        public int RationDays => Kind.RationDays;
+        public int RationDays => IsDeployed && RealMilitaryKind != null ? RealMilitaryKind.RationDays : Kind.RationDays;
 
-        public int zijinzuidazhi => Kind.zijinshangxian;
+        public int zijinzuidazhi => (RealMilitaryKind ?? Kind)?.zijinshangxian ?? 0;
 
         public Person RecruitmentPerson { get; set; }
 
@@ -850,7 +905,15 @@ namespace GameObjects
 
         public int RecruitmentWeighing => Quantity;
 
-        public int Scales => Quantity / Kind.MinScale;
+        public int Scales
+        {
+            get
+            {
+                if (Kind == null || Kind.MinScale <= 0) return 0;
+                int effectiveQuantity = IsDeployed ? Math.Min(Quantity, Kind.MaxScale) : Quantity;
+                return effectiveQuantity / Kind.MinScale;
+            }
+        }
 
         public int TotalQuantity => Quantity + InjuryQuantity;
 
@@ -1253,7 +1316,7 @@ namespace GameObjects
 
         public int TransferFoodCost(double distance)
         {
-            return TransferDays(distance) * Kind.FoodPerSoldier * Quantity;
+            return TransferDays(distance) * FoodCostPerDay;
         }
     }
 }

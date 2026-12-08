@@ -332,6 +332,34 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         CurrentArchitecture.BelongedFaction.Encircle(CurrentArchitecture, toEncircle);
                     }
                     break;
+
+                case DiplomacyKind.DeclareWar:
+                    DiplomacyTreatyHelper.ExecuteDeclareWar(CurrentArchitecture.BelongedFaction, relation);
+                    break;
+
+                case DiplomacyKind.CancelTrade:
+                    DiplomacyTreatyHelper.ExecuteCancelTrade(CurrentArchitecture.BelongedFaction, relation);
+                    break;
+
+                case DiplomacyKind.CancelNonAggression:
+                    DiplomacyTreatyHelper.ExecuteCancelNonAggression(CurrentArchitecture.BelongedFaction, relation);
+                    break;
+
+                case DiplomacyKind.CancelPassage:
+                    DiplomacyTreatyHelper.ExecuteCancelPassage(CurrentArchitecture.BelongedFaction, relation);
+                    break;
+
+                case DiplomacyKind.ConferTitle:
+                    DiplomacyTreatyHelper.ExecuteConferTitle(CurrentArchitecture, relation);
+                    break;
+
+                case DiplomacyKind.PayHomage:
+                    DiplomacyTreatyHelper.ExecutePayHomage(CurrentArchitecture, relation);
+                    break;
+
+                case DiplomacyKind.CancelVassal:
+                    DiplomacyTreatyHelper.ExecuteCancelVassal(CurrentArchitecture.BelongedFaction, relation);
+                    break;
             }
         }
 
@@ -1765,7 +1793,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 var point = Session.Current.Scenario.GetClosestPoint(allAreas, position);
 
                 this.CurrentTroop = this.CurrentArchitecture.CreateTroop(candidates, leader, military, this.CurrentArchitecture.Food>military.FoodMax? military.FoodMax:0, point);
-                this.CurrentTroop.zijin = this.CurrentArchitecture.Fund > military.zijinzuidazhi ? military.zijinzuidazhi : 0;
+                this.CurrentTroop.zijin = military.IsEngineerUnit
+                    ? Math.Min(this.CurrentArchitecture.Fund, Math.Min(military.zijinzuidazhi, GameObjects.TroopDetail.EngineerBlueprint.DefaultCarryFund))
+                    : (this.CurrentArchitecture.Fund > military.zijinzuidazhi ? military.zijinzuidazhi : 0);
                 this.CurrentTroop.ManualControl = true;
                 this.CurrentArchitecture.DecreaseFund(this.CurrentTroop.zijin);
                 if ((this.CurrentArchitecture.DefensiveLegion == null) || (this.CurrentArchitecture.DefensiveLegion.Troops.Count == 0))
@@ -1808,7 +1838,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 var point = Session.Current.Scenario.GetClosestPoint(allAreas, position);
 
                 this.CurrentTroop = this.CurrentArchitecture.CreateTroop(condidates, leader, military, this.CurrentArchitecture.Food > military.FoodMax ? military.FoodMax : 0, point);
-                this.CurrentTroop.zijin = this.CurrentArchitecture.Fund > military.zijinzuidazhi ? military.zijinzuidazhi : 0;
+                this.CurrentTroop.zijin = military.IsEngineerUnit
+                    ? Math.Min(this.CurrentArchitecture.Fund, Math.Min(military.zijinzuidazhi, GameObjects.TroopDetail.EngineerBlueprint.DefaultCarryFund))
+                    : (this.CurrentArchitecture.Fund > military.zijinzuidazhi ? military.zijinzuidazhi : 0);
                 this.CurrentTroop.ManualControl = true;
                 this.CurrentArchitecture.DecreaseFund(this.CurrentTroop.zijin);
                 if ((this.CurrentArchitecture.DefensiveLegion == null) || (this.CurrentArchitecture.DefensiveLegion.Troops.Count == 0))

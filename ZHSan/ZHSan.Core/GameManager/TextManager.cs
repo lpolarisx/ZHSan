@@ -37,6 +37,7 @@ namespace GameManager
 
         // 字形按这个倍数生成，与界面缩放倍数完全一致（不取整），放大后一个字形像素正好对一个屏幕像素，文字才清楚
         private static float fontResolutionFactor = 1f;
+        private static FontStashSharp.SpriteFontBase font30;
 
         // 不随界面缩放生成字形的字体，给画的时候不再放大的地方用（主菜单上的Myra弹窗）
         private static FontSystem unscaledFont;
@@ -51,7 +52,17 @@ namespace GameManager
                 FontResolutionFactor = fontResolutionFactor
             });
             font.AddFont(bytes);
+            font30 = font.GetFont(30);
             //font = DynamicSpriteFont.FromTtf(bytes, size, 2048, 2048);
+        }
+
+        private static FontStashSharp.SpriteFontBase GetFont30(FontPair pair)
+        {
+            if (font == null)
+            {
+                Init(pair.Name, pair.Size);
+            }
+            return font30 ??= font.GetFont(30);
         }
 
         /// <summary>
@@ -63,14 +74,21 @@ namespace GameManager
             {
                 font.Dispose();
                 font = null;
+                font30 = null;
             }
         }
 
         public static void DrawTexts(string text, FontPair pair, Microsoft.Xna.Framework.Vector2 pos, Microsoft.Xna.Framework.Color color, int space = 0, float scale = 1f, float? depth = null)
         {
-            if (font == null)
+            var drawFont = GetFont30(pair);
+            float layerDepth = depth ?? 0f;
+            var scaleVec = new Vector2(scale, scale);
+
+            if (text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0)
             {
-                Init(pair.Name, pair.Size);
+                Session.Current.SpriteBatch.DrawString(drawFont, text, pos, color,
+                    rotation: 0f, origin: Vector2.Zero, scale: scaleVec, layerDepth: layerDepth);
+                return;
             }
 
             text = text.Replace("\r\n", "\n").Replace("\r", "\n");
@@ -80,18 +98,15 @@ namespace GameManager
             for (int i = 0; i < texs.Length; i++)
             {
                 var te = texs[i];
-                Session.Current.SpriteBatch.DrawString(font.GetFont(30), te, pos + new Vector2(0, i * pair.Size * scale), color,
-                    rotation: 0f, origin: Vector2.Zero, scale: new Vector2(scale, scale), layerDepth: depth ?? 0f);
-                //font.DrawString(Session.Current.SpriteBatch, te, pos + new Vector2(0, i * pair.Size * scale), color, new Vector2(scale, scale), depth == null ? 0 : (float)depth);
+                Session.Current.SpriteBatch.DrawString(drawFont, te, pos + new Vector2(0, i * pair.Size * scale), color,
+                    rotation: 0f, origin: Vector2.Zero, scale: scaleVec, layerDepth: layerDepth);
             }
-
-            //Session.Current.SpriteBatch.Draw(font.Texture, pos, null, color, 0f, Vector2.Zero, scale, Microsoft.Xna.Framework.Graphics.SpriteEffects.None, depth == null ? 0 : (float)depth);
         }
 
-        private static Bounds GetTextBounds(string text, Vector2 position, float scale)
+        private static Bounds GetTextBounds(FontStashSharp.SpriteFontBase drawFont, string text, Vector2 position, float scale)
         {
             // TextBounds scales its position too; measure locally, then translate to the drawing position.
-            Bounds bound = font.GetFont(30).TextBounds(text, Vector2.Zero, new Vector2(scale, scale));
+            Bounds bound = drawFont.TextBounds(text, Vector2.Zero, new Vector2(scale, scale));
             bound.X += position.X;
             bound.Y += position.Y;
             bound.X2 += position.X;
@@ -101,73 +116,53 @@ namespace GameManager
 
         public static List<Bounds> DrawTextsReturnBounds(string text, FontPair pair, Microsoft.Xna.Framework.Vector2 pos, Microsoft.Xna.Framework.Color color, int space = 0, float scale = 1f, float? depth = null)
         {
-            List<Bounds> bounds = new List<Bounds>();
-            Bounds bound;
-            if (font == null)
-            {
-                Init(pair.Name, pair.Size);
-            }
-
-            text = text.Replace("\r\n", "\n").Replace("\r", "\n");
-
-            var texs = text.Split('\n');
-
-            for (int i = 0; i < texs.Length; i++)
-            {
-                var te = texs[i];
-
-                Session.Current.SpriteBatch.DrawString(font.GetFont(30), te, pos + new Vector2(0, i * pair.Size * scale), color,
-                    rotation: 0f, origin: Vector2.Zero, scale: new Vector2(scale, scale), layerDepth: depth ?? 0f);
-                bound = GetTextBounds(te, pos + new Vector2(0, i * pair.Size * scale), scale);
-                //bound = font.DrawStringReturnBounds(Session.Current.SpriteBatch, te, pos + new Vector2(0, i * pair.Size * scale), color, new Vector2(scale, scale), depth == null ? 0 : (float)depth);
-                bounds.Add(bound);
-
-            }
-
-            return bounds;
-            //Session.Current.SpriteBatch.Draw(font.Texture, pos, null, color, 0f, Vector2.Zero, scale, Microsoft.Xna.Framework.Graphics.SpriteEffects.None, depth == null ? 0 : (float)depth);
+            return DrawTextsReturnBounds(Session.Current.SpriteBatch, text, pair, pos, color, space, scale, depth);
         }
+
         public static List<Bounds> DrawTextsReturnBounds(SpriteBatch batch, string text, FontPair pair, Microsoft.Xna.Framework.Vector2 pos, Microsoft.Xna.Framework.Color color, int space = 0, float scale = 1f, float? depth = null)
         {
-            List<Bounds> bounds = new List<Bounds>();
-            Bounds bound;
-            if (font == null)
+            var drawFont = GetFont30(pair);
+            float layerDepth = depth ?? 0f;
+            var scaleVec = new Vector2(scale, scale);
+
+            if (text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0)
             {
-                Init(pair.Name, pair.Size);
+                batch.DrawString(drawFont, text, pos, color,
+                    rotation: 0f, origin: Vector2.Zero, scale: scaleVec, layerDepth: layerDepth);
+                return new List<Bounds>(1) { GetTextBounds(drawFont, text, pos, scale) };
             }
 
             text = text.Replace("\r\n", "\n").Replace("\r", "\n");
-
             var texs = text.Split('\n');
+            var bounds = new List<Bounds>(texs.Length);
 
             for (int i = 0; i < texs.Length; i++)
             {
                 var te = texs[i];
-
-                batch.DrawString(font.GetFont(30), te, pos + new Vector2(0, i * pair.Size * scale), color,
-                    rotation: 0f, origin: Vector2.Zero, scale: new Vector2(scale, scale), layerDepth: depth ?? 0f);
-                bound = GetTextBounds(te, pos + new Vector2(0, i * pair.Size * scale), scale);
-                //bound = font.DrawStringReturnBounds(batch, te, pos + new Vector2(0, i * pair.Size * scale), color, new Vector2(scale, scale), depth == null ? 0 : (float)depth);
-                bounds.Add(bound);
-
+                var linePos = pos + new Vector2(0, i * pair.Size * scale);
+                batch.DrawString(drawFont, te, linePos, color,
+                    rotation: 0f, origin: Vector2.Zero, scale: scaleVec, layerDepth: layerDepth);
+                bounds.Add(GetTextBounds(drawFont, te, linePos, scale));
             }
 
             return bounds;
-            //Session.Current.SpriteBatch.Draw(font.Texture, pos, null, color, 0f, Vector2.Zero, scale, Microsoft.Xna.Framework.Graphics.SpriteEffects.None, depth == null ? 0 : (float)depth);
         }
 
         public static List<Bounds> CalcTextsBounds(string text, FontPair pair, Microsoft.Xna.Framework.Vector2 pos, int space = 0, float scale = 1f, float? depth = null)
         {
-            List<Bounds> bounds = new List<Bounds>();
-            Bounds bound;
-            if (font == null)
+            var drawFont = GetFont30(pair);
+
+            if (text.IndexOf('\n') < 0 && text.IndexOf('\r') < 0)
             {
-                Init(pair.Name, pair.Size);
+                var singleBound = !string.IsNullOrWhiteSpace(text)
+                    ? GetTextBounds(drawFont, text, pos, scale)
+                    : GetTextBounds(drawFont, "", pos, scale);
+                return new List<Bounds>(1) { singleBound };
             }
 
             text = text.Replace("\r\n", "\n").Replace("\r", "\n");
-
             var texs = text.Split('\n');
+            var bounds = new List<Bounds>(texs.Length);
 
             for (int i = 0; i < texs.Length; i++)
             {
@@ -175,17 +170,14 @@ namespace GameManager
 
                 // te为空字符串时, bound为[0, 0, 0, 0], 若最后一行空字符串则导致长文本高度计算错误
                 // 第一行就是空字符串时没有上一行可用, 用该行位置上的空范围
-                bound = !string.IsNullOrWhiteSpace(te) ?
-                        GetTextBounds(te, pos + new Vector2(0, i * pair.Size * scale), scale) :
-                        i > 0 ? bounds[i-1] : GetTextBounds("", pos, scale);
+                Bounds bound = !string.IsNullOrWhiteSpace(te) ?
+                        GetTextBounds(drawFont, te, pos + new Vector2(0, i * pair.Size * scale), scale) :
+                        i > 0 ? bounds[i - 1] : GetTextBounds(drawFont, "", pos, scale);
 
-                //bound = font.CalcStringBounds(te, pos + new Vector2(0, i * pair.Size * scale), new Vector2(scale, scale));
                 bounds.Add(bound);
-
             }
 
             return bounds;
-            //Session.Current.SpriteBatch.Draw(font.Texture, pos, null, color, 0f, Vector2.Zero, scale, Microsoft.Xna.Framework.Graphics.SpriteEffects.None, depth == null ? 0 : (float)depth);
         }
 
         /// <summary>

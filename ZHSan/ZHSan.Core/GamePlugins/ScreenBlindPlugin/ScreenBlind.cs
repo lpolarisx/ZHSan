@@ -93,17 +93,36 @@ namespace ScreenBlindPlugin
             }
         }
 
+        private int lastDateYear = -1, lastDateMonth = -1, lastDateDay = -1;
+        private Faction lastFaction;
+        private bool lastDetailedView;
+        private int lastPersonCount = int.MinValue;
+        private int lastPopulation = int.MinValue;
+        private long lastArmy = long.MinValue;
+        private int lastFund = int.MinValue;
+        private long lastFoodDisplay = long.MinValue;
+        private bool lastFoodWan;
+        private int lastReputation = int.MinValue;
+        private string lastGuanjue;
+        private int lastGongxian = int.MinValue, lastNeedGongxian = int.MinValue;
+        private int lastCityCount = int.MinValue, lastNeedCity = int.MinValue;
+        private int lastTechPoint = int.MinValue;
+        private string lastFactionName;
+        private int lastUpgradingTech = int.MinValue, lastUpgradingDays = int.MinValue;
+
         internal void Update()
         {
-            if (Session.Current.Scenario.Date.Season == GameSeason.Spring)
+            var scenario = Session.Current.Scenario;
+            var date = scenario.Date;
+            if (date.Season == GameSeason.Spring)
             {
                 this.SeasonTexture = this.SpringTexture;
             }
-            else if (Session.Current.Scenario.Date.Season == GameSeason.Summer)
+            else if (date.Season == GameSeason.Summer)
             {
                 this.SeasonTexture = this.SummerTexture;
             }
-            else if (Session.Current.Scenario.Date.Season == GameSeason.Winter)
+            else if (date.Season == GameSeason.Winter)
             {
                 this.SeasonTexture = this.AutumnTexture;
             }
@@ -111,16 +130,28 @@ namespace ScreenBlindPlugin
             {
                 this.SeasonTexture = this.WinterTexture;
             }
-            
-            this.DateText.Text = Session.Current.Scenario.Date.ToDateString();
-            this.FactionTechText.Text = string.Empty;
-            if (Session.Current.Scenario.CurrentFaction != null)
+
+            if (date.Year != lastDateYear || date.Month != lastDateMonth || date.Day != lastDateDay)
             {
-                if ((Session.Current.Scenario.CurrentFaction == Session.Current.Scenario.CurrentPlayer) || Session.GlobalVariables.SkyEye)
+                lastDateYear = date.Year;
+                lastDateMonth = date.Month;
+                lastDateDay = date.Day;
+                this.DateText.Text = date.ToDateString();
+            }
+
+            var currentFaction = scenario.CurrentFaction;
+            if (currentFaction != null)
+            {
+                bool detailed = (currentFaction == scenario.CurrentPlayer) || Session.GlobalVariables.SkyEye;
+                bool reset = currentFaction != lastFaction || detailed != lastDetailedView;
+                lastFaction = currentFaction;
+                lastDetailedView = detailed;
+
+                if (detailed)
                 {
-                    String counsellor = Session.Current.Scenario.CurrentFaction.Counsellor;
-                    String governor = Session.Current.Scenario.CurrentFaction.Governor;
-                    String fiveTigers = Session.Current.Scenario.CurrentFaction.FiveTigers;
+                    String counsellor = currentFaction.Counsellor;
+                    String governor = currentFaction.Governor;
+                    String fiveTigers = currentFaction.FiveTigers;
                     if (counsellor != null && governor != null && fiveTigers != null)
                     {
                         this.CounsellorNameText.Text = counsellor;
@@ -128,42 +159,110 @@ namespace ScreenBlindPlugin
                         this.FiveTigerText.Text = fiveTigers;
                     }
 
-                    this.FactionText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.Name, " 【", Session.Current.Scenario.CurrentFaction.TotalTechniquePoint, "】" });
-
                     //阿柒:新增势力信息显示
-                    this.LeaderNameText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.LeaderName });
-                    this.PrinceNameText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.PrinceName });
-                    this.PersonCountText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.PersonCount });
-                    this.PopulationText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.Population });
-                    this.ArmyText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.Army });
-                    this.FundText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.Fund });
+                    this.LeaderNameText.Text = currentFaction.LeaderName;
+                    this.PrinceNameText.Text = currentFaction.PrinceName;
+                    this.CapitalNameText.Text = currentFaction.CapitalName;
 
-                    if (Session.Current.Scenario.CurrentFaction.Food > 10000)
+                    int personCount = currentFaction.PersonCount;
+                    if (reset || personCount != lastPersonCount)
                     {
-                        this.FoodText.Text = string.Concat(new object[] { (int)(Session.Current.Scenario.CurrentFaction.Food / 10000), "万" });
-                    }
-                    else
-                    {
-                        this.FoodText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.Food });
+                        lastPersonCount = personCount;
+                        this.PersonCountText.Text = personCount.ToString();
                     }
 
-                    this.CapitalNameText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.CapitalName });
-                    this.guanjuezifuchuanText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.guanjuezifuchuan, "（势力声望：", Session.Current.Scenario.CurrentFaction.Reputation, "）" });
-                    this.chaotinggongxianduText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.chaotinggongxiandu, " •升官所需", Session.Current.Scenario.CurrentFaction.shengguanxuyaogongxiandu });
-                    this.CityCountText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.CityCount, " •升官所需", Session.Current.Scenario.CurrentFaction.shengguanxuyaochengchi });
-
-                    this.FactionText.Text = string.Concat(new object[] { Session.Current.Scenario.CurrentFaction.Name, " • ", Session.Current.Scenario.CurrentFaction.TotalTechniquePoint, });
-
-                    var techniqueId = Session.Current.Scenario.CurrentFaction.UpgradingTechnique;
-                    if (techniqueId >= 0 && Session.Current.Scenario.GameCommonData.AllTechniques.TryGetValue(techniqueId, out var technique))
+                    int population = currentFaction.Population;
+                    if (reset || population != lastPopulation)
                     {
-                        FactionTechText.Text = $"{technique.Name}•余{Session.Current.Scenario.CurrentFaction.UpgradingDaysLeft * Session.Parameters.DayInTurn}天";
+                        lastPopulation = population;
+                        this.PopulationText.Text = population.ToString();
+                    }
+
+                    long army = currentFaction.Army;
+                    if (reset || army != lastArmy)
+                    {
+                        lastArmy = army;
+                        this.ArmyText.Text = army.ToString();
+                    }
+
+                    int fund = currentFaction.Fund;
+                    if (reset || fund != lastFund)
+                    {
+                        lastFund = fund;
+                        this.FundText.Text = fund.ToString();
+                    }
+
+                    long food = currentFaction.Food;
+                    bool foodWan = food > 10000;
+                    long foodDisplay = foodWan ? food / 10000 : food;
+                    if (reset || foodWan != lastFoodWan || foodDisplay != lastFoodDisplay)
+                    {
+                        lastFoodWan = foodWan;
+                        lastFoodDisplay = foodDisplay;
+                        this.FoodText.Text = foodWan ? $"{foodDisplay}万" : foodDisplay.ToString();
+                    }
+
+                    string guanjue = currentFaction.guanjuezifuchuan;
+                    int rep = currentFaction.Reputation;
+                    if (reset || rep != lastReputation || guanjue != lastGuanjue)
+                    {
+                        lastReputation = rep;
+                        lastGuanjue = guanjue;
+                        this.guanjuezifuchuanText.Text = $"{guanjue}（势力声望：{rep}）";
+                    }
+
+                    int gongxian = currentFaction.chaotinggongxiandu;
+                    int needGongxian = currentFaction.shengguanxuyaogongxiandu;
+                    if (reset || gongxian != lastGongxian || needGongxian != lastNeedGongxian)
+                    {
+                        lastGongxian = gongxian;
+                        lastNeedGongxian = needGongxian;
+                        this.chaotinggongxianduText.Text = $"{gongxian} •升官所需{needGongxian}";
+                    }
+
+                    int cityCount = currentFaction.CityCount;
+                    int needCity = currentFaction.shengguanxuyaochengchi;
+                    if (reset || cityCount != lastCityCount || needCity != lastNeedCity)
+                    {
+                        lastCityCount = cityCount;
+                        lastNeedCity = needCity;
+                        this.CityCountText.Text = $"{cityCount} •升官所需{needCity}";
+                    }
+
+                    string factionName = currentFaction.Name;
+                    int techPoint = currentFaction.TotalTechniquePoint;
+                    if (reset || techPoint != lastTechPoint || factionName != lastFactionName)
+                    {
+                        lastTechPoint = techPoint;
+                        lastFactionName = factionName;
+                        this.FactionText.Text = $"{factionName} • {techPoint}";
+                    }
+
+                    int techniqueId = currentFaction.UpgradingTechnique;
+                    int daysLeft = currentFaction.UpgradingDaysLeft * Session.Parameters.DayInTurn;
+                    if (reset || techniqueId != lastUpgradingTech || daysLeft != lastUpgradingDays)
+                    {
+                        lastUpgradingTech = techniqueId;
+                        lastUpgradingDays = daysLeft;
+                        if (techniqueId >= 0 && scenario.GameCommonData.AllTechniques.TryGetValue(techniqueId, out var technique))
+                        {
+                            this.FactionTechText.Text = $"{technique.Name}•余{daysLeft}天";
+                        }
+                        else
+                        {
+                            this.FactionTechText.Text = string.Empty;
+                        }
                     }
                 }
                 else
                 {
-                    this.FactionText.Text = Session.Current.Scenario.CurrentFaction.Name;
+                    this.FactionTechText.Text = string.Empty;
+                    this.FactionText.Text = currentFaction.Name;
                 }
+            }
+            else
+            {
+                this.FactionTechText.Text = string.Empty;
             }
         }
 

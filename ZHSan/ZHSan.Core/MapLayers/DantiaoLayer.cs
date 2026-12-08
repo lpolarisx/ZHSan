@@ -272,7 +272,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
 
         void PlanNext()
         {
-            if (round >= 2 && TryPlanSpecial()) return;
+            if (round >= 2 && round != lastSpecialRound && TryPlanSpecial())
+            {
+                lastSpecialRound = round;
+                return;
+            }
 
             var distance = Math.Abs(left.X - right.X);
 
@@ -446,8 +450,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
 
         int tauntCount, feintCount, restCount;
         int loggedRound;    //评书里已写过回合数的回合，同一回合后面的招式不再重复
+        int lastSpecialRound = -1;  //上一次触发演义招式的回合，避免连续触发不交手
         readonly HashSet<DantiaoGeneral> roared = new HashSet<DantiaoGeneral>();
         readonly HashSet<DantiaoGeneral> desperateTried = new HashSet<DantiaoGeneral>();  //每人只判定一次是否死战
+        readonly Dictionary<DantiaoGeneral, int> boutWins = new Dictionary<DantiaoGeneral, int>();  //每人已胜出的段数，用于接棒回气递减
 
         bool TryPlanSpecial()
         {
@@ -472,8 +478,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                     return true;
                 }
 
-                //智力低、勇猛高的更爱骂阵
-                if (tauntCount < 2 && rng.NextDouble() < 0.04 + p.Braveness * 0.006 + (70 - p.Intelligence) * 0.001)
+                //整场单挑最多骂阵一次，性急勇猛、智力较低的才容易骂阵
+                if (round >= 4 && tauntCount < 1 && b.Rage == 0 && rng.NextDouble() < DantiaoRules.TauntChance(a))
                 {
                     PlanTaunt(a, b);
                     return true;
@@ -1516,7 +1522,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
         }
 
         /// <summary>
-        /// 援将接棒：记下上一段交手，换他上场，不停顿直接接着厮杀
+        /// 援将接棒：记下上一段交手，换他上场，胜者趁隙调息回气，不停顿直接接着厮杀
         /// </summary>
         void PlanTakeOver(DantiaoGeneral victim, DantiaoGeneral enemy, DantiaoGeneral helper, bool rescued)
         {
@@ -1525,6 +1531,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                 CommitBout(victim == left ? 5 : 6, rescued);
                 if (victim == left) left = helper; else right = helper;
                 ResetBout();
+                RecoverAfterBout(enemy);
                 Log(T("接棒", "救", helper.Name, "敌", enemy.Name));
                 //边打边说，不为台词停下
                 Speak(enemy, T("接棒.敌台词"), 1.6f);
@@ -1532,6 +1539,27 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                 finished = false;
             });
             PlanMelee();
+        }
+
+        /// <summary>
+        /// 胜者迎战接棒援将前，体力按连战场次保底恢复（首场胜后80%，次场65%），伤势（生命）不变
+        /// </summary>
+        void RecoverAfterBout(DantiaoGeneral winner)
+        {
+            boutWins.TryGetValue(winner, out var wins);
+            wins++;
+            boutWins[winner] = wins;
+
+            var floor = DantiaoRules.RelayStaminaFloor(wins);
+            var gained = floor - winner.Stamina;
+            if (gained > 0f)
+            {
+                winner.Stamina = floor;
+                if (gained >= 5f)
+                {
+                    Log(T("接棒.回气", "敌", winner.Name));
+                }
+            }
         }
 
         /// <summary>
@@ -1683,14 +1711,16 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
         }
 
         /// <summary>
-        /// 援将接棒后是新的一段交手，回合数和骂阵、诈败等次数从头算
+        /// 援将接棒后是新的一段交手，回合数和诈败、歇马等次数从头算（骂阵整场限一次不重置），并清除前一场的激怒状态
         /// </summary>
         void ResetBout()
         {
             round = 0;
             loggedRound = 0;
-            tauntCount = feintCount = restCount = 0;
+            lastSpecialRound = -1;
+            feintCount = restCount = 0;
             persuadeAttempts = 0;
+            left.Rage = right.Rage = 0;
             Result = 0;
         }
 

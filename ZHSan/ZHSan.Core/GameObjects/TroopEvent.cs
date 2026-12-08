@@ -18,6 +18,16 @@ namespace GameObjects
         private EventManager eventManager = EventManager.Instance;
 
         /// <summary>
+        /// 可重复战斗事件对同一部队的冷却天数（1个月）
+        /// </summary>
+        public const int SameEventCooldownDays = 30;
+
+        /// <summary>
+        /// 同一部队连续触发任意战斗事件的最小间隔天数
+        /// </summary>
+        public const int GlobalEventCooldownDays = 5;
+
+        /// <summary>
         /// 已发生过
         /// </summary>
         [DataMember]
@@ -195,10 +205,34 @@ namespace GameObjects
                 Troop troopByPositionNoCheck;
                 Happened = true;
 
+                int currentDay = Session.Current.Scenario.Date.DayIndex;
+                self.LastAnyTroopEventDay = currentDay;
+                self.LastTroopEventDay[ID] = currentDay;
+
                 var list = new List<Troop>();
+                void TrackAffected(Troop affected)
+                {
+                    if (affected != null && !list.Contains(affected))
+                    {
+                        list.Add(affected);
+                    }
+                }
+
+                bool AlreadyAppliedToSelf(EventEffect areaEffect)
+                {
+                    foreach (var se in SelfEffects)
+                    {
+                        if (se.ID == areaEffect.ID || (se.KindId != 100 && se.KindId == areaEffect.KindId))
+                        {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
                 if (SelfEffects.Count > 0)
                 {
-                    list.Add(self);
+                    TrackAffected(self);
                     foreach (var effect in SelfEffects)
                     {
                         effect.ApplyEffect(self.Leader);
@@ -208,13 +242,11 @@ namespace GameObjects
                 foreach (var person in effectPersons)
                 {
                     var effectPerson = person.EffectPerson;
-                    var locationTroop = effectPerson.LocationTroop;
+                    var locationTroop = effectPerson?.LocationTroop;
+                    if (locationTroop == null || locationTroop.Destroyed) continue;
 
                     person.Effect.ApplyEffect(effectPerson);
-                    if (locationTroop != null && !list.Contains(locationTroop))
-                    {
-                        list.Add(locationTroop);
-                    }
+                    TrackAffected(locationTroop);
                 }
 
                 var list2 = new List<TroopEffectArea>();
@@ -257,7 +289,7 @@ namespace GameObjects
                         if (self.BelongedFaction.IsPositionKnown(point))
                         {
                             troopByPositionNoCheck = Session.Current.Scenario.GetTroopByPositionNoCheck(point);
-                            if (troopByPositionNoCheck != null)
+                            if (troopByPositionNoCheck != null && !troopByPositionNoCheck.Destroyed)
                             {
                                 switch (area.Kind)
                                 {
@@ -265,13 +297,16 @@ namespace GameObjects
                                         if (!self.IsFriendly(troopByPositionNoCheck.BelongedFaction))
                                         {
                                             area.Effect.ApplyEffect(troopByPositionNoCheck.Leader);
+                                            TrackAffected(troopByPositionNoCheck);
                                         }
                                         break;
 
                                     case EffectAreaKind.视野友军:
                                         if (self.IsFriendly(troopByPositionNoCheck.BelongedFaction))
                                         {
+                                            if (troopByPositionNoCheck == self && AlreadyAppliedToSelf(area.Effect)) break;
                                             area.Effect.ApplyEffect(troopByPositionNoCheck.Leader);
+                                            TrackAffected(troopByPositionNoCheck);
                                         }
                                         break;
                                 }
@@ -286,7 +321,7 @@ namespace GameObjects
                         if (self.BelongedFaction.IsPositionKnown(point))
                         {
                             troopByPositionNoCheck = Session.Current.Scenario.GetTroopByPositionNoCheck(point);
-                            if (troopByPositionNoCheck != null)
+                            if (troopByPositionNoCheck != null && !troopByPositionNoCheck.Destroyed)
                             {
                                 switch (area.Kind)
                                 {
@@ -294,13 +329,16 @@ namespace GameObjects
                                         if (!self.IsFriendly(troopByPositionNoCheck.BelongedFaction))
                                         {
                                             area.Effect.ApplyEffect(troopByPositionNoCheck.Leader);
+                                            TrackAffected(troopByPositionNoCheck);
                                         }
                                         break;
 
                                     case EffectAreaKind.八格友军:
                                         if (self.IsFriendly(troopByPositionNoCheck.BelongedFaction))
                                         {
+                                            if (troopByPositionNoCheck == self && AlreadyAppliedToSelf(area.Effect)) break;
                                             area.Effect.ApplyEffect(troopByPositionNoCheck.Leader);
+                                            TrackAffected(troopByPositionNoCheck);
                                         }
                                         break;
                                 }
@@ -318,7 +356,7 @@ namespace GameObjects
                             continue;
                         }
                         troopByPositionNoCheck = Session.Current.Scenario.GetTroopByPositionNoCheck(point);
-                        if (troopByPositionNoCheck != null)
+                        if (troopByPositionNoCheck != null && !troopByPositionNoCheck.Destroyed)
                         {
                             switch (area.Kind)
                             {
@@ -326,13 +364,16 @@ namespace GameObjects
                                     if (!self.IsFriendly(troopByPositionNoCheck.BelongedFaction))
                                     {
                                         area.Effect.ApplyEffect(troopByPositionNoCheck.Leader);
+                                        TrackAffected(troopByPositionNoCheck);
                                     }
                                     break;
 
                                 case EffectAreaKind.攻击范围友军:
                                     if (self.IsFriendly(troopByPositionNoCheck.BelongedFaction))
                                     {
+                                        if (troopByPositionNoCheck == self && AlreadyAppliedToSelf(area.Effect)) break;
                                         area.Effect.ApplyEffect(troopByPositionNoCheck.Leader);
+                                        TrackAffected(troopByPositionNoCheck);
                                     }
                                     break;
                             }
@@ -342,7 +383,10 @@ namespace GameObjects
                 
                 foreach (var troop in list)
                 {
-                    Troop.CheckTroopRout(troop);
+                    if (!troop.Destroyed)
+                    {
+                        Troop.CheckTroopRout(troop);
+                    }
                 }
             }
         }
@@ -354,18 +398,34 @@ namespace GameObjects
 
         public bool CheckTroop(Troop troop)
         {
+            if (troop == null || troop.Destroyed) return false;
+
             if (!this.Happened || this.Repeatable)
             {
                 if (!((this.AfterHappenedEvent == null) || this.AfterHappenedEvent.Happened))
                 {
                     return false;
                 }
+                if (LaunchPerson != null && !troop.Persons.Contains(LaunchPerson))
+                {
+                    return false;
+                }
+
+                int currentDay = Session.Current.Scenario.Date.DayIndex;
+                if (troop.LastAnyTroopEventDay != int.MinValue && currentDay - troop.LastAnyTroopEventDay < GlobalEventCooldownDays)
+                {
+                    return false;
+                }
+                if (Repeatable && troop.LastTroopEventDay.TryGetValue(ID, out int lastDay) && currentDay - lastDay < SameEventCooldownDays)
+                {
+                    return false;
+                }
+
                 if (!GameObject.GetChance(this.HappenChance))
                 {
                     return false;
                 }
 
-                if (LaunchPerson == null || troop.Persons.Contains(LaunchPerson))
                 {
                     if (!CheckCondition(troop)) return false;
 

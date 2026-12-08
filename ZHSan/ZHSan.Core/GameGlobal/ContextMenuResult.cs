@@ -49,14 +49,17 @@ namespace GameGlobal
         Internal_Facility_Build,
         Internal_Facility_Demolish,
         Internal_Facility_StopBuilding,//停止建设
+        Internal_Facility_RushBuild,//急建完工
         Internal_Trade_BuyFood,
         Internal_Trade_SellFood,
         Internal_Expand,
+        Internal_EmergencyRepair,//紧急抢修城防
         Military_Campaign,
         Military_CampaignAuto,
         Military_Transfer, //运兵
         Military_Troopership,
         Military_Training,
+        Military_Feast,//战时犒赏三军
         Military_New,
         Military_Recruitment,
         Military_Merge,

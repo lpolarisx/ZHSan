@@ -9,7 +9,7 @@ public class InfluenceKind4020 : InfluenceKind
     {
         if (person.LocationTroop != null)
         {
-            person.LocationTroop.StuntArchitectureDamageRate += influence.GetFloatParam();
+            person.LocationTroop.StuntArchitectureDamageRate += influence.GetFloatParam() - 1f;
         }
     }
 
@@ -17,7 +17,7 @@ public class InfluenceKind4020 : InfluenceKind
     {
         if (person.LocationTroop != null)
         {
-            person.LocationTroop.StuntArchitectureDamageRate -= influence.GetFloatParam();
+            person.LocationTroop.StuntArchitectureDamageRate -= influence.GetFloatParam() - 1f;
         }
     }
 }

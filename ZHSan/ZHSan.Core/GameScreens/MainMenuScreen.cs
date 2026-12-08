@@ -1575,10 +1575,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             nstDianNaoZiJing1 = new NumericSetTextureF(0, 10, 10, null, new Vector2(left2 + leftPlus2, heightBase + height * 0f), true)
             {
-                FloatNum = 1,
+                FloatNum = 2,
                 DisNumber = false,
                 NowNumber = 10,
-                Unit = 0.1f
+                Unit = 0.05f
             };
 
             nstDianNaoZiJing2 = new NumericSetTextureF(0, 1, 1, null, new Vector2(left2 + leftPlus3, heightBase + height * 0f), true)
@@ -1591,10 +1591,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             nstDianNaoLiangCao1 = new NumericSetTextureF(0, 10, 10, null, new Vector2(left2 + leftPlus2, heightBase + height * 0.5f), true)
             {
-                FloatNum = 1,
+                FloatNum = 2,
                 DisNumber = false,
                 NowNumber = 10,
-                Unit = 0.1f
+                Unit = 0.05f
             };
 
             nstDianNaoLiangCao2 = new NumericSetTextureF(0, 1, 1, null, new Vector2(left2 + leftPlus3, heightBase + height * 0.5f), true)
@@ -2423,7 +2423,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (Platform.PlatFormType == PlatFormType.Win || Platform.PlatFormType == PlatFormType.Desktop || Platform.PlatFormType == PlatFormType.UWP && !Platform.IsMobile)
             {
-                CacheManager.Draw(@"Content\Textures\Resources\MouseArrow\Normal.png", InputManager.Position, null, Color.White, SpriteEffects.None, Vector2.One, 0f);
+                if (!Platform.Current.ApplyHardwareCursor(@"Content\Textures\Resources\MouseArrow\Normal.png"))
+                {
+                    CacheManager.Draw(@"Content\Textures\Resources\MouseArrow\Normal.png", InputManager.Position, null, Color.White, SpriteEffects.None, Vector2.One, 0f);
+                }
             }
         }
 
@@ -2623,8 +2626,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 case Difficulty.beginner:
 
-                    this.nstDianNaoZiJing1.NowNumber = 0.7f;
-                    this.nstDianNaoLiangCao1.NowNumber = 0.7f;
+                    this.nstDianNaoZiJing1.NowNumber = 0.85f;
+                    this.nstDianNaoLiangCao1.NowNumber = 0.85f;
                     this.nstDianNaoShangHai1.NowNumber = 0.7f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 0.7f;
                     this.nstDianNaoFangYu1.NowNumber = 0.7f;
@@ -2672,7 +2675,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     break;
                 case Difficulty.easy:
 
-                    this.nstDianNaoZiJing1.NowNumber = 1.2f;
+                    this.nstDianNaoZiJing1.NowNumber = 1.05f;
                     this.nstDianNaoLiangCao1.NowNumber = 1.0f;
                     this.nstDianNaoShangHai1.NowNumber = 1.0f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.0f;
@@ -2721,8 +2724,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 case Difficulty.normal:
 
-                    this.nstDianNaoZiJing1.NowNumber = 1.6f;
-                    this.nstDianNaoLiangCao1.NowNumber = 1.4f;
+                    this.nstDianNaoZiJing1.NowNumber = 1.35f;
+                    this.nstDianNaoLiangCao1.NowNumber = 1.25f;
                     this.nstDianNaoShangHai1.NowNumber = 1.1f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.0f;
                     this.nstDianNaoFangYu1.NowNumber = 1.1f;
@@ -2732,8 +2735,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.nstDianNaoBuDuiJingYan1.NowNumber = 2.5f;
                     this.nstDianNaoKangJi1.NowNumber = 0f;
                     this.nstDianNaoKangWei1.NowNumber = 0f;
-                    this.nstDianNaoZiJing2.NowNumber = 0.05f;
-                    this.nstDianNaoLiangCao2.NowNumber = 0.03f;
+                    this.nstDianNaoZiJing2.NowNumber = 0.02f;
+                    this.nstDianNaoLiangCao2.NowNumber = 0.015f;
                     this.nstDianNaoShangHai2.NowNumber = 0.005f;
                     this.nstDianNaoBuDuiGongJi2.NowNumber = 0.0f;
                     this.nstDianNaoFangYu2.NowNumber = 0.01f;
@@ -2773,8 +2776,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 case Difficulty.hard:
 
-                    this.nstDianNaoZiJing1.NowNumber = 2.2f;
-                    this.nstDianNaoLiangCao1.NowNumber = 2.0f;
+                    this.nstDianNaoZiJing1.NowNumber = 1.75f;
+                    this.nstDianNaoLiangCao1.NowNumber = 1.6f;
                     this.nstDianNaoShangHai1.NowNumber = 1.5f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.2f;
                     this.nstDianNaoFangYu1.NowNumber = 1.5f;
@@ -2784,8 +2787,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.nstDianNaoBuDuiJingYan1.NowNumber = 3.5f;
                     this.nstDianNaoKangJi1.NowNumber = 0f;
                     this.nstDianNaoKangWei1.NowNumber = 0f;
-                    this.nstDianNaoZiJing2.NowNumber = 0.05f;
-                    this.nstDianNaoLiangCao2.NowNumber = 0.05f;
+                    this.nstDianNaoZiJing2.NowNumber = 0.03f;
+                    this.nstDianNaoLiangCao2.NowNumber = 0.025f;
                     this.nstDianNaoShangHai2.NowNumber = 0.02f;
                     this.nstDianNaoBuDuiGongJi2.NowNumber = 0.0f;
                     this.nstDianNaoFangYu2.NowNumber = 0.05f;
@@ -2825,8 +2828,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 case Difficulty.veryhard:
 
-                    this.nstDianNaoZiJing1.NowNumber = 3.2f;
-                    this.nstDianNaoLiangCao1.NowNumber = 3.0f;
+                    this.nstDianNaoZiJing1.NowNumber = 2.3f;
+                    this.nstDianNaoLiangCao1.NowNumber = 2.1f;
                     this.nstDianNaoShangHai1.NowNumber = 3.0f;
                     this.nstDianNaoBuDuiGongJi1.NowNumber = 1.5f;
                     this.nstDianNaoFangYu1.NowNumber = 3.0f;
@@ -2836,8 +2839,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.nstDianNaoBuDuiJingYan1.NowNumber = 4.0f;
                     this.nstDianNaoKangJi1.NowNumber = 0f;
                     this.nstDianNaoKangWei1.NowNumber = 0f;
-                    this.nstDianNaoZiJing2.NowNumber = 0.05f;
-                    this.nstDianNaoLiangCao2.NowNumber = 0.05f;
+                    this.nstDianNaoZiJing2.NowNumber = 0.04f;
+                    this.nstDianNaoLiangCao2.NowNumber = 0.035f;
                     this.nstDianNaoShangHai2.NowNumber = 0.05f;
                     this.nstDianNaoBuDuiGongJi2.NowNumber = 0.02f;
                     this.nstDianNaoFangYu2.NowNumber = 0.2f;
@@ -2874,6 +2877,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.AIEncircleVar = 0;
 
                     break;
+
+                case Difficulty.custom:
+                    Session.globalVariablesTemp.GameDifficulty = "custom";
+                    break;
             }
             //doNotSetDifficultyToCustom = false;
         }
@@ -2883,6 +2890,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             //if (!doNotSetDifficultyToCustom)
             //{
             changeDifficultySelection(Difficulty.custom);
+            Session.globalVariablesTemp.GameDifficulty = "custom";
             //}
         }
 
@@ -3876,7 +3884,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                         float origin = (float)nst.NowNumber;
                         nst.Update(Vector2.Zero, ref nstValue);
-                        if (origin != nstValue)
+                        if (nst.ChangedByInput && origin != nstValue)
                         {
                             setDifficultyToCustom(null, null);
                         }
@@ -4880,7 +4888,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (Platform.PlatFormType == PlatFormType.Win || Platform.PlatFormType == PlatFormType.Desktop || Platform.PlatFormType == PlatFormType.UWP && !Platform.IsMobile)
             {
-                CacheManager.DrawAvatar(@"Content\Textures\Resources\MouseArrow\Normal.png", InputManager.Position, Color.White * alpha, 1f);
+                if (!Platform.Current.ApplyHardwareCursor(@"Content\Textures\Resources\MouseArrow\Normal.png"))
+                {
+                    CacheManager.DrawAvatar(@"Content\Textures\Resources\MouseArrow\Normal.png", InputManager.Position, Color.White * alpha, 1f);
+                }
             }
 
             //var str = @"Content/Textures/GameComponents/tupianwenzi/Data/tupian/TruceDiplomaticRelation.jpg";

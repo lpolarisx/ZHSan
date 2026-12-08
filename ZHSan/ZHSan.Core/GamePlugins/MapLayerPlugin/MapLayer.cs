@@ -77,9 +77,12 @@ namespace MapLayerPlugin
         private bool Hastroops()
         {
             var player = Session.Current.Scenario.CurrentPlayer;
-            var troops = player?.Troops.Where(t => !t.Operated).ToList() ?? new List<Troop>();
-            
-            return troops.Count > 0;
+            if (player == null) return false;
+            foreach (var t in player.Troops)
+            {
+                if (!t.Operated) return true;
+            }
+            return false;
         }
 
         private void screen_OnMouseLeftUP(Point position)

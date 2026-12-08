@@ -357,8 +357,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.CurrentArchitecture.StopBuildingFacility();
                     break;
 
+                case ContextMenuResult.Internal_Facility_RushBuild:
+                    ArchitectureDetailDialog.ShowRushBuildConfirm(this.CurrentArchitecture, null, standalone: true);
+                    break;
+
                 case ContextMenuResult.Internal_Trade_BuyFood:
                     this.Plugins.NumberInputerPlugin.SetMax(this.CurrentArchitecture.Fund);
+                    this.Plugins.NumberInputerPlugin.SetUnit($"金(1:{this.CurrentArchitecture.CurrentBuyFoodMultiple}粮)");
                     this.Plugins.NumberInputerPlugin.SetMapPosition(ShowPosition.Center);
                     this.Plugins.NumberInputerPlugin.SetDepthOffset(-0.01f);
                     if (function == null)
@@ -374,6 +379,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 case ContextMenuResult.Internal_Trade_SellFood:
                     this.Plugins.NumberInputerPlugin.SetMax(this.CurrentArchitecture.Food);
+                    this.Plugins.NumberInputerPlugin.SetUnit($"粮({this.CurrentArchitecture.CurrentSellFoodDivisor}:1金)");
                     this.Plugins.NumberInputerPlugin.SetMapPosition(ShowPosition.Center);
                     this.Plugins.NumberInputerPlugin.SetDepthOffset(-0.01f);
                     if (function2 == null)
@@ -389,6 +395,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 case ContextMenuResult.Internal_Expand:
 
                     this.screenManager.ArchitectureExpand();
+                    break;
+
+                case ContextMenuResult.Internal_EmergencyRepair:
+                    ArchitectureDetailDialog.ShowEmergencyRepairConfirm(this.CurrentArchitecture, null, standalone: true);
                     break;
 
                 case ContextMenuResult.Military_CampaignAuto://自动出征
@@ -449,6 +459,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Work, FrameFunction.Architecture_WorkingList, true, true, true, true, CurrentArchitecture.Persons, CurrentArchitecture.GetTrainingPersons(), "训练", "训练");
 
 
+                    break;
+
+                case ContextMenuResult.Military_Feast:
+                    ArchitectureDetailDialog.ShowWartimeFeastConfirm(this.CurrentArchitecture, null, standalone: true);
                     break;
 
                 case ContextMenuResult.Military_Transfer://运输编队
@@ -1173,7 +1187,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     break;
 
                 case ContextMenuResult.TroopMorph:
-                    this.CurrentTroop.Morph();
+                    if (this.CurrentTroop != null && this.CurrentTroop.IsEngineerUnit)
+                    {
+                        EngineerConstructDialog.Show(this.CurrentTroop);
+                    }
+                    else
+                    {
+                        this.CurrentTroop.Morph();
+                    }
                     break;
 
                 case ContextMenuResult.TroopOccupy:

@@ -21,13 +21,15 @@ public class InfluenceKind3020 : InfluenceKind
         var rate = influence.GetFloatParam();
         if (!arch.IsFundIncomeEnough || !arch.IsFundIncomeEnoughWithoutAIBonus)
         {
-            return 45.0 + Math.Clamp(rate * 65.0, 0.0, 45.0);
+            return 48.0 + Math.Clamp(rate * 65.0, 0.0, 45.0);
         }
         var fundRatio = Math.Clamp((double)arch.Fund / Math.Max(1, arch.FundCeiling), 0.0, 1.0);
         var need = (1.0 - Math.Sqrt(fundRatio)) * 16.0 + 10.0 + (arch.IsFundEnough ? 0.0 : 12.0) + (arch.IsFundAbundant ? 0.0 : 6.0);
         var incomeScale = Math.Clamp(arch.ExpectedFundWithoutAIBonus / 4000.0, 0.5, 1.8);
         var rateScale = Math.Clamp(rate / 0.1, 0.5, 6.0);
+        // 尚无基础市集时给予保底经济建设加分，避免前线在0商税设施时被望楼/军营完全压制
+        var foundationBonus = arch.Kind.HasCommerce && arch.GetFacilityKindCount(20) == 0 ? 22.0 : 0.0;
         // 前线/后方权重由 CommonData 的 AIBuildConditionWeight 统一控制，这里不再重复折减
-        return Math.Clamp(need * incomeScale * rateScale * 0.6, 5.0, 75.0);
+        return Math.Clamp(need * incomeScale * rateScale * 0.6 + foundationBonus, 5.0, 85.0);
     }
 }

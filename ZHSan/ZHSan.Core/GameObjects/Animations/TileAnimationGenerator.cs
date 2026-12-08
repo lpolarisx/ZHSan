@@ -41,19 +41,23 @@ public class TileAnimationGenerator
         this.TileAnimations.Clear();
     }
 
+    private readonly List<int> finishedKeys = new List<int>();
+
     public void ClearFinishedAnimation()
     {
-        List<TileAnimation> list = new List<TileAnimation>();
-        foreach (TileAnimation animation in this.TileAnimations.Values)
+        if (this.TileAnimations.Count == 0) return;
+
+        finishedKeys.Clear();
+        foreach (var pair in this.TileAnimations)
         {
-            if (!animation.Drawing)
+            if (!pair.Value.Drawing)
             {
-                list.Add(animation);
+                finishedKeys.Add(pair.Key);
             }
         }
-        foreach (TileAnimation animation in list)
+        for (int i = 0; i < finishedKeys.Count; i++)
         {
-            this.TileAnimations.Remove(animation.GetHashCode());
+            this.TileAnimations.Remove(finishedKeys[i]);
         }
     }
 

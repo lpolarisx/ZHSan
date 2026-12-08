@@ -1,10 +1,10 @@
-using System.Linq;
+using GameObjects.FactionDetail;
 using System.Runtime.Serialization;
 
 namespace GameObjects.Conditions.ConditionKindPack;
 
 /// <summary>
-/// 势力内没有任何城池拥有指定地域资源（Parameter=资源种类Id）
+/// 势力内没有任何城池已开发指定地域资源（Parameter=资源种类Id）
 /// </summary>
 [DataContract]
 public class ConditionKind3225 : ConditionKind
@@ -13,6 +13,6 @@ public class ConditionKind3225 : ConditionKind
     {
         var resourceKindId = condition.GetIntParam();
 
-        return !faction.Architectures.Any(arch => arch.ResourceKinds.ContainsKey(resourceKindId));
+        return !ResourceTradeHelper.FactionHasResource(faction, resourceKindId);
     }
 }

@@ -136,8 +136,16 @@ namespace CreateTroopPlugin
                 }
             }
 
-            this.zijin = 0;
-            this.CreatingTroop.zijin = 0;
+            if (this.CreatingMilitary != null && this.CreatingMilitary.IsEngineerUnit)
+            {
+                int defaultCarry = Math.Min(this.CreatingMilitary.zijinzuidazhi, GameObjects.TroopDetail.EngineerBlueprint.DefaultCarryFund);
+                this.zijin = Math.Min(this.CreatingArchitecture.Fund, defaultCarry);
+            }
+            else
+            {
+                this.zijin = 0;
+            }
+            this.CreatingTroop.zijin = this.zijin;
 
             var followedLeader = CreatingMilitary.FollowedLeader;
             var leader = CreatingMilitary.Leader;
@@ -414,20 +422,16 @@ namespace CreateTroopPlugin
                 }
                 if ( (this.CreatingMilitary != null) && (this.CreatingPersons != null))
                 {
-                    /*
-                    if (this.CreatingArchitecture.Fund  >= this.CreatingTroop.Army.zijinzuidazhi)
+                    int maxFund = Math.Min(this.CreatingArchitecture.Fund, this.CreatingTroop.Army.zijinzuidazhi);
+                    if (maxFund <= 0)
                     {
-                        this.zijin = this.CreatingTroop.Army.zijinzuidazhi;
-                        this.CreatingTroop.zijin = this.CreatingTroop.Army.zijinzuidazhi;
+                        this.zijin = 0;
                     }
-                    else
+                    else if (this.zijin > maxFund)
                     {
-                        this.zijin = this.CreatingArchitecture.Fund;
-                        this.CreatingTroop.zijin = this.CreatingArchitecture.Fund;
-
-                    }*/
+                        this.zijin = maxFund;
+                    }
                     this.CreatingTroop.zijin = this.zijin;
-
                 }
                 /*
                 if (this.shezhizijin)
@@ -441,7 +445,7 @@ namespace CreateTroopPlugin
                 this.LeaderButtonEnabled = (this.CreatingPersons != null) && (this.CreatingPersons.Count > 1);
                 this.CreateButtonEnabled = ((this.CreatingTroop.PersonCount > 0) && (this.CreatingTroop.Leader != null)) && (this.CreatingTroop.Army != null);
                 this.RationButtonEnabled = this.CreateButtonEnabled;
-                this.zijinButtonEnabled = this.CreateButtonEnabled && this.CreatingTroop.IsTransport;
+                this.zijinButtonEnabled = this.CreateButtonEnabled && (this.CreatingTroop.IsTransport || this.CreatingTroop.Army.zijinzuidazhi > 0);
                 this.TroopNameText.Text = this.CreatingTroop.DisplayName;
                 foreach (LabelText text in this.LabelTexts)
                 {
@@ -1015,6 +1019,8 @@ namespace CreateTroopPlugin
 
         private void Setzijin()
         {
+            this.NumberInputerPlugin.SetScale(1);
+            this.NumberInputerPlugin.SetUnit("金");
             this.NumberInputerPlugin.SetMax((this.CreatingArchitecture.Fund  < this.CreatingTroop.Army.zijinzuidazhi) ?  this.CreatingArchitecture.Fund: this.CreatingTroop.Army.zijinzuidazhi);
             this.NumberInputerPlugin.SetDepthOffset(-0.01f);
             this.NumberInputerPlugin.SetMapPosition(ShowPosition.Center);

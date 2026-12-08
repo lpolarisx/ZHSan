@@ -96,7 +96,8 @@ public class Information : GameObject
         var troop = Session.Current.Scenario.GetTroopByPosition(point);
 
         if (troop != null && troop.Status == TroopStatus.Ambushing
-            && (BelongedArchitecture != null && !BelongedArchitecture.IsFriendlyWithoutTruce(troop.BelongedFaction) || (BelongedFaction != null && !BelongedArchitecture.IsFriendlyWithoutTruce(troop.BelongedFaction))))
+            && ((BelongedArchitecture != null && !BelongedArchitecture.IsFriendlyWithoutTruce(troop.BelongedFaction))
+                || (BelongedFaction != null && !BelongedFaction.IsFriendlyWithoutTruce(troop.BelongedFaction))))
         {
             DetectAmbush(troop);
         }

@@ -908,9 +908,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             this.rows.Widgets.Clear();
             this.rowWidgets.Clear();
+            int rowIndex = 0;
             foreach (T item in this.visibleItems.Skip(this.page * PageSize).Take(PageSize))
             {
-                this.rows.Widgets.Add(this.CreateRow(item));
+                this.rows.Widgets.Add(this.CreateRow(item, rowIndex++));
             }
             if (this.visibleItems.Count == 0)
             {
@@ -929,8 +930,32 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.RefreshRowLooks();
         }
 
+        private bool IsRowVisible(int rowIndex)
+        {
+            int scrollY = this.listViewer.ScrollPosition.Y;
+            int viewHeight = this.listViewer.Height ?? this.listViewerHeight;
+            int rowTop = rowIndex * RowHeight;
+            int rowBottom = rowTop + RowHeight;
+            return rowBottom >= scrollY - RowHeight && rowTop <= scrollY + viewHeight + RowHeight;
+        }
+
+        private static void AttachViewportCheck(Widget widget, Func<bool> isVisible)
+        {
+            if (widget is Image img && img.Renderable is DiplomacyDialog.PortraitImage portrait)
+            {
+                portrait.IsVisible = isVisible;
+            }
+            else if (widget is Container container)
+            {
+                for (int i = 0; i < container.Widgets.Count; i++)
+                {
+                    AttachViewportCheck(container.Widgets[i], isVisible);
+                }
+            }
+        }
+
         // 一行：左边一条金色竖条（选中时显示），各列内容，底下一条分隔线
-        private Button CreateRow(T item)
+        private Button CreateRow(T item, int rowIndex)
         {
             var cells = new HorizontalStackPanel
             {
@@ -938,6 +963,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Padding = new Thickness(RowPaddingLeft, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
+            Func<bool> rowVisibleCheck = null;
             IReadOnlyList<InfoColumn<T>> columns = this.Columns;
             for (int i = 0; i < columns.Count; i++)
             {
@@ -953,6 +979,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     };
                     Widget cell = column.Cell(item, width);
                     cell.VerticalAlignment = VerticalAlignment.Center;
+                    rowVisibleCheck ??= () => this.IsRowVisible(rowIndex);
+                    AttachViewportCheck(cell, rowVisibleCheck);
                     holder.Widgets.Add(cell);
                     cells.Widgets.Add(holder);
                     continue;
@@ -1007,19 +1035,28 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         }
 
         // 文字比列宽长时截短，以省略号结尾，不压到后面的列上
-        private static string FitText(SpriteFontBase font, string text, int width)
+        internal static string FitText(SpriteFontBase font, string text, int width)
         {
             if (string.IsNullOrEmpty(text) || font.MeasureString(text).X <= width)
             {
                 return text;
             }
             const string Ellipsis = "…";
-            int length = text.Length - 1;
-            while (length > 0 && font.MeasureString(text.Substring(0, length) + Ellipsis).X > width)
+            int lo = 0;
+            int hi = text.Length - 1;
+            while (lo < hi)
             {
-                length--;
+                int mid = (lo + hi + 1) >> 1;
+                if (font.MeasureString(text.Substring(0, mid) + Ellipsis).X <= width)
+                {
+                    lo = mid;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
             }
-            return text.Substring(0, length) + Ellipsis;
+            return text.Substring(0, lo) + Ellipsis;
         }
 
         private static Panel CreateDivider()

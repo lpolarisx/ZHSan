@@ -2433,8 +2433,8 @@
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
                     "Combativity": 70,
-                    "Description": "攻击+1000%，100%火攻，暴击+30%，暴击致乱增加100%,暴击使敌士气-20。",
-                    "InfluencesString": "8051 8031 404 8021 8071",
+                    "Description": "攻击+200%，100%火攻，暴击+30%，暴击致乱增加100%，暴击使敌士气-20。",
+                    "InfluencesString": "4003 8031 404 8021 8071",
                     "ViewingHostile": false
                 }
             },
@@ -2451,8 +2451,8 @@
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
                     "Combativity": 70,
-                    "Description": "防御+1000%，不会被反击，攻击本回合所有可攻击到的部队，攻击+300%。伤兵每天自动恢复1个基本单位",
-                    "InfluencesString": "8061 388 387 4006 612",
+                    "Description": "防御+200%，不会被反击，攻击本回合所有可攻击到的部队，攻击+150%。伤兵每天自动恢复1个基本单位",
+                    "InfluencesString": "4013 388 387 4005 612",
                     "ViewingHostile": true
                 }
             },
@@ -2613,8 +2613,8 @@
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
                     "Combativity": 60,
-                    "Description": "致乱+100%，散射，暴击+30%，攻击力+300%，无误伤。",
-                    "InfluencesString": "8021 384 610 404 4006",
+                    "Description": "致乱+100%，散射，暴击+30%，攻击力+150%，无误伤。",
+                    "InfluencesString": "8021 384 610 404 4005",
                     "ViewingHostile": false
                 }
             },
@@ -2631,8 +2631,8 @@
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
                     "Combativity": 50,
-                    "Description": "贯穿，暴击+30%，致乱+40%，奋战，忽略敌方超出1600的防御力，攻击+300%。",
-                    "InfluencesString": "383 404 554 613 569 4006",
+                    "Description": "贯穿，暴击+30%，致乱+40%，奋战，忽略敌方超出1600的防御力，攻击+150%。",
+                    "InfluencesString": "383 404 554 613 569 4005",
                     "ViewingHostile": true
                 }
             },
@@ -2721,8 +2721,8 @@
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
                     "Combativity": 40,
-                    "Description": "防御+500%，攻击+600%，忽略敌方超出1600的防御力。",
-                    "InfluencesString": "8062 4007 569",
+                    "Description": "防御+150%，攻击+150%，忽略敌方超出1600的防御力。",
+                    "InfluencesString": "4015 4005 569",
                     "ViewingHostile": true
                 }
             },
@@ -2739,8 +2739,8 @@
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
                     "Combativity": 30,
-                    "Description": "攻击+400%，破杀，暴击+30%，20%火伤。",
-                    "InfluencesString": "8052 388 404 382",
+                    "Description": "攻击+100%，破杀，暴击+30%，20%火伤。",
+                    "InfluencesString": "4002 388 404 382",
                     "ViewingHostile": false
                 }
             },
@@ -2775,8 +2775,8 @@
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
                     "Combativity": 25,
-                    "Description": "防御+400%，暴击+30%，暴击致乱+40%。",
-                    "InfluencesString": "8063 404 554",
+                    "Description": "防御+150%，暴击+30%，暴击致乱+40%。",
+                    "InfluencesString": "4015 404 554",
                     "ViewingHostile": false
                 }
             },
@@ -2811,8 +2811,8 @@
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
                     "Combativity": 45,
-                    "Description": "防御+150%，攻击+300%，忽略敌方超出1600的防御力，旋风，会误伤。",
-                    "InfluencesString": "4015 4006 569 385",
+                    "Description": "防御+150%，攻击+150%，忽略敌方超出1600的防御力，旋风，会误伤。",
+                    "InfluencesString": "4015 4005 569 385",
                     "ViewingHostile": true
                 }
             },
@@ -2829,8 +2829,8 @@
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
                     "Combativity": 45,
-                    "Description": "防御+400%，暴击+60%，旋风，攻击加成60%，致乱+40%。",
-                    "InfluencesString": "8063 8012 385 565 554",
+                    "Description": "防御+200%，暴击+60%，旋风，攻击加成60%，致乱+40%。",
+                    "InfluencesString": "4013 8012 385 565 554",
                     "ViewingHostile": true
                 }
             },
@@ -2882,9 +2882,9 @@
                     "AttackDefaultString": 0,
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
-                    "Combativity": 20,
-                    "Description": "防御-20%，破杀，攻击力+300%，奋战",
-                    "InfluencesString": "428 388 4006 613",
+                    "Combativity": 30,
+                    "Description": "防御-20%，破杀，攻击力+100%，奋战",
+                    "InfluencesString": "428 388 4002 613",
                     "ViewingHostile": false
                 }
             },
@@ -2919,8 +2919,8 @@
                     "AttackTargetString": 7,
                     "CastConditionsString": "",
                     "Combativity": 40,
-                    "Description": "防御-30%，攻击力+300%，奋战，击破+30战意，旋风。",
-                    "InfluencesString": "429 4006 613 542 385",
+                    "Description": "防御-30%，攻击力+200%，奋战，击破+30战意，旋风。",
+                    "InfluencesString": "429 4003 613 542 385",
                     "ViewingHostile": true
                 }
             },
@@ -17850,6 +17850,84 @@
                         "Name": "不为异族"
                     },
                     "Parameter": "",
+                    "Parameter2": ""
+                }
+            },
+            {
+                "Key": 3052,
+                "Value": {
+                    "ID": 3052,
+                    "Name": "势力官爵达到司马",
+                    "Kind": {
+                        "ID": 3040,
+                        "Name": "势力得到级别达到某官爵的爵位"
+                    },
+                    "Parameter": "2",
+                    "Parameter2": ""
+                }
+            },
+            {
+                "Key": 3053,
+                "Value": {
+                    "ID": 3053,
+                    "Name": "势力官爵达到都尉",
+                    "Kind": {
+                        "ID": 3040,
+                        "Name": "势力得到级别达到某官爵的爵位"
+                    },
+                    "Parameter": "3",
+                    "Parameter2": ""
+                }
+            },
+            {
+                "Key": 3054,
+                "Value": {
+                    "ID": 3054,
+                    "Name": "势力官爵达到太守",
+                    "Kind": {
+                        "ID": 3040,
+                        "Name": "势力得到级别达到某官爵的爵位"
+                    },
+                    "Parameter": "6",
+                    "Parameter2": ""
+                }
+            },
+            {
+                "Key": 3055,
+                "Value": {
+                    "ID": 3055,
+                    "Name": "势力官爵达到刺史",
+                    "Kind": {
+                        "ID": 3040,
+                        "Name": "势力得到级别达到某官爵的爵位"
+                    },
+                    "Parameter": "7",
+                    "Parameter2": ""
+                }
+            },
+            {
+                "Key": 3056,
+                "Value": {
+                    "ID": 3056,
+                    "Name": "势力官爵达到左将军",
+                    "Kind": {
+                        "ID": 3040,
+                        "Name": "势力得到级别达到某官爵的爵位"
+                    },
+                    "Parameter": "9",
+                    "Parameter2": ""
+                }
+            },
+            {
+                "Key": 3057,
+                "Value": {
+                    "ID": 3057,
+                    "Name": "势力官爵达到大司马",
+                    "Kind": {
+                        "ID": 3040,
+                        "Name": "势力得到级别达到某官爵的爵位"
+                    },
+                    "Parameter": "11",
                     "Parameter2": ""
                 }
             },
@@ -35653,7 +35731,7 @@
                 "Value": {
                     "ID": 1060,
                     "Name": "资金上限增加",
-                    "AIPersonValue": 2.5E-05,
+                    "AIPersonValue": 2.5e-05,
                     "AIPersonValuePow": 1,
                     "Combat": false,
                     "TroopLeaderValid": false,
@@ -35665,7 +35743,7 @@
                 "Value": {
                     "ID": 1070,
                     "Name": "粮草上限增加",
-                    "AIPersonValue": 2.5E-07,
+                    "AIPersonValue": 2.5e-07,
                     "AIPersonValuePow": 1,
                     "Combat": false,
                     "TroopLeaderValid": false,
@@ -47480,7 +47558,7 @@
                     "Kind": {
                         "ID": 1060,
                         "Name": "资金上限增加",
-                        "AIPersonValue": 2.5E-05,
+                        "AIPersonValue": 2.5e-05,
                         "AIPersonValuePow": 1,
                         "Combat": false,
                         "TroopLeaderValid": false,
@@ -47499,7 +47577,7 @@
                     "Kind": {
                         "ID": 1060,
                         "Name": "资金上限增加",
-                        "AIPersonValue": 2.5E-05,
+                        "AIPersonValue": 2.5e-05,
                         "AIPersonValuePow": 1,
                         "Combat": false,
                         "TroopLeaderValid": false,
@@ -47518,7 +47596,7 @@
                     "Kind": {
                         "ID": 1060,
                         "Name": "资金上限增加",
-                        "AIPersonValue": 2.5E-05,
+                        "AIPersonValue": 2.5e-05,
                         "AIPersonValuePow": 1,
                         "Combat": false,
                         "TroopLeaderValid": false,
@@ -47537,7 +47615,7 @@
                     "Kind": {
                         "ID": 1060,
                         "Name": "资金上限增加",
-                        "AIPersonValue": 2.5E-05,
+                        "AIPersonValue": 2.5e-05,
                         "AIPersonValuePow": 1,
                         "Combat": false,
                         "TroopLeaderValid": false,
@@ -47556,7 +47634,7 @@
                     "Kind": {
                         "ID": 1070,
                         "Name": "粮草上限增加",
-                        "AIPersonValue": 2.5E-07,
+                        "AIPersonValue": 2.5e-07,
                         "AIPersonValuePow": 1,
                         "Combat": false,
                         "TroopLeaderValid": false,
@@ -47575,7 +47653,7 @@
                     "Kind": {
                         "ID": 1070,
                         "Name": "粮草上限增加",
-                        "AIPersonValue": 2.5E-07,
+                        "AIPersonValue": 2.5e-07,
                         "AIPersonValuePow": 1,
                         "Combat": false,
                         "TroopLeaderValid": false,
@@ -47594,7 +47672,7 @@
                     "Kind": {
                         "ID": 1070,
                         "Name": "粮草上限增加",
-                        "AIPersonValue": 2.5E-07,
+                        "AIPersonValue": 2.5e-07,
                         "AIPersonValuePow": 1,
                         "Combat": false,
                         "TroopLeaderValid": false,
@@ -47613,7 +47691,7 @@
                     "Kind": {
                         "ID": 1070,
                         "Name": "粮草上限增加",
-                        "AIPersonValue": 2.5E-07,
+                        "AIPersonValue": 2.5e-07,
                         "AIPersonValuePow": 1,
                         "Combat": false,
                         "TroopLeaderValid": false,
@@ -71703,13 +71781,13 @@
                     "Name": "绝世武功",
                     "Description": "部队攻击力提高600%",
                     "Kind": {
-                        "ID": 410,
-                        "Name": "部队攻击力提高",
+                        "ID": 4000,
+                        "Name": "攻击力加成",
                         "AIPersonValue": 250,
                         "AIPersonValuePow": 1,
                         "Combat": true,
                         "TroopLeaderValid": false,
-                        "Type": 3
+                        "Type": 2
                     },
                     "Parameter": "7",
                     "Parameter2": ""
@@ -71722,13 +71800,13 @@
                     "Name": "绝世武功",
                     "Description": "部队攻击力提高400%",
                     "Kind": {
-                        "ID": 410,
-                        "Name": "部队攻击力提高",
+                        "ID": 4000,
+                        "Name": "攻击力加成",
                         "AIPersonValue": 250,
                         "AIPersonValuePow": 1,
                         "Combat": true,
                         "TroopLeaderValid": false,
-                        "Type": 3
+                        "Type": 2
                     },
                     "Parameter": "5",
                     "Parameter2": ""
@@ -71741,13 +71819,13 @@
                     "Name": "绝世武功",
                     "Description": "部队攻击力提高250%",
                     "Kind": {
-                        "ID": 410,
-                        "Name": "部队攻击力提高",
+                        "ID": 4000,
+                        "Name": "攻击力加成",
                         "AIPersonValue": 250,
                         "AIPersonValuePow": 1,
                         "Combat": true,
                         "TroopLeaderValid": false,
-                        "Type": 3
+                        "Type": 2
                     },
                     "Parameter": "3.5",
                     "Parameter2": ""
@@ -71760,13 +71838,13 @@
                     "Name": "配备双层重甲",
                     "Description": "部队防御力提高1000%",
                     "Kind": {
-                        "ID": 420,
-                        "Name": "部队防御力提高",
+                        "ID": 4010,
+                        "Name": "防御力加成",
                         "AIPersonValue": 250,
                         "AIPersonValuePow": 1,
                         "Combat": true,
                         "TroopLeaderValid": false,
-                        "Type": 3
+                        "Type": 2
                     },
                     "Parameter": "11",
                     "Parameter2": ""
@@ -71779,13 +71857,13 @@
                     "Name": "配备双层重甲",
                     "Description": "部队防御力提高250%",
                     "Kind": {
-                        "ID": 420,
-                        "Name": "部队防御力提高",
+                        "ID": 4010,
+                        "Name": "防御力加成",
                         "AIPersonValue": 250,
                         "AIPersonValuePow": 1,
                         "Combat": true,
                         "TroopLeaderValid": false,
-                        "Type": 3
+                        "Type": 2
                     },
                     "Parameter": "3.5",
                     "Parameter2": ""
@@ -71798,13 +71876,13 @@
                     "Name": "配备双层重甲",
                     "Description": "部队防御力提高400%",
                     "Kind": {
-                        "ID": 420,
-                        "Name": "部队防御力提高",
+                        "ID": 4010,
+                        "Name": "防御力加成",
                         "AIPersonValue": 250,
                         "AIPersonValuePow": 1,
                         "Combat": true,
                         "TroopLeaderValid": false,
-                        "Type": 3
+                        "Type": 2
                     },
                     "Parameter": "5",
                     "Parameter2": ""
@@ -78160,13 +78238,13 @@
                     "MorphToKindId": -1,
                     "MountainAdaptability": 20,
                     "MountainRate": 0.4,
-                    "Movability": 15,
+                    "Movability": 8,
                     "ObliqueOffence": false,
                     "ObliqueStratagem": false,
                     "ObliqueView": false,
                     "ObtainProb": 0,
                     "Offence": 60,
-                    "OffenceOnlyBeforeMove": false,
+                    "OffenceOnlyBeforeMove": true,
                     "OffencePer100Experience": 1,
                     "OffencePerScale": 2,
                     "OffenceRadius": 1,
@@ -78244,13 +78322,13 @@
                     "MorphToKindId": -1,
                     "MountainAdaptability": 20,
                     "MountainRate": 0.6,
-                    "Movability": 15,
+                    "Movability": 7,
                     "ObliqueOffence": true,
                     "ObliqueStratagem": false,
                     "ObliqueView": false,
                     "ObtainProb": 0,
                     "Offence": 50,
-                    "OffenceOnlyBeforeMove": false,
+                    "OffenceOnlyBeforeMove": true,
                     "OffencePer100Experience": 2,
                     "OffencePerScale": 3,
                     "OffenceRadius": 4,
@@ -78330,13 +78408,13 @@
                     "MorphToKindId": -1,
                     "MountainAdaptability": 20,
                     "MountainRate": 0.7,
-                    "Movability": 15,
+                    "Movability": 6,
                     "ObliqueOffence": false,
                     "ObliqueStratagem": false,
                     "ObliqueView": false,
                     "ObtainProb": 0,
                     "Offence": 75,
-                    "OffenceOnlyBeforeMove": false,
+                    "OffenceOnlyBeforeMove": true,
                     "OffencePer100Experience": 3,
                     "OffencePerScale": 3,
                     "OffenceRadius": 3,
@@ -78359,6 +78437,90 @@
                     "WaterAdaptability": 5,
                     "WaterRate": 0.6,
                     "zijinshangxian": 0
+                }
+            },
+            {
+                "Key": 33,
+                "Value": {
+                    "ID": 33,
+                    "Name": "工兵营",
+                    "AICreateArchitectureConditionWeightString": "",
+                    "AILeaderConditionWeightString": "",
+                    "AIUpgradeArchitectureConditionWeightString": "",
+                    "AIUpgradeLeaderConditionWeightString": "",
+                    "AirOffence": false,
+                    "ArchitectureCounterDamageRate": 0.8,
+                    "ArchitectureDamageRate": 0.35,
+                    "ArrowOffence": false,
+                    "AttackDefaultKind": 4,
+                    "AttackTargetKind": 7,
+                    "BeCountered": true,
+                    "CanLevelUp": false,
+                    "CastDefaultKind": 0,
+                    "CastTargetKind": 3,
+                    "CliffAdaptability": 14,
+                    "CliffRate": 0.75,
+                    "ContactOffence": true,
+                    "CounterOffence": true,
+                    "CreateBesideWater": false,
+                    "CreateConditionsString": "",
+                    "CreateCost": 4000,
+                    "CreateTechnology": 100,
+                    "Defence": 640,
+                    "DefencePer100Experience": 10,
+                    "DefencePerScale": 14,
+                    "Description": "轻装随军工匠与辎重营，行军与步兵同速，可携带随身军资在前线按需构筑攻城器械或野战工事。",
+                    "DesertAdaptability": 15,
+                    "DesertRate": 0.8,
+                    "FireDamageRate": 1.2,
+                    "FoodPerSoldier": 2,
+                    "ForrestAdaptability": 8,
+                    "ForrestRate": 0.9,
+                    "GrasslandAdaptability": 5,
+                    "GrasslandRate": 1.0,
+                    "InfluencesString": "",
+                    "InjuryChance": 30,
+                    "IsShell": false,
+                    "LevelUpExperience": 0,
+                    "LevelUpKindID": [],
+                    "MarshAdaptability": 20,
+                    "MarshRate": 0.7,
+                    "MaxScale": 4000,
+                    "Merit": 65,
+                    "MinCommand": 0,
+                    "MinScale": 100,
+                    "MorphToKindId": -1,
+                    "MountainAdaptability": 10,
+                    "MountainRate": 0.85,
+                    "Movability": 19,
+                    "ObliqueOffence": false,
+                    "ObliqueStratagem": false,
+                    "ObliqueView": true,
+                    "ObtainProb": 0,
+                    "Offence": 38,
+                    "OffenceOnlyBeforeMove": false,
+                    "OffencePer100Experience": 1,
+                    "OffencePerScale": 1,
+                    "OffenceRadius": 1,
+                    "OneAdaptabilityKind": 0,
+                    "PlainAdaptability": 5,
+                    "PlainRate": 1.0,
+                    "PointsPerSoldier": 10,
+                    "RationDays": 25,
+                    "RecruitLimit": 9999,
+                    "RidgeAdaptability": 100,
+                    "RidgeRate": 0.5,
+                    "Speed": 15,
+                    "StratagemRadius": 1,
+                    "SuccessorString": "",
+                    "TitleInfluence": -1,
+                    "Type": 4,
+                    "ViewRadius": 2,
+                    "WastelandAdaptability": 8,
+                    "WastelandRate": 0.9,
+                    "WaterAdaptability": 8,
+                    "WaterRate": 0.7,
+                    "zijinshangxian": 60000
                 }
             },
             {
@@ -86188,13 +86350,13 @@
                     "MorphToKindId": -1,
                     "MountainAdaptability": 20,
                     "MountainRate": 0.7,
-                    "Movability": 15,
+                    "Movability": 6,
                     "ObliqueOffence": false,
                     "ObliqueStratagem": false,
                     "ObliqueView": false,
                     "ObtainProb": 100,
                     "Offence": 82,
-                    "OffenceOnlyBeforeMove": false,
+                    "OffenceOnlyBeforeMove": true,
                     "OffencePer100Experience": 3,
                     "OffencePerScale": 4,
                     "OffenceRadius": 4,
@@ -107089,7 +107251,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 14,
+                    "Level": 17,
                     "LoseConditionsString": "30921",
                     "ManualAward": false,
                     "MapLimit": 999
@@ -107133,7 +107295,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 12,
+                    "Level": 16,
                     "LoseConditionsString": "30922",
                     "ManualAward": false,
                     "MapLimit": 999
@@ -107177,7 +107339,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 12,
+                    "Level": 16,
                     "LoseConditionsString": "30920",
                     "ManualAward": false,
                     "MapLimit": 999
@@ -122753,7 +122915,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 6,
+                    "Level": 12,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -122797,7 +122959,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 7,
+                    "Level": 13,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -122841,7 +123003,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 12,
+                    "Level": 16,
                     "LoseConditionsString": "886",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -122885,7 +123047,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 6,
+                    "Level": 12,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -122929,7 +123091,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 7,
+                    "Level": 13,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -122973,7 +123135,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 12,
+                    "Level": 16,
                     "LoseConditionsString": "885",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123017,7 +123179,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 6,
+                    "Level": 12,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123061,7 +123223,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 7,
+                    "Level": 13,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123105,7 +123267,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 12,
+                    "Level": 16,
                     "LoseConditionsString": "887",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123193,7 +123355,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 2,
+                    "Level": 4,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123237,7 +123399,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 3,
+                    "Level": 5,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123281,7 +123443,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 4,
+                    "Level": 8,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123325,7 +123487,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 5,
+                    "Level": 10,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123369,7 +123531,271 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
+                    "Level": 12,
+                    "LoseConditionsString": "800",
+                    "ManualAward": false,
+                    "MapLimit": 9999
+                }
+            },
+            {
+                "Key": 3106,
+                "Value": {
+                    "ID": 3106,
+                    "Name": "司马",
+                    "ArchitectureConditionsString": "",
+                    "AutoLearn": 1,
+                    "AutoLearnText": "",
+                    "AutoLearnTextByCourier": "",
+                    "Combat": true,
+                    "ConditionTableString": "901 902 802",
+                    "FactionConditionsString": "3052",
+                    "FactionLimit": 9999,
+                    "FundForHolder": 0,
+                    "GenerateConditionsString": "900",
+                    "GenerationChance": [
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0
+                    ],
+                    "InfluencesString": "30 160 123 400",
+                    "InheritChance": 0,
+                    "Kind": {
+                        "ID": 3,
+                        "Name": "君主",
+                        "Combat": true,
+                        "RandomTeachable": false,
+                        "Recallable": false,
+                        "StudyDay": 90,
+                        "SuccessRate": 0
+                    },
+                    "Level": 2,
+                    "LoseConditionsString": "800",
+                    "ManualAward": false,
+                    "MapLimit": 9999
+                }
+            },
+            {
+                "Key": 3107,
+                "Value": {
+                    "ID": 3107,
+                    "Name": "都尉",
+                    "ArchitectureConditionsString": "",
+                    "AutoLearn": 1,
+                    "AutoLearnText": "",
+                    "AutoLearnTextByCourier": "",
+                    "Combat": true,
+                    "ConditionTableString": "901 902 802",
+                    "FactionConditionsString": "3053",
+                    "FactionLimit": 9999,
+                    "FundForHolder": 0,
+                    "GenerateConditionsString": "900",
+                    "GenerationChance": [
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0
+                    ],
+                    "InfluencesString": "30 161 123",
+                    "InheritChance": 0,
+                    "Kind": {
+                        "ID": 3,
+                        "Name": "君主",
+                        "Combat": true,
+                        "RandomTeachable": false,
+                        "Recallable": false,
+                        "StudyDay": 90,
+                        "SuccessRate": 0
+                    },
+                    "Level": 3,
+                    "LoseConditionsString": "800",
+                    "ManualAward": false,
+                    "MapLimit": 9999
+                }
+            },
+            {
+                "Key": 3108,
+                "Value": {
+                    "ID": 3108,
+                    "Name": "太守",
+                    "ArchitectureConditionsString": "",
+                    "AutoLearn": 1,
+                    "AutoLearnText": "",
+                    "AutoLearnTextByCourier": "",
+                    "Combat": true,
+                    "ConditionTableString": "901 902 802",
+                    "FactionConditionsString": "3054",
+                    "FactionLimit": 9999,
+                    "FundForHolder": 0,
+                    "GenerateConditionsString": "900",
+                    "GenerationChance": [
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0
+                    ],
+                    "InfluencesString": "30 121 162 440",
+                    "InheritChance": 0,
+                    "Kind": {
+                        "ID": 3,
+                        "Name": "君主",
+                        "Combat": true,
+                        "RandomTeachable": false,
+                        "Recallable": false,
+                        "StudyDay": 90,
+                        "SuccessRate": 0
+                    },
                     "Level": 6,
+                    "LoseConditionsString": "800",
+                    "ManualAward": false,
+                    "MapLimit": 9999
+                }
+            },
+            {
+                "Key": 3109,
+                "Value": {
+                    "ID": 3109,
+                    "Name": "刺史",
+                    "ArchitectureConditionsString": "",
+                    "AutoLearn": 1,
+                    "AutoLearnText": "",
+                    "AutoLearnTextByCourier": "",
+                    "Combat": true,
+                    "ConditionTableString": "901 902 802",
+                    "FactionConditionsString": "3055",
+                    "FactionLimit": 9999,
+                    "FundForHolder": 0,
+                    "GenerateConditionsString": "900",
+                    "GenerationChance": [
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0
+                    ],
+                    "InfluencesString": "30 121 163 655",
+                    "InheritChance": 0,
+                    "Kind": {
+                        "ID": 3,
+                        "Name": "君主",
+                        "Combat": true,
+                        "RandomTeachable": false,
+                        "Recallable": false,
+                        "StudyDay": 90,
+                        "SuccessRate": 0
+                    },
+                    "Level": 7,
+                    "LoseConditionsString": "800",
+                    "ManualAward": false,
+                    "MapLimit": 9999
+                }
+            },
+            {
+                "Key": 3110,
+                "Value": {
+                    "ID": 3110,
+                    "Name": "左将军",
+                    "ArchitectureConditionsString": "",
+                    "AutoLearn": 1,
+                    "AutoLearnText": "",
+                    "AutoLearnTextByCourier": "",
+                    "Combat": true,
+                    "ConditionTableString": "901 902 802",
+                    "FactionConditionsString": "3056",
+                    "FactionLimit": 9999,
+                    "FundForHolder": 0,
+                    "GenerateConditionsString": "900",
+                    "GenerationChance": [
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0
+                    ],
+                    "InfluencesString": "30 121 7213 656 660",
+                    "InheritChance": 0,
+                    "Kind": {
+                        "ID": 3,
+                        "Name": "君主",
+                        "Combat": true,
+                        "RandomTeachable": false,
+                        "Recallable": false,
+                        "StudyDay": 90,
+                        "SuccessRate": 0
+                    },
+                    "Level": 9,
+                    "LoseConditionsString": "800",
+                    "ManualAward": false,
+                    "MapLimit": 9999
+                }
+            },
+            {
+                "Key": 3111,
+                "Value": {
+                    "ID": 3111,
+                    "Name": "大司马",
+                    "ArchitectureConditionsString": "",
+                    "AutoLearn": 1,
+                    "AutoLearnText": "",
+                    "AutoLearnTextByCourier": "",
+                    "Combat": true,
+                    "ConditionTableString": "901 902 802",
+                    "FactionConditionsString": "3057",
+                    "FactionLimit": 9999,
+                    "FundForHolder": 0,
+                    "GenerateConditionsString": "900",
+                    "GenerationChance": [
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0
+                    ],
+                    "InfluencesString": "30 121 3020 656 661",
+                    "InheritChance": 0,
+                    "Kind": {
+                        "ID": 3,
+                        "Name": "君主",
+                        "Combat": true,
+                        "RandomTeachable": false,
+                        "Recallable": false,
+                        "StudyDay": 90,
+                        "SuccessRate": 0
+                    },
+                    "Level": 11,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123413,7 +123839,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123457,7 +123883,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123501,7 +123927,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123545,7 +123971,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123589,7 +124015,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123633,7 +124059,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123677,7 +124103,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123721,7 +124147,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123765,7 +124191,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123809,7 +124235,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123853,7 +124279,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123897,7 +124323,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123941,7 +124367,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -123985,7 +124411,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 8,
+                    "Level": 14,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124029,7 +124455,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124073,7 +124499,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124117,7 +124543,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124161,7 +124587,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124205,7 +124631,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124249,7 +124675,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124293,7 +124719,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124337,7 +124763,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124381,7 +124807,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124425,7 +124851,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124469,7 +124895,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124513,7 +124939,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124557,7 +124983,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124601,7 +125027,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124645,7 +125071,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999
@@ -124689,7 +125115,7 @@
                         "StudyDay": 90,
                         "SuccessRate": 0
                     },
-                    "Level": 9,
+                    "Level": 15,
                     "LoseConditionsString": "800",
                     "ManualAward": false,
                     "MapLimit": 9999

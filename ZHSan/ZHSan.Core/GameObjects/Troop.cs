@@ -286,6 +286,9 @@ namespace GameObjects
 
         public List<Influence> EventInfluences = new();
 
+        internal Dictionary<int, int> LastTroopEventDay { get; } = new();
+        internal int LastAnyTroopEventDay { get; set; } = int.MinValue;
+
         [DataMember]
         public List<Point> FirstTierPath { get; set; }
 
@@ -379,6 +382,8 @@ namespace GameObjects
         public Point OrientationPosition { get; set; }
 
         public Troop OrientationTroop;
+        public Troop StratagemTargetTroop;
+        public Troop DeepChaosTargetTroop;
         [DataMember]
         public int OutburstDefenceMultiple { get; set; } = 1;
         [DataMember]
@@ -694,6 +699,10 @@ namespace GameObjects
             // willTroopID = config.willTroopID;
             AutoCombatMethodID = config.AutoCombatMethodID;
             LastCombatMethodID = config.LastCombatMethodID;
+            ConstructingKindId = config.ConstructingKindId;
+            ConstructDaysLeft = config.ConstructDaysLeft;
+            ConstructTotalDays = config.ConstructTotalDays;
+            ConstructFundSpent = config.ConstructFundSpent;
         }
 
 
@@ -780,8 +789,35 @@ namespace GameObjects
                 // willTroopID = willTroopID,
                 AutoCombatMethodID = AutoCombatMethodID,
                 LastCombatMethodID = LastCombatMethodID,
+                ConstructingKindId = ConstructingKindId,
+                ConstructDaysLeft = ConstructDaysLeft,
+                ConstructTotalDays = ConstructTotalDays,
+                ConstructFundSpent = ConstructFundSpent,
             };
         }
+
+        [DataMember]
+        public int ConstructingKindId { get; set; } = -1;
+
+        [DataMember]
+        public int ConstructDaysLeft { get; set; }
+
+        [DataMember]
+        public int ConstructTotalDays { get; set; }
+
+        [DataMember]
+        public int ConstructFundSpent { get; set; }
+
+        public bool IsEngineerUnit => Army != null && Army.IsEngineerUnit;
+
+        public bool IsConstructing => ConstructingKindId > 0 && ConstructDaysLeft > 0;
+
+        public bool IsDeployedEngineer => IsEngineerUnit && Army.IsDeployed;
+
+        public string ConstructingKindName =>
+            IsConstructing && Session.Current.Scenario.GameCommonData.AllMilitaryKinds.TryGetValue(ConstructingKindId, out var mk)
+                ? mk.Name
+                : string.Empty;
 
         public Troop ForceTroopTarget => Session.Current.Scenario.Troops.GetValueOrDefault(ForceTroopTargetId);
 
@@ -1128,7 +1164,7 @@ namespace GameObjects
                 BelongedLegion = BelongedFaction.GetLegion(WillArchitecture == null ? StartingArchitecture : WillArchitecture);
             }
 
-            if (ControlAvail() && !Destroyed && !ManualControl)
+            if (ControlAvail() && !Destroyed && !ManualControl && !IsConstructing)
             {
                 if (!IsRobber && BelongedLegion != null)
                 {
@@ -1393,9 +1429,10 @@ namespace GameObjects
             GameArea dayArea = new GameArea(this.ViewArea);
             if (this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Defensive)
             {
+                var dayAreaSet = new HashSet<Point>(dayArea.Area);
                 foreach (Point p in this.StartingArchitecture.LongViewArea.Area)
                 {
-                    if (!dayArea.Area.Contains(p))
+                    if (dayAreaSet.Add(p))
                     {
                         dayArea.AddPoint(p);
                     }
@@ -1456,17 +1493,22 @@ namespace GameObjects
                 return true;
             }
 
-            Dictionary<Point, CreditPack> positionCredits = new Dictionary<Point, CreditPack>();
-            foreach (Point point in dayArea.Area)
-            {
-                positionCredits.Add(point, this.GetCreditByPosition(point));
-            }
+            HashSet<Point> takenPositions = (this.BelongedLegion != null && this.BelongedLegion.TakenPositions.Count > 0)
+                ? new HashSet<Point>(this.BelongedLegion.TakenPositions)
+                : null;
+            Dictionary<Point, CreditPack> positionCredits = this.OffenceOnlyBeforeMove
+                ? new Dictionary<Point, CreditPack>(dayArea.Area.Count)
+                : null;
 
             foreach (Point point in dayArea.Area)
             {
-                if (this.BelongedLegion == null || (this.BelongedLegion.TakenPositions.IndexOf(point) < 0))
+                if (takenPositions == null || !takenPositions.Contains(point))
                 {
-                    moveCreditByPosition = positionCredits[point];
+                    moveCreditByPosition = this.GetCreditByPosition(point);
+                    if (positionCredits != null)
+                    {
+                        positionCredits[point] = moveCreditByPosition;
+                    }
                     if (!hasTargetTroopFlag)
                     {
                         hasTargetTroopFlag = moveCreditByPosition.TargetTroop != null;
@@ -1502,7 +1544,7 @@ namespace GameObjects
                             foreach (Troop troop in hostileTroopList)
                             {
                                 Point point = troop.Position;
-                                if (((!nullable.HasValue || hasTargetTroopFlag) || (nullable.Value == point)) && ((this.BelongedLegion == null) || (this.BelongedLegion.TakenPositions.IndexOf(point) < 0)))
+                                if (((!nullable.HasValue || hasTargetTroopFlag) || (nullable.Value == point)) && (takenPositions == null || !takenPositions.Contains(point)))
                                 {
                                     moveCreditByPosition = GetCreditByPosition(point);
                                     foreach (KeyValuePair<Condition, float> weight in method.AIConditionWeightSelf)
@@ -1636,9 +1678,11 @@ namespace GameObjects
                 this.OffenceOnlyBeforeMoveFlag = true;
                 foreach (Point point in dayArea.Area)
                 {
-                    if ((this.BelongedLegion == null) || (this.BelongedLegion.TakenPositions.IndexOf(point) < 0))
+                    if (takenPositions == null || !takenPositions.Contains(point))
                     {
-                        moveCreditByPosition = positionCredits[point];
+                        moveCreditByPosition = (positionCredits != null && positionCredits.TryGetValue(point, out var cachedCredit))
+                            ? cachedCredit
+                            : this.GetCreditByPosition(point);
                         list.Add(moveCreditByPosition);
                         hasTargetTroopFlag = moveCreditByPosition.TargetTroop != null;
                         hasUnAttackableTroop = moveCreditByPosition.HasUnAttackableTroop;
@@ -2084,6 +2128,16 @@ namespace GameObjects
             ExtensionInterface.call("BeGongXin", new Object[] { Session.Current.Scenario, this, troop, baseDecrement });
         }
 
+        private void ClearPendingStratagem()
+        {
+            this.StratagemApplyed = false;
+            this.StratagemTargetTroop = null;
+            this.AreaStratagemTroops.Clear();
+            this.WaitForDeepChaos = false;
+            this.waitForDeepChaosFrameCount = 0;
+            this.DeepChaosTargetTroop = null;
+        }
+
         private void ApplyStratagemEffect()
         {
             if (this.StratagemApplyed)
@@ -2093,14 +2147,18 @@ namespace GameObjects
                     this.CurrentStratagem.Apply(this);
                 }
                 this.StratagemApplyed = false;
+                this.StratagemTargetTroop = null;
                 AreaStratagemTroops.Clear();
             }
             else if (this.WaitForDeepChaos)
             {
+                var target = this.DeepChaosTargetTroop;
                 this.WaitForDeepChaos = false;
-                if (this.OrientationTroop != null && !this.OrientationTroop.Destroyed)
+                this.DeepChaosTargetTroop = null;
+                this.waitForDeepChaosFrameCount = 0;
+                if (this.Status != TroopStatus.Chaos && target != null && !target.Destroyed && !this.IsFriendly(target.BelongedFaction))
                 {
-                    this.OrientationTroop.SetChaos(this.GenerateCastChaosDay(2));
+                    target.SetChaos(this.GenerateCastChaosDay(2));
                 }
             }
         }
@@ -2946,7 +3004,11 @@ namespace GameObjects
 
         public bool Canrucheng()
         {
-            if (this.IsRobber)
+            if (this.IsRobber || this.IsConstructing)
+            {
+                return false;
+            }
+            if (this.IsDeployedEngineer && EngineerBlueprint.IsFieldFortificationKind(this.Army.DeployedKindId))
             {
                 return false;
             }
@@ -3025,6 +3087,10 @@ namespace GameObjects
                 }
 
                 faction.AddMilitary(Army);
+                foreach (var person in Persons)
+                {
+                    person.StripIneligibleOfficesForFaction(faction);
+                }
                 RefreshWithPersonList(Persons);
             }
         }
@@ -3453,6 +3519,26 @@ namespace GameObjects
 
                 if (belongedFaction != null)
                 {
+                    if (receiving.zijin > 0 && sending != null && sending.BelongedFaction != null && sending.BelongedFaction != belongedFaction)
+                    {
+                        int lootFund = (int)(receiving.zijin * EngineerBlueprint.RoutLootFundRate);
+                        if (lootFund > 0)
+                        {
+                            int troopCap = sending.Army != null ? Math.Max(0, sending.Army.zijinzuidazhi - sending.zijin) : 0;
+                            int toTroop = Math.Min(lootFund, troopCap);
+                            sending.zijin += toTroop;
+                            int toArch = lootFund - toTroop;
+                            if (toArch > 0)
+                            {
+                                var targetArch = sending.StartingArchitecture != null && sending.StartingArchitecture.BelongedFaction == sending.BelongedFaction
+                                    ? sending.StartingArchitecture
+                                    : sending.BelongedFaction.Capital;
+                                targetArch?.IncreaseFund(toArch);
+                            }
+                        }
+                        receiving.zijin = 0;
+                    }
+
                     receiving.IncreaseRoutExperience(false);
                     receiving.AddRoutedCount();
                     receiving.ReleaseCaptiveBeforeBeRouted();
@@ -3673,11 +3759,11 @@ namespace GameObjects
             return "----";
         }
 
-        public bool CombatMethodAvail() => Status == TroopStatus.Normal && !SelectedAttack;
+        public bool CombatMethodAvail() => Status == TroopStatus.Normal && !SelectedAttack && !IsConstructing;
 
-        public bool StrategemAvail() => Status == TroopStatus.Normal && !SelectedAttack;
+        public bool StrategemAvail() => Status == TroopStatus.Normal && !SelectedAttack && !IsConstructing;
 
-        public bool CanMoveAnyway() => Status != TroopStatus.Chaos && Controllable;
+        public bool CanMoveAnyway() => Status != TroopStatus.Chaos && Controllable && !IsConstructing;
 
         public bool CanMoveAndEnterAnyway() => Status != TroopStatus.Chaos && status != TroopStatus.Attract && Controllable;
 
@@ -4144,6 +4230,31 @@ namespace GameObjects
                 {
                     SetOnFire(Session.Parameters.FireDamageScale * Session.Current.Scenario.GetTerrainDetailByPositionNoCheck(Position).FireDamageRate);
                 }
+                if (this.IsConstructing)
+                {
+                    if (this.Status == TroopStatus.Chaos)
+                    {
+                        this.Operated = true;
+                        this.OperationDone = true;
+                    }
+                    else
+                    {
+                        this.ConstructDaysLeft--;
+                        if (this.ConstructDaysLeft <= 0)
+                        {
+                            this.CompleteEngineerConstruction();
+                        }
+                        else
+                        {
+                            this.Operated = true;
+                            this.OperationDone = true;
+                        }
+                    }
+                }
+                else
+                {
+                    this.CheckAutoDismantleSiegeEngine();
+                }
                 if (this.CutRoutewayDays > 0)
                 {
                     this.CutRoutewayDays--;
@@ -4210,6 +4321,8 @@ namespace GameObjects
                         troopEventDict[troopEvent].Add(this);
 
                         troopEvent.ApplyEventDialogs(this);
+                        // 单支部队同一回合最多触发一条战斗事件，避免连续弹窗和效果叠爆
+                        break;
                     }
                 }
 
@@ -4268,26 +4381,31 @@ namespace GameObjects
             this.MovabilityLeft = this.Movability;
             List<Point> firstTierSimulatePath = this.pathFinder.GetFirstTierSimulatePath(this.Position, position, this.Army.Kind);
             Point currentPosition = this.Position;
-            List<Point> list2 = new List<Point>();
+            int dayCount = 0;
             if (firstTierSimulatePath != null)
             {
+                int offenceRadius = this.OffenceRadius;
+                bool obliqueOffence = this.ObliqueOffence;
                 foreach (Point point2 in firstTierSimulatePath)
                 {
-                    if (this.GetOffenceArea(point2).HasPoint(position))
+                    int dx = Math.Abs(point2.X - position.X);
+                    int dy = Math.Abs(point2.Y - position.Y);
+                    bool inRange = obliqueOffence ? (dx <= offenceRadius && dy <= offenceRadius) : (dx + dy <= offenceRadius);
+                    if (inRange && this.GetOffenceArea(point2).HasPoint(position))
                     {
-                        return (list2.Count <= days);
+                        return (dayCount <= days);
                     }
                     if (days == 0)
                     {
                         return false;
                     }
-                    if (list2.Count > days)
+                    if (dayCount > days)
                     {
                         return false;
                     }
                     if (point2 == this.Position)
                     {
-                        list2.Add(point2);
+                        dayCount++;
                     }
                     else if (point2 != position)
                     {
@@ -4295,13 +4413,13 @@ namespace GameObjects
                         this.MovabilityLeft -= num;
                         if (this.MovabilityLeft <= 0)
                         {
-                            list2.Add(point2);
+                            dayCount++;
                             this.MovabilityLeft = this.Movability;
                         }
                     }
                 }
             }
-            return (list2.Count <= days);
+            return (dayCount <= days);
         }
 
         public void DecreaseCombativity(int decrement)
@@ -4595,6 +4713,18 @@ namespace GameObjects
                     person.ApplyInfluence();
                 }
 
+                if (this.IsConstructing)
+                {
+                    this.ConstructingKindId = -1;
+                    this.ConstructDaysLeft = 0;
+                    this.ConstructTotalDays = 0;
+                    this.ConstructFundSpent = 0;
+                }
+                if (this.Army != null && this.Army.IsDeployed)
+                {
+                    this.DismantleEngineerDeployment(refund: false, consumeTurn: false);
+                }
+
                 if (Army.ShelledMilitary == null)
                 {
                     Army.Quantity = Math.Min(Army.Quantity, Army.Kind.MaxScale);
@@ -4683,13 +4813,11 @@ namespace GameObjects
                 this.CurrentCombatMethod.Purify(this);
                 this.CurrentCombatMethod = null;
             }
-            if (!this.Destroyed && this.WaitForDeepChaos)
+            if (!this.Destroyed && this.Status != TroopStatus.Chaos && this.WaitForDeepChaos)
             {
                 this.ApplyStratagemEffect();
             }
-            this.StratagemApplyed = false;
-            this.WaitForDeepChaos = false;
-            this.waitForDeepChaosFrameCount = 0;
+            this.ClearPendingStratagem();
             if (this.CurrentStratagem != null)
             {
                 this.CurrentStratagem = null;
@@ -5893,10 +6021,17 @@ namespace GameObjects
             Rectangle rectangle = this.CurrentAnimation.GetCurrentDisplayRectangle(ref this.currentTroopAnimationIndex, ref this.currentTroopStayIndex, width, (int)this.Direction, out flag, hold);
             if (flag)
             {
+                var finishedAction = this.Action;
                 this.currentTroopAnimationIndex = 0;
                 this.Action = TroopAction.Stop;
-                this.ApplyDamageList();
-                this.ApplyStratagemEffect();
+                if (finishedAction == TroopAction.Attack)
+                {
+                    this.ApplyDamageList();
+                }
+                else if (finishedAction == TroopAction.Cast)
+                {
+                    this.ApplyStratagemEffect();
+                }
             }
             return rectangle;
         }
@@ -5962,12 +6097,13 @@ namespace GameObjects
             {
                 if (flag)
                 {
-                    if (OrientationTroop == troop)
+                    if (StratagemTargetTroop == troop)
                     {
-                        WaitForDeepChaos = !troop.NeverBeIntoChaos &&
+                        WaitForDeepChaos = !troop.NeverBeIntoChaos && !troop.OutburstNeverBeIntoChaos &&
                             (GameObject.GetChance(ChaosAfterStratagemSuccessChance) || GameObject.GetChance((TroopIntelligence - troop.TroopIntelligence) / 2));
                         if (WaitForDeepChaos)
                         {
+                            DeepChaosTargetTroop = troop;
                             WaitForDeepChaosFrameCount = 100;
                         }
                     }
@@ -6583,7 +6719,15 @@ namespace GameObjects
 
                 case MilitaryType.SiegeEquipment:
                     num = (int)(num * this.OffenceRateOnSubdueQixie);
+                    if (EngineerBlueprint.IsHeavyAntiSiegeKind(this.Army.KindID))
+                    {
+                        num = (int)(num * EngineerBlueprint.HeavyTrebuchetVsSiegeBonus);
+                    }
                     break;
+            }
+            if (troop.IsConstructing)
+            {
+                num = (int)(num * 1.5f) + 250;
             }
             if (troop.Army.Scales < 4)
             {
@@ -8067,11 +8211,18 @@ namespace GameObjects
             {
                 this.CurrentStratagem = null;
             }
-            if (this.ProhibitAllAction)
+            if (this.ProhibitAllAction || this.IsConstructing)
             {
                 this.CurrentCombatMethod = null;
                 this.CurrentStratagem = null;
                 this.OperationDone = true;
+                if (this.IsConstructing)
+                {
+                    this.QueueEnded = true;
+                    this.MovabilityLeft = -1;
+                    this.ClearPendingStratagem();
+                    return;
+                }
             }
             if ((this.CurrentStunt != null) && (this.StuntDayLeft > 0))
             {
@@ -8092,9 +8243,7 @@ namespace GameObjects
             {
                 this.CurrentCombatMethod.Apply(this);
             }
-            this.StratagemApplyed = false;
-            this.WaitForDeepChaos = false;
-            this.waitForDeepChaosFrameCount = 0;
+            this.ClearPendingStratagem();
             if (this.CurrentStratagem != null)
             {
                 this.DecreaseCombativity(this.CurrentStratagem.Combativity - this.DecrementOfStratagemCombativityConsuming);
@@ -8499,7 +8648,7 @@ namespace GameObjects
 
         public bool MoveAvail()
         {
-            return (this.Status == TroopStatus.Normal && !SelectedMove && !SelectedAttack);
+            return (this.Status == TroopStatus.Normal && !SelectedMove && !SelectedAttack && !IsConstructing && this.RealMovability > 0);
         }
 
         private void MoveCaptiveIntoArchitecture(Architecture des)
@@ -8955,7 +9104,179 @@ namespace GameObjects
 
         public bool MorphAvail()
         {
+            if (IsEngineerUnit)
+            {
+                return Status != TroopStatus.Chaos && Status != TroopStatus.Attract && status != TroopStatus.Rumour && Controllable;
+            }
             return ControlAvail() && Army.Kind.MorphTo != null;
+        }
+
+        /// <summary>
+        /// 工兵营开始战地构筑（或原地升级）指定目标兵种
+        /// </summary>
+        public bool StartEngineerConstruction(int targetKindId, bool isUpgrade, out string failReason)
+        {
+            failReason = string.Empty;
+            var bp = EngineerBlueprint.GetByTargetKindId(targetKindId);
+            if (bp == null)
+            {
+                failReason = "未找到对应构筑蓝图";
+                return false;
+            }
+
+            if (!bp.CanConstruct(this, isUpgrade, out var blockers))
+            {
+                failReason = string.Join("；", blockers);
+                return false;
+            }
+
+            bp.EvaluateCost(this, isUpgrade, out int fundCost, out int foodCost, out int days, out _);
+            this.zijin = Math.Max(0, this.zijin - fundCost);
+            if (foodCost > 0)
+            {
+                this.Food = Math.Max(0, this.Food - foodCost);
+            }
+
+            this.ConstructingKindId = targetKindId;
+            this.ConstructDaysLeft = days;
+            this.ConstructTotalDays = days;
+            this.ConstructFundSpent = isUpgrade ? (this.ConstructFundSpent + fundCost) : fundCost;
+            this.CurrentCombatMethod = null;
+            this.CurrentStratagem = null;
+            this.ClearFirstTierPath();
+            this.ClearSecondTierPath();
+            this.ClearThirdTierPath();
+            this.HasPath = false;
+            this.destination = this.position;
+            this.realDestination = this.position;
+            this.Operated = true;
+            this.OperationDone = true;
+            this.RefreshAllData();
+            return true;
+        }
+
+        /// <summary>
+        /// 工兵营施工到期完工，原地展开为目标器械/工事
+        /// </summary>
+        public void CompleteEngineerConstruction()
+        {
+            int targetKindId = this.ConstructingKindId;
+            this.ConstructingKindId = -1;
+            this.ConstructDaysLeft = 0;
+            this.ConstructTotalDays = 0;
+
+            if (targetKindId <= 0 || this.Army == null)
+            {
+                this.RefreshAllData();
+                return;
+            }
+
+            if (!Session.Current.Scenario.GameCommonData.AllMilitaryKinds.ContainsKey(targetKindId))
+            {
+                this.RefreshAllData();
+                return;
+            }
+
+            var previousKind = this.Army.Kind;
+            preResetArmyKindData(previousKind);
+            this.Army.DeployedKindId = targetKindId;
+            this.ClearFirstTierPath();
+            this.ClearSecondTierPath();
+            this.ClearThirdTierPath();
+            this.HasPath = false;
+            this.destination = this.position;
+            this.realDestination = this.position;
+            postResetArmyKindData();
+        }
+
+        /// <summary>
+        /// 施工期间主动取消，退还 50% 当次投入军资
+        /// </summary>
+        public int CancelEngineerConstruction()
+        {
+            if (!this.IsConstructing) return 0;
+
+            int refund = (int)(this.ConstructFundSpent * EngineerBlueprint.CancelRefundRate);
+            int maxFund = this.Army?.zijinzuidazhi ?? EngineerBlueprint.MaxCarryFund;
+            if (refund > 0)
+            {
+                this.zijin = Math.Min(maxFund, this.zijin + refund);
+            }
+
+            this.ConstructingKindId = -1;
+            this.ConstructDaysLeft = 0;
+            this.ConstructTotalDays = 0;
+            if (!this.IsDeployedEngineer)
+            {
+                this.ConstructFundSpent = 0;
+            }
+            this.Operated = true;
+            this.RefreshAllData();
+            return refund;
+        }
+
+        /// <summary>
+        /// 拆毁收装：焚毁重木架/拔营，恢复轻装工兵营形态，按 20% 退还铁构件折价
+        /// </summary>
+        public int DismantleEngineerDeployment(bool refund = true, bool consumeTurn = true)
+        {
+            if (this.Army == null || !this.Army.IsDeployed) return 0;
+
+            int refunded = 0;
+            if (refund && this.ConstructFundSpent > 0)
+            {
+                refunded = (int)(this.ConstructFundSpent * EngineerBlueprint.DismantleRefundRate);
+                int maxFund = this.Army.zijinzuidazhi;
+                this.zijin = Math.Min(maxFund, this.zijin + refunded);
+            }
+
+            var previousKind = this.Army.Kind;
+            preResetArmyKindData(previousKind);
+            this.Army.DeployedKindId = -1;
+            this.ConstructingKindId = -1;
+            this.ConstructDaysLeft = 0;
+            this.ConstructTotalDays = 0;
+            this.ConstructFundSpent = 0;
+            if (consumeTurn)
+            {
+                this.Operated = true;
+                this.OperationDone = true;
+            }
+            this.ClearFirstTierPath();
+            this.ClearSecondTierPath();
+            this.ClearThirdTierPath();
+            this.HasPath = false;
+            postResetArmyKindData();
+            return refunded;
+        }
+
+        /// <summary>
+        /// 已展开的攻城器械远离所有敌城超过阈值时自动拆毁收装
+        /// </summary>
+        private void CheckAutoDismantleSiegeEngine()
+        {
+            if (!this.IsDeployedEngineer || this.IsConstructing) return;
+            if (!EngineerBlueprint.IsSiegeEngineKind(this.Army.DeployedKindId)) return;
+
+            var (enemyArch, dist) = EngineerBlueprint.GetNearestHostileArchitecture(this);
+            if (enemyArch == null || dist > EngineerBlueprint.SiegeAutoDismantleDistance)
+            {
+                this.DismantleEngineerDeployment(refund: true, consumeTurn: false);
+            }
+        }
+
+        private bool HasNearbyFriendlyWellTower()
+        {
+            if (this.BelongedFaction == null) return false;
+            foreach (var other in Session.Current.Scenario.Troops.Values)
+            {
+                if (other == null || other == this || other.Destroyed) continue;
+                if (other.BelongedFaction != this.BelongedFaction && !this.IsFriendly(other.BelongedFaction)) continue;
+                if (other.Army == null || other.Army.KindID != 31 || other.IsConstructing) continue;
+                int cheb = Math.Max(Math.Abs(other.Position.X - this.Position.X), Math.Abs(other.Position.Y - this.Position.Y));
+                if (cheb <= 2) return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -9281,6 +9602,10 @@ namespace GameObjects
         {
             int decrement = (int)(this.Army.Kind.MinScale * scale);
             decrement = (int)(decrement * this.FireDamageRate);
+            if (this.IsConstructing)
+            {
+                decrement = (int)(decrement * EngineerBlueprint.ConstructingFireDamageRate);
+            }
             if (this.RateOfFireProtection > 0f)
             {
                 decrement = (int)(decrement * this.RateOfFireProtection);
@@ -9556,6 +9881,10 @@ namespace GameObjects
             {
                 this.defence = (int)(this.defence * 0.8f);
             }
+            if (this.IsConstructing)
+            {
+                this.defence = Math.Max(1, (int)(this.defence * EngineerBlueprint.ConstructingDefenceRate));
+            }
             this.defence = (int)(this.defence * Math.Max(1, this.TempRateOfDefence));
 
             if (this.Leader.Reputation >= 100)
@@ -9657,7 +9986,7 @@ namespace GameObjects
                 }
             }
             int rel = Math.Max(-5000, Math.Min(5000, maxRelation + minRelation * 4));
-            this.defence = (int)(this.defence * (rel / 10000.0f + 1));
+            this.defence = (int)(this.defence * (rel / 25000.0f + 1));
 
             if (this.defence <= 0)
             {
@@ -9796,7 +10125,7 @@ namespace GameObjects
                 }
             }
             int rel = Math.Max(-5000, Math.Min(5000, maxRelation + minRelation * 4));
-            this.offence = (int)(this.offence * (rel / 10000.0f + 1));
+            this.offence = (int)(this.offence * (rel / 25000.0f + 1));
 
             if (this.offence <= 0)
             {
@@ -9833,19 +10162,30 @@ namespace GameObjects
 
         public void RefreshTroopCommand()
         {
-            troopCommand = Leader.Command;
+            int leaderCommand = Leader.Command;
+            troopCommand = leaderCommand;
             if (PersonCount > 1)
             {
-                Person maxCommandPerson = Persons.MaxBy(x => x.Command);
-                if (maxCommandPerson != Leader)
+                Person maxCommandPerson = null;
+                int maxCommand = int.MinValue;
+                foreach (var p in Persons)
+                {
+                    int cmd = p.Command;
+                    if (maxCommandPerson == null || cmd > maxCommand)
+                    {
+                        maxCommand = cmd;
+                        maxCommandPerson = p;
+                    }
+                }
+                if (maxCommandPerson != null && maxCommandPerson != Leader)
                 {
                     if (maxCommandPerson.Brothers.Contains(Leader))
                     {
-                        troopCommand = maxCommandPerson.Command;
+                        troopCommand = maxCommand;
                     }
                     else if (maxCommandPerson.Closes(Leader))
                     {
-                        int num = maxCommandPerson.Command - Leader.Command;
+                        int num = maxCommand - leaderCommand;
                         troopCommand += (int)(num * 0.5f);
                     }
                 }
@@ -9854,13 +10194,24 @@ namespace GameObjects
 
         public void RefreshTroopIntelligence()
         {
-            troopIntelligence = Leader.Intelligence;
+            int leaderIntelligence = Leader.Intelligence;
+            troopIntelligence = leaderIntelligence;
             if (PersonCount > 1)
             {
-                Person maxIntelligencePerson = Persons.MaxBy(x => x.Intelligence);
-                if (maxIntelligencePerson != Leader)
+                Person maxIntelligencePerson = null;
+                int maxIntelligence = int.MinValue;
+                foreach (var p in Persons)
                 {
-                    int num = maxIntelligencePerson.Intelligence - Leader.Intelligence;
+                    int intel = p.Intelligence;
+                    if (maxIntelligencePerson == null || intel > maxIntelligence)
+                    {
+                        maxIntelligence = intel;
+                        maxIntelligencePerson = p;
+                    }
+                }
+                if (maxIntelligencePerson != null && maxIntelligencePerson != Leader)
+                {
+                    int num = maxIntelligence - leaderIntelligence;
                     troopIntelligence += (int)(num * Leader.Character.IntelligenceRate);
                 }
             }
@@ -9868,19 +10219,30 @@ namespace GameObjects
 
         public void RefreshTroopStrength()
         {
-            troopStrength = Leader.Strength;
+            int leaderStrength = Leader.Strength;
+            troopStrength = leaderStrength;
             if (PersonCount > 1)
             {
-                Person maxStrengthPerson = Persons.MaxBy(x => x.Strength);
-                if (maxStrengthPerson != Leader)
+                Person maxStrengthPerson = null;
+                int maxStrength = int.MinValue;
+                foreach (var p in Persons)
+                {
+                    int str = p.Strength;
+                    if (maxStrengthPerson == null || str > maxStrength)
+                    {
+                        maxStrength = str;
+                        maxStrengthPerson = p;
+                    }
+                }
+                if (maxStrengthPerson != null && maxStrengthPerson != Leader)
                 {
                     if (maxStrengthPerson.Brothers.Contains(Leader))
                     {
-                        troopStrength = maxStrengthPerson.Strength;
+                        troopStrength = maxStrength;
                     }
                     else if (maxStrengthPerson.Closes(Leader))
                     {
-                        int num = maxStrengthPerson.Strength - Leader.Strength;
+                        int num = maxStrength - leaderStrength;
                         troopStrength += (int)(num * 0.5f);
                     }
                 }
@@ -10233,7 +10595,12 @@ namespace GameObjects
 
             if ((architecture.BelongedFaction != null) && !this.AirOffence)
             {
-                damage.CounterDamage = (int)((((architecture.Endurance + architecture.Morale) * this.Army.Kind.ArchitectureCounterDamageRate) * 15f) / ((float)this.Defence));
+                float counterDamage = (((architecture.Endurance + architecture.Morale) * this.Army.Kind.ArchitectureCounterDamageRate) * 15f) / ((float)this.Defence);
+                if (this.Army.KindID == 30 && this.HasNearbyFriendlyWellTower())
+                {
+                    counterDamage *= (1f - EngineerBlueprint.WellTowerCoverCounterReduction);
+                }
+                damage.CounterDamage = (int)counterDamage;
                 if (damage.CounterDamage > this.Quantity)
                 {
                     damage.CounterDamage = this.Quantity;
@@ -10353,6 +10720,10 @@ namespace GameObjects
 
                 case MilitaryType.SiegeEquipment:
                     num4 = (int)(num4 * this.OffenceRateOnSubdueQixie);
+                    if (EngineerBlueprint.IsHeavyAntiSiegeKind(this.Army.KindID))
+                    {
+                        num4 = (int)(num4 * EngineerBlueprint.HeavyTrebuchetVsSiegeBonus);
+                    }
                     break;
             }
             if (this.MoraleDownOfAttack > 0)
@@ -10366,6 +10737,10 @@ namespace GameObjects
                 if (troop.RateOfFireProtection > 0f)
                 {
                     num5 = (int)(num5 * troop.RateOfFireProtection);
+                }
+                if (troop.IsConstructing)
+                {
+                    num5 = (int)(num5 * EngineerBlueprint.ConstructingFireDamageRate);
                 }
                 damage.FireDamage = num5;
                 damage.DestinationMoraleChange -= (int) (5 * troop.RateOfFireProtection + 1);
@@ -10511,6 +10886,7 @@ namespace GameObjects
                 this.ChaosDayLeft += days;
                 this.OperationDone = true;
                 this.MovabilityLeft = -1;
+                this.ClearPendingStratagem();
                 this.RefreshOffence();
                 this.RefreshDefence();
                 this.CutRoutewayDays = 0;
@@ -10742,25 +11118,34 @@ namespace GameObjects
             this.Leader = person;
         }
 
-        public void SetNotShowing()
+        public void SettlePendingEffects(bool settleDeepChaos = true)
         {
-            this.Action = TroopAction.Stop;
-            this.ShowNumber = false;
-            this.PreAction = TroopPreAction.None;
             this.ApplyDamageList();
             if (this.StratagemApplyed)
             {
                 this.ApplyStratagemEffect();
             }
-            if (this.WaitForDeepChaos)
+            if (this.WaitForDeepChaos && (settleDeepChaos || this.waitForDeepChaosFrameCount <= 0))
             {
-                if (this.OrientationTroop != null && !this.OrientationTroop.Destroyed)
+                if (this.Status != TroopStatus.Chaos && this.DeepChaosTargetTroop != null && !this.DeepChaosTargetTroop.Destroyed
+                    && !this.IsFriendly(this.DeepChaosTargetTroop.BelongedFaction))
                 {
-                    eventManager.Publish(new CastDeepChaosEvent(this, this.OrientationTroop));
+                    eventManager.Publish(new CastDeepChaosEvent(this, this.DeepChaosTargetTroop));
                 }
                 this.ApplyStratagemEffect();
             }
-            this.waitForDeepChaosFrameCount = 0;
+            if (settleDeepChaos)
+            {
+                this.waitForDeepChaosFrameCount = 0;
+            }
+        }
+
+        public void SetNotShowing()
+        {
+            this.Action = TroopAction.Stop;
+            this.ShowNumber = false;
+            this.PreAction = TroopPreAction.None;
+            this.SettlePendingEffects(true);
         }
 
         public void SetOnFire(float scale)
@@ -10820,6 +11205,7 @@ namespace GameObjects
             this.ChaosDayLeft += days;
             this.OperationDone = true;
             this.MovabilityLeft = -1;
+            this.ClearPendingStratagem();
             this.RefreshOffence();
             this.RefreshDefence();
             this.CutRoutewayDays = 0;
@@ -10977,7 +11363,10 @@ namespace GameObjects
 
                     this.AttackStarted = false;
                 }
-                troop.Action = TroopAction.BeAttacked;
+                if (troop.Action == TroopAction.Stop)
+                {
+                    troop.Action = TroopAction.BeAttacked;
+                }
             }
 
             OperationDone = true;
@@ -10997,6 +11386,7 @@ namespace GameObjects
         {
             OperationDone = true;
             this.StratagemApplyed = true;
+            this.StratagemTargetTroop = null;
 
             if (Session.Current.Scenario.IsKnownToAnyPlayer(this))
             {
@@ -11026,6 +11416,7 @@ namespace GameObjects
             {
                 OperationDone = true;
                 this.StratagemApplyed = true;
+                this.StratagemTargetTroop = troop;
 
                 if (Session.Current.Scenario.IsKnownToAnyPlayer(this) || Session.Current.Scenario.IsKnownToAnyPlayer(troop))
                 {
@@ -11039,11 +11430,17 @@ namespace GameObjects
                     {
                         this.RecentlyFighting = 3;
                         troop.RecentlyFighting = 3;
-                        troop.Action = TroopAction.BeCasted;
+                        if (troop.Action == TroopAction.Stop)
+                        {
+                            troop.Action = TroopAction.BeCasted;
+                        }
                         foreach (var troop2 in AreaStratagemTroops)
                         {
                             troop2.RecentlyFighting = 3;
-                            troop2.Action = TroopAction.BeCasted;
+                            if (troop2.Action == TroopAction.Stop)
+                            {
+                                troop2.Action = TroopAction.BeCasted;
+                            }
                         }
                     }
                     this.AddCastAnimation(troop, true);
@@ -11077,12 +11474,18 @@ namespace GameObjects
 
         public bool TargetAvail()
         {
-            return !SelectedAttack;
+            return !SelectedAttack && !IsConstructing;
             //return ((((this.AttackTargetKind == TroopAttackTargetKind.Target) || (this.AttackTargetKind == TroopAttackTargetKind.TargetDefault)) || (this.CastTargetKind == TroopCastTargetKind.特定)) || (this.CastTargetKind == TroopCastTargetKind.SpecificDefault));
         }
 
         public bool ToDoCombatAction()
         {
+            if (IsConstructing)
+            {
+                OperationDone = true;
+                QueueEnded = true;
+                return false;
+            }
             if (OperationDone)
                 return false;
 
@@ -11565,7 +11968,13 @@ namespace GameObjects
 
         private void MorphAI()
         {
-            if (this.MorphAvail())
+            if (this.IsEngineerUnit)
+            {
+                this.EngineerMorphAI();
+                return;
+            }
+
+            if (this.MorphAvail() && this.Army.Kind.MorphTo != null)
             {
                 if (this.TargetArchitecture != null || this.TargetTroop != null)
                 {
@@ -11584,8 +11993,104 @@ namespace GameObjects
             }
         }
 
+        private void EngineerMorphAI()
+        {
+            if (!this.MorphAvail() || this.IsConstructing || this.Operated) return;
+
+            if (this.IsDeployedEngineer)
+            {
+                int deployedId = this.Army.DeployedKindId;
+                if (EngineerBlueprint.IsSiegeEngineKind(deployedId))
+                {
+                    bool retreatingHome = this.WillArchitecture != null && this.WillArchitecture.BelongedFaction == this.BelongedFaction;
+                    var (enemyArch, dist) = EngineerBlueprint.GetNearestHostileArchitecture(this);
+                    if (retreatingHome || enemyArch == null || dist > EngineerBlueprint.SiegeAutoDismantleDistance)
+                    {
+                        this.DismantleEngineerDeployment(refund: true, consumeTurn: true);
+                        return;
+                    }
+
+                    // 有余钱且兵力充沛时，顺手把投石车升级为霹雳车
+                    var upgradeBp = EngineerBlueprint.GetUpgradeBlueprint(deployedId);
+                    if (upgradeBp != null && this.Quantity >= this.Army.Kind.MaxScale / 2
+                        && upgradeBp.CanConstruct(this, isUpgrade: true, out _))
+                    {
+                        this.StartEngineerConstruction(upgradeBp.TargetKindId, isUpgrade: true, out _);
+                    }
+                }
+                else if (EngineerBlueprint.IsFieldFortificationKind(deployedId))
+                {
+                    if (!this.HasHostileTroopInView() && !this.HasHostileArchitectureInView())
+                    {
+                        this.DismantleEngineerDeployment(refund: true, consumeTurn: true);
+                        return;
+                    }
+                }
+                return;
+            }
+
+            // 行军态工兵营：检查是否抵达敌城附近可构筑攻城器械
+            var (nearestEnemy, enemyDist) = EngineerBlueprint.GetNearestHostileArchitecture(this);
+            bool isOffensive = this.BelongedLegion == null || this.BelongedLegion.Kind == LegionKind.Offensive;
+            if (nearestEnemy != null && enemyDist <= EngineerBlueprint.SiegeMaxEnemyArchDistance
+                && (isOffensive || nearestEnemy == this.TargetArchitecture)
+                && nearestEnemy.Endurance > 120)
+            {
+                int[] priority = nearestEnemy.MilitaryCount > 0 || HasNearbyFriendlyRam()
+                    ? new[] { 501, 32, 31, 30 }
+                    : new[] { 501, 32, 30, 31 };
+
+                foreach (int kindId in priority)
+                {
+                    var bp = EngineerBlueprint.GetByTargetKindId(kindId);
+                    if (bp != null && bp.CanConstruct(this, isUpgrade: false, out _))
+                    {
+                        this.StartEngineerConstruction(kindId, isUpgrade: false, out _);
+                        return;
+                    }
+                }
+            }
+
+            // 防守军团工兵营：在城外遇敌逼近时构筑野战工事协防
+            if (this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Defensive
+                && this.HasHostileTroopInView()
+                && Session.Current.Scenario.GetArchitectureByPosition(this.Position) == null)
+            {
+                int[] defPriority = new[] { 624, 622, 620, 602, 600 };
+                foreach (int kindId in defPriority)
+                {
+                    var bp = EngineerBlueprint.GetByTargetKindId(kindId);
+                    if (bp != null && bp.CanConstruct(this, isUpgrade: false, out _))
+                    {
+                        this.StartEngineerConstruction(kindId, isUpgrade: false, out _);
+                        return;
+                    }
+                }
+            }
+        }
+
+        private bool HasNearbyFriendlyRam()
+        {
+            if (this.BelongedFaction == null) return false;
+            foreach (var other in Session.Current.Scenario.Troops.Values)
+            {
+                if (other == null || other == this || other.Destroyed) continue;
+                if (other.BelongedFaction != this.BelongedFaction) continue;
+                if (other.Army != null && other.Army.KindID == 30)
+                {
+                    int cheb = Math.Max(Math.Abs(other.Position.X - this.Position.X), Math.Abs(other.Position.Y - this.Position.Y));
+                    if (cheb <= 4) return true;
+                }
+            }
+            return false;
+        }
+
         private void WillAI()
         {
+            if (this.IsConstructing)
+            {
+                return;
+            }
             if (this.Will == TroopWill.行军)
             {
                 if (this.ArrivedAtWillArchitecture())
@@ -11829,7 +12334,7 @@ namespace GameObjects
         [DataMember]
         public int ChaosDayLeft { get; set; }
 
-        public int CliffAdaptability => Army.RealMilitaryKind.CliffAdaptability - DecrementOfCliffAdaptability;
+        public int CliffAdaptability => Army.ActiveLandKind.CliffAdaptability - DecrementOfCliffAdaptability;
 
         public float CliffRate => Army.Kind.CliffRate;
 
@@ -11895,7 +12400,7 @@ namespace GameObjects
             }
         }
 
-        public bool CounterOffence => Army.Kind.CounterOffence;
+        public bool CounterOffence => !IsConstructing && Army.Kind.CounterOffence;
 
         public string CounterOffenceString => Army.Kind.CounterOffenceString;
 
@@ -11905,7 +12410,9 @@ namespace GameObjects
 
         public Architecture CurrentArchitecture => Session.Current.Scenario.GetArchitectureByPositionNoCheck(Position);
 
-        public string CurrentCombatAction => CurrentCombatMethod?.Name ?? CurrentStratagem?.Name ?? "----";
+        public string CurrentCombatAction => IsConstructing
+            ? $"构筑{ConstructingKindName}(剩{ConstructDaysLeft}天)"
+            : (CurrentCombatMethod?.Name ?? CurrentStratagem?.Name ?? "----");
 
         public CombatMethod CurrentCombatMethod
         {
@@ -12009,19 +12516,18 @@ namespace GameObjects
                 float leaderRate = 1;
                 if (BuffAvail())
                 {
-
-                    mayorRate = (1 + this.Leader.Command * 0.007f * mayorFactor + this.Leader.Calmness * 0.03f * mayorFactor);
+                    mayorRate = 1f + (this.Leader.Command * 0.0022f + this.Leader.Calmness * 0.008f) * mayorFactor;
                 }
                 if (this.BelongedFaction != null && this.BelongedFaction.Leader != null && this.BelongedFaction.Leader.Status != PersonStatus.Captive)
                 {
-                    leaderRate = (1 + (this.BelongedFaction.Leader.Command * 0.007f * mayorFactor + this.BelongedFaction.Leader.Calmness * 0.03f * mayorFactor) * 0.2f);
+                    leaderRate = 1f + (this.BelongedFaction.Leader.Command * 0.0022f + this.BelongedFaction.Leader.Calmness * 0.008f) * mayorFactor * 0.35f;
                 }
 
                 return (int)(this.defence * this.TirednessFactor * mayorRate * leaderRate);
             }
         }
 
-        public int DesertAdaptability => Army.RealMilitaryKind.DesertAdaptability - DecrementOfDesertAdaptability;
+        public int DesertAdaptability => Army.ActiveLandKind.DesertAdaptability - DecrementOfDesertAdaptability;
 
         public float DesertRate => Army.Kind.DesertRate;
 
@@ -12158,13 +12664,13 @@ namespace GameObjects
 
         public int FoodMax => FoodCostPerDay * RationDays;
 
-        public int ForrestAdaptability => Army.RealMilitaryKind.ForrestAdaptability - DecrementOfForrestAdaptability;
+        public int ForrestAdaptability => Army.ActiveLandKind.ForrestAdaptability - DecrementOfForrestAdaptability;
 
         public float ForrestRate => Army.Kind.ForrestRate;
 
         public int Fund { get; set; }
 
-        public int GrasslandAdaptability => Army.RealMilitaryKind.GrasslandAdaptability - DecrementOfGrasslandAdaptability;
+        public int GrasslandAdaptability => Army.ActiveLandKind.GrasslandAdaptability - DecrementOfGrasslandAdaptability;
 
         public float GrasslandRate => Army.Kind.GrasslandRate;
 
@@ -12339,7 +12845,21 @@ namespace GameObjects
             }
         }
 
-        public string KindString => Army.Kind.Name;
+        public string KindString
+        {
+            get
+            {
+                if (IsConstructing)
+                {
+                    return $"{Army.Kind.Name}[筑{ConstructingKindName}·{ConstructDaysLeft}日]";
+                }
+                if (IsDeployedEngineer)
+                {
+                    return $"{Army.Kind.Name}(工兵)";
+                }
+                return Army.Kind.Name;
+            }
+        }
 
         //以下添加
         public int TheMilitaryType
@@ -12356,7 +12876,7 @@ namespace GameObjects
         }
 
         //
-        public int MarshAdaptability => Army.RealMilitaryKind.MarshAdaptability - DecrementOfMarshAdaptability;
+        public int MarshAdaptability => Army.ActiveLandKind.MarshAdaptability - DecrementOfMarshAdaptability;
 
         public float MarshRate => Army.Kind.MarshRate;
 
@@ -12379,7 +12899,7 @@ namespace GameObjects
             }
         }
 
-        public int MountainAdaptability => Army.RealMilitaryKind.MountainAdaptability - DecrementOfMountainAdaptability;
+        public int MountainAdaptability => Army.ActiveLandKind.MountainAdaptability - DecrementOfMountainAdaptability;
 
         public float MountainRate => Army.Kind.MountainRate;
 
@@ -12477,11 +12997,11 @@ namespace GameObjects
                 float leaderRate = 1;
                 if (BuffAvail())
                 {
-                    mayorRate = (1 + this.Leader.Strength * 0.007f * mayorFactor + this.Leader.Braveness * 0.03f * mayorFactor);
+                    mayorRate = 1f + (this.Leader.Strength * 0.0022f + this.Leader.Braveness * 0.008f) * mayorFactor;
                 }
                 if (this.BelongedFaction != null && this.BelongedFaction.Leader != null && this.BelongedFaction.Leader.Status != PersonStatus.Captive)
                 {
-                    leaderRate = (1 + (this.BelongedFaction.Leader.Strength * 0.007f * mayorFactor + this.BelongedFaction.Leader.Braveness * 0.03f * mayorFactor) * 0.2f);
+                    leaderRate = 1f + (this.BelongedFaction.Leader.Strength * 0.0022f + this.BelongedFaction.Leader.Braveness * 0.008f) * mayorFactor * 0.35f;
                 }
                 return (int)(this.offence * this.TirednessFactor * mayorRate * leaderRate);
 
@@ -12580,7 +13100,7 @@ namespace GameObjects
 
         public int PersonCount => Persons.Count;
 
-        public int PlainAdaptability => Army.RealMilitaryKind.PlainAdaptability - DecrementOfPlainAdaptability;
+        public int PlainAdaptability => Army.ActiveLandKind.PlainAdaptability - DecrementOfPlainAdaptability;
 
         public float PlainRate => Army.Kind.PlainRate;
 
@@ -12796,12 +13316,16 @@ namespace GameObjects
         {
             get
             {
+                if (this.IsConstructing || this.Army == null || this.Army.Kind.Movability <= 0)
+                {
+                    return 0;
+                }
                 return (int)((this.Army.Kind.Movability + this.IncrementOfMovability + this.MovabilityByViewArea) * this.RateOfMovability *
                     (this.BelongedFaction == null ? 1 : this.BelongedFaction.SpeedOfMillitaryType[(int)this.Army.Kind.Type]));
             }
         }
 
-        public int RidgeAdaptability => Army.RealMilitaryKind.RidgeAdaptability - DecrementOfRidgeAdaptability;
+        public int RidgeAdaptability => Army.ActiveLandKind.RidgeAdaptability - DecrementOfRidgeAdaptability;
 
         public float RidgeRate => Army.Kind.RidgeRate;
 
@@ -13211,22 +13735,34 @@ namespace GameObjects
             set
             {
                 this.waitForDeepChaosFrameCount = value;
-                if (((value == 0) && this.WaitForDeepChaos) && ((this.OrientationTroop != null) && !this.OrientationTroop.Destroyed))
+                if (value == 0 && this.WaitForDeepChaos)
                 {
-                    eventManager.Publish(new CastDeepChaosEvent(this, OrientationTroop));
+                    if (this.Status != TroopStatus.Chaos && this.DeepChaosTargetTroop != null && !this.DeepChaosTargetTroop.Destroyed
+                        && !this.IsFriendly(this.DeepChaosTargetTroop.BelongedFaction))
+                    {
+                        eventManager.Publish(new CastDeepChaosEvent(this, DeepChaosTargetTroop));
 
-                    this.PreAction = TroopPreAction.CauseChaos;
-                    this.Action = TroopAction.Cast;
-                    this.OrientationTroop.Action = TroopAction.BeCasted;
+                        this.PreAction = TroopPreAction.CauseChaos;
+                        this.Action = TroopAction.Cast;
+                        if (this.DeepChaosTargetTroop.Action == TroopAction.Stop)
+                        {
+                            this.DeepChaosTargetTroop.Action = TroopAction.BeCasted;
+                        }
+                    }
+                    else
+                    {
+                        this.WaitForDeepChaos = false;
+                        this.DeepChaosTargetTroop = null;
+                    }
                 }
             }
         }
 
-        public int WastelandAdaptability => Army.RealMilitaryKind.WastelandAdaptability - DecrementOfWastelandAdaptability;
+        public int WastelandAdaptability => Army.ActiveLandKind.WastelandAdaptability - DecrementOfWastelandAdaptability;
 
         public float WastelandRate => Army.Kind.WastelandRate;
 
-        public int WaterAdaptability => Army.Kind.WaterAdaptability - DecrementOfWaterAdaptability;
+        public int WaterAdaptability => Army.IsDeployed ? 100 : (Army.Kind.WaterAdaptability - DecrementOfWaterAdaptability);
 
         public float WaterRate => Army.Kind.WaterRate;
 

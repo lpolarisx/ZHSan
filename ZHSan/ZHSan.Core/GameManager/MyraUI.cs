@@ -33,6 +33,7 @@ namespace GameManager
         // 弹窗关闭时鼠标键可能还按着，等松开之后再把输入还给原有界面，避免点穿
         private static bool waitingForRelease;
         private static bool rightButtonWasDown;
+        internal static int RenderFrameId { get; private set; }
 
         public static Desktop Desktop
         {
@@ -235,6 +236,7 @@ namespace GameManager
                 return;
             }
 
+            RenderFrameId++;
             desktop.Scale = GetScale();
             desktop.Render();
 
@@ -245,15 +247,18 @@ namespace GameManager
             }
             rightButtonWasDown = rightButtonDown;
 
-            // 电脑上游戏的鼠标指针是自己画的，会被弹窗盖住，这里在最上层补画一次
+            // 电脑上游戏的鼠标指针是自己画的，会被弹窗盖住，这里在最上层补画一次（启用硬件光标时直接同步硬件光标）
             if (Platform.PlatFormType == PlatFormType.Win || Platform.PlatFormType == PlatFormType.Desktop)
             {
-                // 鼠标位置是除以InputManager.Scale得到的逻辑坐标，这里乘回同样的倍数。
-                // 开始菜单按1280x720换算，和弹窗的缩放倍数不是一回事，不能用弹窗的
-                Vector2 mouseScale = InputManager.Scale;
-                Session.Current.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, null, null, null, null, Matrix.CreateScale(mouseScale.X, mouseScale.Y, 1));
-                CacheManager.Draw(MouseArrowTexture, InputManager.Position, Color.White);
-                Session.Current.SpriteBatch.End();
+                if (!Platform.Current.ApplyHardwareCursor(MouseArrowTexture))
+                {
+                    // 鼠标位置是除以InputManager.Scale得到的逻辑坐标，这里乘回同样的倍数。
+                    // 开始菜单按1280x720换算，和弹窗的缩放倍数不是一回事，不能用弹窗的
+                    Vector2 mouseScale = InputManager.Scale;
+                    Session.Current.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, null, null, null, null, Matrix.CreateScale(mouseScale.X, mouseScale.Y, 1));
+                    CacheManager.Draw(MouseArrowTexture, InputManager.Position, Color.White);
+                    Session.Current.SpriteBatch.End();
+                }
             }
         }
 

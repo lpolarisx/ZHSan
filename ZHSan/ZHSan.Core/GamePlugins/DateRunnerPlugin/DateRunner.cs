@@ -137,6 +137,11 @@ namespace DateRunnerPlugin
             }
         }
 
+        private int cachedDaysLeftValue = int.MinValue;
+        private string cachedDaysLeftString = "00";
+        private int cachedDaysToGoValue = int.MinValue;
+        private string cachedDaysToGoString = "00";
+
         private string DaysLeftString()
         {
             int daysLeftBackUp = this.daysLeftBackUp;
@@ -144,62 +149,40 @@ namespace DateRunnerPlugin
             {
                 daysLeftBackUp = this.DaysLeft;
             }
-            if (daysLeftBackUp > 9)
+            if (daysLeftBackUp != cachedDaysLeftValue)
             {
-                return daysLeftBackUp.ToString();
+                cachedDaysLeftValue = daysLeftBackUp;
+                cachedDaysLeftString = daysLeftBackUp > 9 ? daysLeftBackUp.ToString() : ("0" + daysLeftBackUp.ToString());
             }
-            return ("0" + daysLeftBackUp.ToString());
+            return cachedDaysLeftString;
+        }
+
+        private string DaysToGoString()
+        {
+            int value = this.DaysToGo;
+            if (value != cachedDaysToGoValue)
+            {
+                cachedDaysToGoValue = value;
+                int first = (value / 10) % 10;
+                int second = value % 10;
+                cachedDaysToGoString = $"{first}{second}";
+            }
+            return cachedDaysToGoString;
         }
 
         public override void Draw()
         {
             Rectangle? sourceRectangle = null;
 
-            /*
-            CacheManager.Draw(this.FirstDigitUpperArrowDisplayTexture, this.FirstDigitUpperArrowDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.099f);
-            sourceRectangle = null;
-            CacheManager.Draw(this.FirstDigitLowerArrowDisplayTexture, this.FirstDigitLowerArrowDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.099f);
-            sourceRectangle = null;
-            CacheManager.Draw(this.SecondDigitUpperArrowDisplayTexture, this.SecondDigitUpperArrowDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.099f);
-            sourceRectangle = null;
-            CacheManager.Draw(this.SecondDigitLowerArrowDisplayTexture, this.SecondDigitLowerArrowDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.099f);
-            sourceRectangle = null;
-            */
-
-            var first = ((this.DaysToGo / 10) % 10).ToString();
-            var pos = new Vector2(this.DaysToGoFirstDigitTextDisplayPosition.X, this.DaysToGoFirstDigitTextDisplayPosition.Y);
-
-            var scale = 1f; //DaysToGoTextBuilder.Scale
-
-            //CacheManager.DrawString(Session.Current.Font, first, pos, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.0999f);
-            
-            //CacheManager.Draw(this.DaysToGoFirstDigitTextTexture, this.DaysToGoFirstDigitTextDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.0999f);
-
-            sourceRectangle = null;
-
-            int num = this.DaysToGo % 10;
-            //num.ToString()
-            pos = new Vector2(this.DaysToGoSecondDigitTextDisplayPosition.X, this.DaysToGoSecondDigitTextDisplayPosition.Y);
-
-            scale = 1f; //DaysToGoTextBuilder.Scale
-
-            //CacheManager.DrawString(Session.Current.Font, num.ToString(), pos, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.0999f);
-            //CacheManager.Draw(this.DaysToGoSecondDigitTextTexture, this.DaysToGoSecondDigitTextDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.0999f);
-
-            sourceRectangle = null;
             CacheManager.Draw(this.PlayDisplayTexture, this.PlayDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.099f);
-            sourceRectangle = null;
             CacheManager.Draw(this.StopDisplayTexture, this.StopDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.099f);
 
             var left = this.DaysLeftString();
-            pos = new Vector2(this.DaysLeftTextDisplayPosition.X, this.DaysLeftTextDisplayPosition.Y);
-
-            scale = 1f; //DaysLeftTextBuilder.Scale
+            var pos = new Vector2(this.DaysLeftTextDisplayPosition.X, this.DaysLeftTextDisplayPosition.Y);
+            var scale = 1f;
 
             CacheManager.DrawString(Session.Current.Font, left, pos, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.0999f);
-            //CacheManager.Draw(this.DaysLeftTextTexture, this.DaysLeftTextDisplayPosition, null, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.0999f);
-            
-            CacheManager.DrawString(Session.Current.Font, first + num.ToString(), pos + new Vector2(28, 0), Color.Yellow, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.08f);
+            CacheManager.DrawString(Session.Current.Font, this.DaysToGoString(), pos + new Vector2(28, 0), Color.Yellow, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.08f);
 
             btChangeDays.Draw();
         }

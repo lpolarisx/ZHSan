@@ -72,14 +72,27 @@ public class InfluenceKind : GameObject
     }
 
     /// <summary>
-    /// 统一前线军事权重（核心交战区 1.8 / 敌对前线 1.5 / 一般前线 1.2 / 后方 0.25）
+    /// 统一前线军事权重（CommonData 的 AIBuildConditionWeight 已施加前线 1.4~1.8x，此处保持温和倍率避免重复放大碾压经济设施）
     /// </summary>
     protected static double GetFrontlineWeight(Architecture arch)
     {
-        if (arch.CriticalHostile) return 1.8;
-        if (arch.HostileLine) return 1.5;
-        if (arch.FrontLine) return 1.2;
-        return 0.25;
+        if (arch.CriticalHostile) return 1.25;
+        if (arch.HostileLine) return 1.15;
+        if (arch.FrontLine) return 1.0;
+        return 0.35;
+    }
+
+    /// <summary>
+    /// 城池实际兵力就绪权重：空城/弱兵前线优先保证钱粮与征兵，成建制驻军后再建军营/望楼/鼓楼/兵种营
+    /// </summary>
+    protected static double GetArmyReadinessWeight(Architecture arch)
+    {
+        int qty = arch.ArmyQuantity;
+        int squads = arch.EffectiveMilitaryCount;
+        if (squads == 0 || qty < 2000) return 0.15;
+        if (qty < 6000) return 0.45;
+        if (qty < 14000) return 0.85;
+        return 1.05;
     }
 
     /// <summary>

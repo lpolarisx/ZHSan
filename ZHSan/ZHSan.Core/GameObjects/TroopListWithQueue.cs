@@ -74,6 +74,11 @@ namespace GameObjects
 
             foreach (var troop in AmbushList)
             {
+                if (troop.Destroyed || troop.IsConstructing || troop.Status != TroopStatus.Ambushing)
+                {
+                    targetTroop = troop;
+                    break;
+                }
                 if (troop.ToDoCombatAction())
                 {
                     troop.DoCombatAction();
@@ -102,6 +107,14 @@ namespace GameObjects
             
             if (CurrentTroop != null)
             {
+                if (CurrentTroop.Destroyed || CurrentTroop.IsConstructing ||
+                    (CurrentTroop.Status != TroopStatus.Normal && CurrentTroop.Status != TroopStatus.Rumour && CurrentTroop.Status != TroopStatus.Attract))
+                {
+                    CurrentTroop.MovabilityLeft = -1;
+                    CurrentTroop.OperationDone = true;
+                    CurrentTroop = null;
+                    return;
+                }
 
                 TroopMoveThread(CurrentTroop);
                 /*Thread thread;
@@ -110,7 +123,14 @@ namespace GameObjects
                 thread.Start();
                 thread.Join();*/
                 
-                if (CurrentTroop.StepNotFinished || CurrentTroop.MovabilityLeft <= 0)
+                if (CurrentTroop.Destroyed || CurrentTroop.IsConstructing ||
+                    (CurrentTroop.Status != TroopStatus.Normal && CurrentTroop.Status != TroopStatus.Rumour && CurrentTroop.Status != TroopStatus.Attract))
+                {
+                    CurrentTroop.MovabilityLeft = -1;
+                    CurrentTroop.OperationDone = true;
+                    CurrentTroop = null;
+                }
+                else if (CurrentTroop.StepNotFinished || CurrentTroop.MovabilityLeft <= 0)
                 {
                     if (!CurrentTroop.OperationDone)
                     {
@@ -133,7 +153,7 @@ namespace GameObjects
                     Troop item = CurrentQueue.Dequeue();
                     if (!item.Destroyed)
                     {
-                        if (item.Destroyed || 
+                        if (item.Destroyed || item.IsConstructing ||
                             (item.Status != TroopStatus.Normal && item.Status != TroopStatus.Rumour && item.Status != TroopStatus.Attract))
                         {
                             item.MovabilityLeft = -1;
@@ -166,7 +186,7 @@ namespace GameObjects
                             }
                         }
 
-                        if (item.Destroyed ||
+                        if (item.Destroyed || item.IsConstructing ||
                             (item.Status != TroopStatus.Normal && item.Status != TroopStatus.Rumour && item.Status != TroopStatus.Attract))
                         {
                             item.MovabilityLeft = -1;

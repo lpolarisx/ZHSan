@@ -38,10 +38,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 return false;
             }
-            // 排队期间付款城可能花掉钱粮。重新组合求和/结盟报价，仍无法履行就撤回来使。
+            // 排队期间付款城可能花掉钱粮。重新组合求和/结盟/通商/互不侵犯/共同讨伐报价，仍无法履行就撤回来使。
             if (!DiplomacyEvaluator.IsWithinProposalBudget(proposal))
             {
-                if ((proposal.TruceDays <= 0 && !proposal.Alliance) ||
+                if ((proposal.TruceDays <= 0 && proposal.AllianceMonths <= 0 && proposal.TradeMonths <= 0 && proposal.NonAggressionMonths <= 0 && proposal.JointCampaignTarget == null) ||
                     !DiplomacyEvaluator.TryBalanceProposal(proposal)) return false;
             }
             if (proposal.GetInvalidReason(false) != null) return false;
@@ -207,7 +207,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 return;
             }
-            bool demand = this.proposal.RequestFund > 0 || this.proposal.RequestFood > 0 || this.proposal.RequestArchitectures.Count > 0;
+            bool demand = this.proposal.RequestFund > 0 || this.proposal.RequestFood > 0 || this.proposal.RequestArchitectures.Count > 0
+                || this.proposal.HasRequestTribute || this.proposal.RequestCaptives.Count > 0 || this.proposal.RequestTreasures.Count > 0
+                || this.proposal.RequestHostagePerson != null || this.proposal.TargetBecomesVassal;
             relation.Worsen(demand ? 20 : 5);
         }
 

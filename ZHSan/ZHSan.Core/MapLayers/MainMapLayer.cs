@@ -661,7 +661,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
 
                     //地图块尚未加载完时，先用默认地图块（0号）代替，避免露出黑块
                     Texture2D defaultTileTexture = null;
-                    if (this.DisplayingMapTiles.Exists(ma => ma != null && (ma.TileTexture == null || ma.FadeAlpha < 1f)))
+                    bool needDefaultTile = false;
+                    for (int i = 0; i < this.DisplayingMapTiles.Count; i++)
+                    {
+                        var ma = this.DisplayingMapTiles[i];
+                        if (ma != null && (ma.TileTexture == null || ma.FadeAlpha < 1f))
+                        {
+                            needDefaultTile = true;
+                            break;
+                        }
+                    }
+                    if (needDefaultTile)
                     {
                         defaultTileTexture = CacheManager.LoadTexture("Content/Textures/Resources/ditu/" + Session.Current.Scenario.ScenarioMap.MapName + "/0.jpg");
                         if (defaultTileTexture != null && defaultTileTexture.IsDisposed)
@@ -715,7 +725,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
 
                     ResetDisplayingTiles(Session.MainGame.mainGameScreen);
 
-                    //數量到達一定之後，清理緩存材質
+                    //數量到達一定之後，清理緩存材質（视野过大导致保护块本身 >= 100 时抬高阈值，避免每帧反复清空缓存）
                     int mapNum = 0;
                     foreach (var map in MapTiles)
                     {
@@ -724,9 +734,22 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                             mapNum++;
                         }
                     }
-                    if (mapNum >= 100)
+                    if (mapNum >= this.freeTilesThreshold)
                     {
                         freeTilesMemory(false);
+                        int remaining = 0;
+                        foreach (var map in MapTiles)
+                        {
+                            if (map.TileTexture != null)
+                            {
+                                remaining++;
+                            }
+                        }
+                        this.freeTilesThreshold = Math.Max(100, remaining + 16);
+                    }
+                    else if (mapNum < 84 && this.freeTilesThreshold > 100)
+                    {
+                        this.freeTilesThreshold = 100;
                     }
 
                     if (Session.MainGame.mainGameScreen.editMode)
@@ -1009,17 +1032,39 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
             }
         }
 
+        private int freeTilesThreshold = 100;
+        private Point lastDisplayTopLeft = new Point(int.MinValue, int.MinValue);
+        private Point lastDisplayBottomRight = new Point(int.MinValue, int.MinValue);
+        private Tile[,] lastDisplayTilesRef;
+        private MapTile[,] lastDisplayMapTilesRef;
+        private readonly List<MapTile> scratchDisplayingMapTiles = new List<MapTile>();
+
         public void ResetDisplayingTiles(MainGameScreen screen)
         {
+            if (screen.TopLeftPosition == lastDisplayTopLeft
+                && screen.BottomRightPosition == lastDisplayBottomRight
+                && ReferenceEquals(this.Tiles, lastDisplayTilesRef)
+                && ReferenceEquals(this.MapTiles, lastDisplayMapTilesRef))
+            {
+                return;
+            }
+
+            lastDisplayTopLeft = screen.TopLeftPosition;
+            lastDisplayBottomRight = screen.BottomRightPosition;
+            lastDisplayTilesRef = this.Tiles;
+            lastDisplayMapTilesRef = this.MapTiles;
 
             if (this.Tiles != null)
             {
                 this.DisplayingTiles.Clear();
+                int mapW = Session.Current.Scenario.ScenarioMap.MapDimensions.X;
+                int mapH = Session.Current.Scenario.ScenarioMap.MapDimensions.Y;
                 for (int i = screen.TopLeftPosition.X; i <= screen.BottomRightPosition.X; i++)
                 {
+                    if (i < 0 || i >= mapW) continue;
                     for (int j = screen.TopLeftPosition.Y; j <= screen.BottomRightPosition.Y; j++)
                     {
-                        if ((((i >= 0) && (i < Session.Current.Scenario.ScenarioMap.MapDimensions.X)) && (j >= 0)) && (j < Session.Current.Scenario.ScenarioMap.MapDimensions.Y))
+                        if (j >= 0 && j < mapH)
                         {
                             this.DisplayingTiles.Add(this.Tiles[i, j]);
                         }
@@ -1031,21 +1076,26 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
             if (this.MapTiles != null)
             {
                 //先在临时列表中算好再一次性替换，避免加载线程读到只填了一半的列表
-                var displayingMapTiles = new List<MapTile>(this.DisplayingMapTiles.Count);
-                for (int i = screen.TopLeftPosition.X; i <= screen.BottomRightPosition.X + Session.Current.Scenario.ScenarioMap.NumberOfSquaresInEachTile; i += Session.Current.Scenario.ScenarioMap.NumberOfSquaresInEachTile)
+                scratchDisplayingMapTiles.Clear();
+                int mapW = Session.Current.Scenario.ScenarioMap.MapDimensions.X;
+                int mapH = Session.Current.Scenario.ScenarioMap.MapDimensions.Y;
+                int step = Session.Current.Scenario.ScenarioMap.NumberOfSquaresInEachTile;
+                for (int i = screen.TopLeftPosition.X; i <= screen.BottomRightPosition.X + step; i += step)
                 {
-                    for (int j = screen.TopLeftPosition.Y; j <= screen.BottomRightPosition.Y + Session.Current.Scenario.ScenarioMap.NumberOfSquaresInEachTile; j += Session.Current.Scenario.ScenarioMap.NumberOfSquaresInEachTile)
+                    if (i < 0 || i >= mapW) continue;
+                    int tx = i / step;
+                    for (int j = screen.TopLeftPosition.Y; j <= screen.BottomRightPosition.Y + step; j += step)
                     {
-                        if ((((i >= 0) && (i < Session.Current.Scenario.ScenarioMap.MapDimensions.X)) && (j >= 0)) && (j < Session.Current.Scenario.ScenarioMap.MapDimensions.Y))
+                        if (j >= 0 && j < mapH)
                         {
-                            displayingMapTiles.Add(this.MapTiles[i / Session.Current.Scenario.ScenarioMap.NumberOfSquaresInEachTile, j / Session.Current.Scenario.ScenarioMap.NumberOfSquaresInEachTile]);
+                            scratchDisplayingMapTiles.Add(this.MapTiles[tx, j / step]);
                         }
                     }
                 }
                 lock (this.DisplayingMapTiles)
                 {
                     this.DisplayingMapTiles.Clear();
-                    this.DisplayingMapTiles.AddRange(displayingMapTiles);
+                    this.DisplayingMapTiles.AddRange(scratchDisplayingMapTiles);
                 }
             }
         }

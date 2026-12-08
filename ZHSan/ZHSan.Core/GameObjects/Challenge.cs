@@ -158,6 +158,8 @@ namespace GameObjects
                 }
                 catch
                 {
+                    Session.MainGame.mainGameScreen.dantiaoLayer = null;
+                    Session.MainGame.mainGameScreen.EnableUpdate = true;
                     SimulateBouts(damage, maxStrengthPerson, destination, sourceReserves, destinationReserves);
                     damage.ChallengeHappened = true;  //单挑发生
                 }

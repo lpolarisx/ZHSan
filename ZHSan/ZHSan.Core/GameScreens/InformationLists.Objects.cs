@@ -24,6 +24,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private const int AbilityColumnWidth = 36;
         private const int FactionSwatchWidth = 10;
         private const int FactionSwatchHeight = 16;
+        private const int PersonRowPortraitWidth = 32;
+        private const int PersonRowPortraitHeight = 40;
+        private const int PersonRowPortraitSpacing = 8;
+        private static readonly SolidBrush PortraitPlaceholderBrush = new SolidBrush(new Color(18, 26, 32));
 
         #region 势力
 
@@ -195,6 +199,47 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         #region 人物
 
+        private static InfoColumn<Person> CreatePersonNameColumn(string header = "姓名")
+        {
+            return new InfoColumn<Person>(header, PersonNameColumnWidth, CreatePersonNameCell, x => x.Name);
+        }
+
+        // 人物名前面带一张4:5小头像，采用视口+分帧懒加载避免翻页卡顿
+        private static Widget CreatePersonNameCell(Person person, int width)
+        {
+            var cell = new HorizontalStackPanel
+            {
+                Spacing = PersonRowPortraitSpacing
+            };
+            var portraitBox = new Panel
+            {
+                Width = PersonRowPortraitWidth,
+                Height = PersonRowPortraitHeight,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = PortraitPlaceholderBrush
+            };
+            portraitBox.Widgets.Add(new Image
+            {
+                Renderable = new DiplomacyDialog.PortraitImage(person, GameGlobal.PortraitSize.Small, PersonRowPortraitWidth, PersonRowPortraitHeight, lazyLoad: true),
+                Width = PersonRowPortraitWidth,
+                Height = PersonRowPortraitHeight
+            });
+            cell.Widgets.Add(portraitBox);
+
+            int textWidth = Math.Max(20, width - PersonRowPortraitWidth - PersonRowPortraitSpacing);
+            var font = TextManager.GetFont(17);
+            var name = new Label
+            {
+                Text = InfoListDialog<Person>.FitText(font, person.Name, textWidth),
+                Font = font,
+                TextColor = MyraSkin.TextPrimary,
+                Width = textWidth,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            cell.Widgets.Add(name);
+            return cell;
+        }
+
         /// <summary>
         /// 不传数据时显示全部人物；城池、势力右键菜单传入自己的人物和标题
         /// </summary>
@@ -204,7 +249,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var persons = (items ?? Session.Current.Scenario.AvailablePersons.Values).OrderBy(x => x.ID).ToList();
             var columns = new List<InfoColumn<Person>>
             {
-                new InfoColumn<Person>("姓名", PersonNameWidth, x => x.Name, x => x.Name),
+                CreatePersonNameColumn("姓名"),
                 new InfoColumn<Person>("势力", 80, GetFactionName, GetFactionName)
             };
             if (showLocation)
@@ -247,7 +292,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var persons = Session.Current.Scenario.GetDeadPersons().OrderBy(x => x.YearDead).ThenBy(x => x.ID).ToList();
             var columns = new List<InfoColumn<Person>>
             {
-                new InfoColumn<Person>("姓名", PersonNameWidth, x => x.Name, x => x.Name),
+                CreatePersonNameColumn("姓名"),
                 new InfoColumn<Person>("生卒", 100, x => x.YearBorn + " ～ " + x.YearDead, x => x.YearDead),
                 new InfoColumn<Person>("享年", 50, x => GetLifeSpan(x).ToString(), x => GetLifeSpan(x)),
                 new InfoColumn<Person>("死因", 80, x => x.DeadReason.ToString(), x => (int)x.DeadReason)

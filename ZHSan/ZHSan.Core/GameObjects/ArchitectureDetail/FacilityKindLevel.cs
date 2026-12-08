@@ -134,6 +134,9 @@ public class FacilityKindLevel : GameObject
 
     private FacilityKind facilityKind => Session.Current.Scenario.GameCommonData.AllFacilityKinds.GetValueOrDefault(KindId);
 
+    private double cachedSpaceFactor = -1.0;
+    private int cachedSpacePos = -1;
+
     /// <summary>
     /// 获取AI值（统一 0~100 量纲后的综合评分）
     /// </summary>
@@ -142,13 +145,20 @@ public class FacilityKindLevel : GameObject
     /// <returns></returns>
     public float AiValue(Architecture architecture, bool forExisting = false)
     {
-        if (!Influences.Any())
+        int infCount = Influences.Count;
+        if (infCount == 0)
         {
             return float.MinValue;
         }
 
-        var scores = Influences.Select(x => x.AIFacilityValue(architecture)).ToList();
-        var maxScore = scores.Max();
+        double maxScore = double.NegativeInfinity;
+        double sumPositive = 0.0;
+        for (int i = 0; i < infCount; i++)
+        {
+            double s = Influences[i].AIFacilityValue(architecture);
+            if (s > maxScore) maxScore = s;
+            if (s > 0) sumPositive += s;
+        }
 
         // 若所有影响均 <= 0，保留负值信号供 AI 决定拆除
         if (maxScore <= 0)
@@ -157,18 +167,13 @@ public class FacilityKindLevel : GameObject
         }
 
         // 多效果复合设施：主影响 + 其余正向影响 35% 叠加，避免复合设施被白板碾压
-        var positiveScores = scores.Where(s => s > 0).OrderByDescending(s => s).ToList();
-        var combined = positiveScores[0];
-        for (int i = 1; i < positiveScores.Count; i++)
-        {
-            combined += positiveScores[i] * 0.35;
-        }
+        var combined = maxScore + (sumPositive - maxScore) * 0.35;
 
-        // 维护费负担惩罚（按月维持占去 AI 倍率后月预期收入比例扣分，盈利类设施减半惩罚）
+        // 维护费负担惩罚（按月维持占去 AI 倍率后月预期收入比例扣分，经济供血类设施减半惩罚）
         if (MaintenanceCost > 0)
         {
             var maintRatio = (MaintenanceCost * 30.0) / System.Math.Max(1.0, architecture.ExpectedFundWithoutAIBonus);
-            var maintPenalty = maintRatio * (IsProfitable ? 15.0 : 35.0);
+            var maintPenalty = maintRatio * (IsEconomic ? 15.0 : 35.0);
             combined -= maintPenalty;
         }
 
@@ -178,12 +183,18 @@ public class FacilityKindLevel : GameObject
         }
 
         // 亚线性空间惩罚（Pos^0.7），兼顾紧凑效率又不至于把中大型功能设施直接抹零
-        var spaceFactor = System.Math.Pow(System.Math.Max(1, PositionOccupied), 0.7);
-        var aiWeight = facilityKind.AILevel / 30.0;
-        var value = combined * aiWeight / spaceFactor;
+        int pos = System.Math.Max(1, PositionOccupied);
+        if (cachedSpacePos != pos)
+        {
+            cachedSpacePos = pos;
+            cachedSpaceFactor = System.Math.Pow(pos, 0.7);
+        }
+        var kind = facilityKind;
+        var aiWeight = kind.AILevel / 30.0;
+        var value = combined * aiWeight / cachedSpaceFactor;
 
         // 可重复建造设施（如市集/农田）边际递减，防止单个城池无脑堆爆同一种设施
-        if (facilityKind.ArchitectureLimit > 1)
+        if (kind.ArchitectureLimit > 1)
         {
             var existingCount = architecture.GetFacilityKindCount(KindId, includeBuilding: !forExisting);
             var effectiveCopies = forExisting ? System.Math.Max(0, existingCount - 1) : existingCount;
@@ -227,28 +238,58 @@ public class FacilityKindLevel : GameObject
     }
 
     /// <summary>
+    /// 是否产粮/促农设施
+    /// </summary>
+    public bool IsFoodProducing
+    {
+        get
+        {
+            foreach (var influence in Influences)
+            {
+                var id = influence.Kind.ID;
+                if (id == 3010 || id == 3030 || id == 3200)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 是否属于基础经济/供血设施（商税盈利或产粮）
+    /// </summary>
+    public bool IsEconomic => IsProfitable || IsFoodProducing;
+
+    /// <summary>
     /// 是否可增筑
     /// </summary>
     public bool IsExtension
     {
         get
         {
-            // TODO: 用占用位置和影响种类判断增筑，是否用增筑Id直接判断
-
             // 增筑 & 治所占用位置为0
             if (PositionOccupied > 0) return false;
 
             // 治所（治所→郡府→州府）是绝大多数城池设施的前置根基，优先由 AIExtension 建/升
             if (KindId == 0) return true;
 
-            var influenceKindIds = Influences.Select(x => x.Kind.ID);
-
             // 农业、商业、技术、耐久、设施空间、人口上限
-            var targetKindIds = new[] { 1000, 1001, 1002, 1003, 1020, 1050 };
+            for (int i = 0; i < Influences.Count; i++)
+            {
+                switch (Influences[i].Kind.ID)
+                {
+                    case 1000:
+                    case 1001:
+                    case 1002:
+                    case 1003:
+                    case 1020:
+                    case 1050:
+                        return true;
+                }
+            }
 
-            var isExtension = influenceKindIds.Any(x => targetKindIds.Contains(x));
-
-            return isExtension;
+            return false;
         }
     }
 

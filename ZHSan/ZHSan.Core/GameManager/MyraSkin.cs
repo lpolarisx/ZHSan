@@ -115,6 +115,35 @@ namespace GameManager
         private static readonly IBrush ButtonDisabled = new TextureBackground(TexturePath + "ButtonDisabled.png", new Thickness(ButtonCorner), new Color(95, 95, 97));
         private static readonly IBrush Panel = new TextureBackground(TexturePath + "Panel.png", new Thickness(PanelBorder, PanelTitleHeight, PanelBorder, PanelBorder), new Color(38, 54, 64));
         private static readonly IBrush PlainPanel = new TextureBackground(TexturePath + "Panel.png", new Thickness(PanelBorder, PanelTitleHeight, PanelBorder, PanelBorder), new Color(38, 54, 64), true);
+        private static readonly IBrush CheckBoxOff = new SimpleTextureBrush(TexturePath + "CheckBox.png", new Color(26, 68, 86));
+        private static readonly IBrush CheckBoxOn = new SimpleTextureBrush(TexturePath + "CheckBoxSelected.png", new Color(40, 190, 230));
+
+        /// <summary>
+        /// 通用勾选框图标原始尺寸（18x18）
+        /// </summary>
+        public const int CheckBoxSize = 18;
+
+        /// <summary>
+        /// 通用勾选框底图（未选中 / 选中），取自 Content/Textures/GameComponents/Common/Data/CheckBox*.png
+        /// </summary>
+        public static IBrush CheckBoxNormal => CheckBoxOff;
+
+        public static IBrush CheckBoxSelected => CheckBoxOn;
+
+        /// <summary>
+        /// 创建一个通用勾选框图标（18x18），使用 Common/Data/CheckBox.png 与 CheckBoxSelected.png
+        /// </summary>
+        public static Widget CreateCheckBoxIcon(bool selected, bool enabled = true)
+        {
+            return new Panel
+            {
+                Width = CheckBoxSize,
+                Height = CheckBoxSize,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = selected ? CheckBoxOn : CheckBoxOff,
+                Opacity = enabled ? 1f : 0.45f
+            };
+        }
 
         /// <summary>
         /// 小图标的大小，与16号字的行高相配，图片按原大小显示
@@ -207,6 +236,44 @@ namespace GameManager
             button.PressedBackground = over;
         }
 
+        // 整图直接绘制（不切九宫格），材质被缓存清理后自动重新加载，适合 18x18 CheckBox 等小图
+        private class SimpleTextureBrush : IBrush
+        {
+            private readonly string textureName;
+            private readonly Color fallbackColor;
+            private Texture2D texture;
+            private bool fileMissing;
+
+            public SimpleTextureBrush(string textureName, Color fallbackColor)
+            {
+                this.textureName = textureName;
+                this.fallbackColor = fallbackColor;
+            }
+
+            public void Draw(RenderContext context, Rectangle dest, Color color)
+            {
+                if ((this.texture == null || this.texture.IsDisposed) && !this.fileMissing)
+                {
+                    if (Platform.Current.FileExists(this.textureName))
+                    {
+                        this.texture = CacheManager.LoadTexture(this.textureName);
+                    }
+                    else
+                    {
+                        this.fileMissing = true;
+                    }
+                }
+                if (this.texture == null || this.texture.IsDisposed)
+                {
+                    context.FillRectangle(dest, this.fallbackColor);
+                }
+                else
+                {
+                    context.Draw(this.texture, dest, null, color, 0f, 0f, null);
+                }
+            }
+        }
+
         // 用一张图片做底，按九宫格拉伸到任意大小：四角和四边保持原样，只拉伸中间。
         // 材质可能被游戏的缓存清理掉，所以每次画之前检查一下，失效了就重新取
         private class TextureBackground : IBrush
@@ -218,6 +285,7 @@ namespace GameManager
             private readonly bool withoutTitle;
             private Texture2D texture;
             private NinePatchRegion region;
+            private bool fileMissing;
 
             public TextureBackground(string textureName, Thickness border, Color fallbackColor, bool withoutTitle = false)
             {
@@ -229,10 +297,17 @@ namespace GameManager
 
             public void Draw(RenderContext context, Rectangle dest, Color color)
             {
-                if ((this.texture == null || this.texture.IsDisposed) && Platform.Current.FileExists(this.textureName))
+                if ((this.texture == null || this.texture.IsDisposed) && !this.fileMissing)
                 {
-                    this.texture = CacheManager.LoadTexture(this.textureName);
-                    this.region = this.texture == null ? null : new NinePatchRegion(this.texture, this.texture.Bounds, this.ClampBorder(this.texture));
+                    if (Platform.Current.FileExists(this.textureName))
+                    {
+                        this.texture = CacheManager.LoadTexture(this.textureName);
+                        this.region = this.texture == null ? null : new NinePatchRegion(this.texture, this.texture.Bounds, this.ClampBorder(this.texture));
+                    }
+                    else
+                    {
+                        this.fileMissing = true;
+                    }
                 }
                 if (this.texture == null || this.texture.IsDisposed)
                 {
@@ -281,13 +356,13 @@ namespace GameManager
                 int top = this.border.Left;
                 int bottom = this.border.Bottom;
                 int middleTop = this.border.Top;
-                int[] srcX = { 0, side, w - side, w };
-                int[] srcY = { 0, top, middleTop, h - bottom, h };
-                int[] dstX = { dest.X, dest.X + side, dest.Right - side, dest.Right };
-                int[] dstY = { dest.Y, dest.Y + top, dest.Bottom - bottom, dest.Bottom };
+                Span<int> srcX = stackalloc int[4] { 0, side, w - side, w };
+                Span<int> srcY = stackalloc int[5] { 0, top, middleTop, h - bottom, h };
+                Span<int> dstX = stackalloc int[4] { dest.X, dest.X + side, dest.Right - side, dest.Right };
+                Span<int> dstY = stackalloc int[4] { dest.Y, dest.Y + top, dest.Bottom - bottom, dest.Bottom };
                 // 源图的三行：上边[0,top)，中间[middleTop,h-bottom)，下边[h-bottom,h)
-                int[] srcRowStart = { srcY[0], srcY[2], srcY[3] };
-                int[] srcRowEnd = { srcY[1], srcY[3], srcY[4] };
+                Span<int> srcRowStart = stackalloc int[3] { srcY[0], srcY[2], srcY[3] };
+                Span<int> srcRowEnd = stackalloc int[3] { srcY[1], srcY[3], srcY[4] };
                 for (int row = 0; row < 3; row++)
                 {
                     for (int col = 0; col < 3; col++)

@@ -155,4 +155,14 @@ public class ArchitectureConfig : BaseConfig
     /// 县令Id
     /// </summary>
     public int MayorId { get; set; }
+
+    /// <summary>
+    /// 战时犒赏冷却剩余天数
+    /// </summary>
+    public int FeastCooldownDays { get; set; }
+
+    /// <summary>
+    /// 紧急抢修冷却剩余天数
+    /// </summary>
+    public int EmergencyRepairCooldownDays { get; set; }
 }

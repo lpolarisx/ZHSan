@@ -46,11 +46,12 @@ namespace GameGlobal
 
             float scale = (Size == 0f ? 14 : Size) / 20;
 
-            var chars = text.ToCharArray();
-
-            foreach (char ch in chars)
+            if (!string.IsNullOrEmpty(text))
             {
-                width += (ch > 128 ? 28 : 14);
+                for (int i = 0; i < text.Length; i++)
+                {
+                    width += (text[i] > 128 ? 28 : 14);
+                }
             }
             return new Vector2(Convert.ToInt32(width * scale), 25 * scale);
         }
@@ -195,10 +196,25 @@ namespace GameGlobal
             return "----";
         }
 
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Type, string), MemberInfo> propertyMemberCache = new();
+
         public static object GetPropertyValue(object ClassInstance, string PropertyName)
         {
-            PropertyInfo property = ClassInstance.GetType().GetProperty(PropertyName, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
-            if (property != null)
+            if (ClassInstance == null || string.IsNullOrEmpty(PropertyName))
+            {
+                return "----";
+            }
+
+            var type = ClassInstance.GetType();
+            var key = (type, PropertyName);
+            if (!propertyMemberCache.TryGetValue(key, out MemberInfo member))
+            {
+                const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+                member = (MemberInfo)type.GetProperty(PropertyName, flags) ?? type.GetField(PropertyName, flags);
+                propertyMemberCache.TryAdd(key, member);
+            }
+
+            if (member is PropertyInfo property)
             {
                 try
                 {
@@ -214,23 +230,20 @@ namespace GameGlobal
                     return "----";
                 }
             }
-            else
+            if (member is FieldInfo field)
             {
-                FieldInfo field = ClassInstance.GetType().GetField(PropertyName, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
-                if (field != null){
-                    try
+                try
+                {
+                    object obj2 = field.GetValue(ClassInstance);
+                    if (obj2 != null)
                     {
-                        object obj2 = field.GetValue(ClassInstance);
-                        if (obj2 != null)
-                        {
-                            return obj2;
-                        }
-                        return "----";
+                        return obj2;
                     }
-                    catch
-                    {
-                        return "----";
-                    }
+                    return "----";
+                }
+                catch
+                {
+                    return "----";
                 }
             }
             return "----";
@@ -605,7 +618,7 @@ namespace GameGlobal
         /// <returns></returns>
         public static List<T> GetRandomList<T>(List<T> list)
         {
-            var random = new Random();
+            var random = System.Random.Shared;
 
             for (int i = list.Count - 1; i > 0; i--)
             {
@@ -628,8 +641,7 @@ namespace GameGlobal
              if (list == null || list.Count == 0)
                 throw new ArgumentException("获取随机元素的list不能为空");
 
-            Random random = new Random();
-            int index = random.Next(list.Count);
+            int index = System.Random.Shared.Next(list.Count);
 
             return list[index];
         }
@@ -667,6 +679,12 @@ namespace GameGlobal
         /// <returns></returns>
         public static Dictionary<int, T> LoadFromString<T>(Dictionary<int, T> items, string ids) where T : GameObject
         {
+            return LoadFromString(items, ids, out _);
+        }
+
+        public static Dictionary<int, T> LoadFromString<T>(Dictionary<int, T> items, string ids, out bool hasMissingIds) where T : GameObject
+        {
+            hasMissingIds = false;
             if (string.IsNullOrEmpty(ids)) return new Dictionary<int, T>();
 
             var idArray = ids.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
@@ -688,6 +706,7 @@ namespace GameGlobal
 
             if (noExistsIds.Count > 0)
             {
+                hasMissingIds = true;
                 logger.Information($"[{typeof(T).Name}], Id:{string.Join(",", noExistsIds)}不存在。");
             }
 

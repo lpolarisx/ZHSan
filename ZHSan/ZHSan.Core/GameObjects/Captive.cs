@@ -225,6 +225,18 @@ namespace GameObjects
             DoRelease();
         }
 
+        /// <summary>
+        /// 通过外交谈判释放/交换俘虏：退回任何在途赎金并立即将俘虏遣返原势力都城
+        /// </summary>
+        public void ReleaseByDiplomacy()
+        {
+            if (RansomFund > 0 && RansomArriveDays > 0)
+            {
+                DoReturn();
+            }
+            DoRelease();
+        }
+
         public void ReturnRansom()
         {
             eventManager.Publish(new ReleaseEvent(false, BelongedFaction, CaptiveFaction, CaptivePerson));

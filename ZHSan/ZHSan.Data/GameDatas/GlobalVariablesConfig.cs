@@ -220,7 +220,7 @@ public class GlobalVariablesConfig
     
     public bool TroopVoice { get; set; }
     
-    public int MaxTupianwenzi { get; set; }
+    public int MaxTupianwenzi { get; set; } = 50;
 
     public int ShowNumberAddTime { get; set; }
 

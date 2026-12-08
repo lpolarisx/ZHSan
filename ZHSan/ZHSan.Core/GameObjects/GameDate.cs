@@ -31,6 +31,11 @@ namespace GameObjects
         /// </summary>
         public int MonthIndex => Year * 12 + Month;
 
+        /// <summary>
+        /// 单调递增的天数索引（按每月30天计），用于事件冷却等时间差计算
+        /// </summary>
+        public int DayIndex => ((Year * 12) + (Month - 1)) * 30 + (Day - 1);
+
         public GameDate(GameDateConfig config)
         {
             Year = config.Year;
@@ -105,7 +110,7 @@ namespace GameObjects
             switch (season)
             {
                 case GameSeason.Spring:
-                    return 0.6f;
+                    return 0.7f;
 
                 case GameSeason.Summer:
                     return 1f;
@@ -114,7 +119,7 @@ namespace GameObjects
                     return 1f;
 
                 case GameSeason.Winter:
-                    return 0.3f;
+                    return 0.45f;
             }
             return 0f;
         }

@@ -192,7 +192,8 @@ namespace TroopDetailPlugin
             this.contentHeight = this.bodyHeight - PanelTitleTop - PanelTitleHeight - PanelTitleGap - PanelPadding;
             this.combatWidth = (int)((this.rightInnerWidth - ColumnGap) * CombatColumnRatio);
             this.kindWidth = this.rightInnerWidth - ColumnGap - this.combatWidth;
-            int spare = this.leftInnerHeight - LeftFixedHeight - (this.HasCurrentAction ? InfoRowHeight : 0);
+            int extraInfoRows = (this.HasCurrentAction ? 1 : 0) + (this.HasFundRow ? 1 : 0);
+            int spare = this.leftInnerHeight - LeftFixedHeight - extraInfoRows * InfoRowHeight;
             this.portraitSize = MathHelper.Clamp(spare, MinPortraitSize, MaxPortraitSize);
         }
 
@@ -226,8 +227,11 @@ namespace TroopDetailPlugin
             });
         }
 
-        // 有正在进行的战斗行动或特技时，左栏多显示一行
+        // 有正在进行的战斗行动、工兵施工或特技时，左栏多显示一行
         private bool HasCurrentAction => this.troop.CurrentCombatAction != "----" || this.troop.CurrentStunt != null;
+
+        // 运输兵或工兵营携带军资时显示随身军资行
+        private bool HasFundRow => this.troop.zijin > 0 || (this.troop.Army != null && this.troop.Army.zijinzuidazhi > 0);
 
         private Widget Build()
         {
@@ -399,6 +403,14 @@ namespace TroopDetailPlugin
                 "伤兵几率", t.InjuryChance.ToString(), TextPrimary));
             info.Widgets.Add(CreateInfoPair(LeftInnerWidth, "粮草", t.Food.ToString("#,0"), foodColor,
                 "口粮", t.RationDaysLeft + " / " + t.RationDays + " 天", rationColor));
+            if (this.HasFundRow)
+            {
+                string stateText = t.IsConstructing
+                    ? $"筑{t.ConstructingKindName}({t.ConstructDaysLeft}天)"
+                    : t.IsDeployedEngineer ? "已展开" : (t.IsEngineerUnit ? "行军态" : "运输");
+                info.Widgets.Add(CreateInfoPair(LeftInnerWidth, "随身军资", t.zijin.ToString("#,0"), t.zijin > 0 ? Gold : TextMuted,
+                    "工程状态", stateText, t.IsConstructing ? Warning : t.IsDeployedEngineer ? Green : TextSecondary));
+            }
             // 行动、特技只在有值时显示这一行
             if (this.HasCurrentAction)
             {

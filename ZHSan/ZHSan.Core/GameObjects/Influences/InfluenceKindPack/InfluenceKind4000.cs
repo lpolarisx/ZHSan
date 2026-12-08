@@ -9,7 +9,7 @@ public class InfluenceKind4000 : InfluenceKind
     {
         if (person.LocationTroop != null)
         {
-            person.LocationTroop.TempRateOfOffence += influence.GetFloatParam();
+            person.LocationTroop.TempRateOfOffence += influence.GetFloatParam() - 1f;
         }
     }
 
@@ -17,7 +17,7 @@ public class InfluenceKind4000 : InfluenceKind
     {
         if (person.LocationTroop != null)
         {
-            person.LocationTroop.TempRateOfOffence -= influence.GetFloatParam();
+            person.LocationTroop.TempRateOfOffence -= influence.GetFloatParam() - 1f;
         }
     }
 }

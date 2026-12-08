@@ -194,8 +194,18 @@ namespace WorldOfTheThreeKingdoms.Resources
 
                         str = "Content/Textures/Resources/Troop/" + same + "/";
                     }
+                    else if (files.Length == 0 && kind2.ID == GameObjects.TroopDetail.EngineerBlueprint.EngineerKindId)
+                    {
+                        // 兜底复用工兵建造贴图 601，兼容旧数据包或外部 MOD
+                        str = "Content/Textures/Resources/Troop/601/";
+                    }
 
                     string soundDir = @"Content\Sound\Troop\" + kind2.ID.ToString() + "/";
+                    if (kind2.ID == GameObjects.TroopDetail.EngineerBlueprint.EngineerKindId
+                        && Platform.Current.GetMODFiles("Content/Sound/Troop/" + kind2.ID.ToString() + "/", false).Length == 0)
+                    {
+                        soundDir = @"Content\Sound\Troop\30\";
+                    }
                     //if (Platform.Current.DirectoryExists(str))  // Directory.Exists(str))
                     //{
                         TroopTextures textures = new TroopTextures

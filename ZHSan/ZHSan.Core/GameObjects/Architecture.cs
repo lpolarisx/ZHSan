@@ -212,6 +212,8 @@ namespace GameObjects
             youzainan = config.HasDisaster;
             huangdisuozai = config.HasEmperor;
             MayorID = config.MayorId;
+            FeastCooldownDays = config.FeastCooldownDays;
+            EmergencyRepairCooldownDays = config.EmergencyRepairCooldownDays;
         }
 
         public ArchitectureConfig ToConfig()
@@ -283,6 +285,8 @@ namespace GameObjects
                 HasDisaster = youzainan,
                 HasEmperor = huangdisuozai,
                 MayorId = MayorID,
+                FeastCooldownDays = FeastCooldownDays,
+                EmergencyRepairCooldownDays = EmergencyRepairCooldownDays,
             };
         }
 
@@ -366,6 +370,12 @@ namespace GameObjects
 
         [DataMember]
         public string ResourceKindsString { get; set; }
+
+        [DataMember]
+        public int FeastCooldownDays { get; set; }
+
+        [DataMember]
+        public int EmergencyRepairCooldownDays { get; set; }
 
         public int CombativityOfRecruitment = 50;
         
@@ -776,7 +786,7 @@ namespace GameObjects
             
             foreach (Person person in persons)
             {
-                if (!person.NvGuan)
+                if (!person.NvGuan && !person.IsDiplomaticHostage)
                 {
                     result.Add(person);
                 }
@@ -1371,13 +1381,14 @@ namespace GameObjects
             this.AITreasure();
             this.AITrade();
             this.AIMilitary();
-            this.AIFacility();
            // this.DiplomaticRelationAI();
             this.AICampaign();
             this.OutsideTacticsAI();
             this.AIWork(false);
             this.InsideTacticsAI();
+            this.AIFacility();
             this.AIExpand();
+            this.AIWartimeSpending();
             this.AIDiplomaticTactics();
 
             ExtensionInterface.call("AIArchitecture", new Object[] { Session.Current.Scenario, this });
@@ -1444,40 +1455,102 @@ namespace GameObjects
             }*/
         }
 
+        /// <summary>
+        /// 前线可征兵城池是否兵力薄弱（尚未凑足基本防卫部队）
+        /// </summary>
+        private bool IsFrontlineUnderGarrisoned()
+        {
+            return _architectureKind.HasPopulation
+                && (FrontLine || HostileLine || CriticalHostile)
+                && (EffectiveMilitaryCount < 2 || ArmyScale < FewArmyScale || ArmyQuantity < 6000);
+        }
+
+        /// <summary>
+        /// AI 建造/升级设施后必须保留的最低资金底线，避免把城池现金打空导致无法编兵/补充/内政
+        /// </summary>
+        private int GetAIFacilityFundReserve(FacilityKindLevel candidateLevel)
+        {
+            int baseReserve = Math.Max(0, EnoughFund - (PlanFacilityKind?.FundCost ?? 0));
+            if (candidateLevel != null && candidateLevel.KindId == 0 && candidateLevel.Level == 1)
+            {
+                return Math.Min(baseReserve, 1500);
+            }
+
+            int reserve = baseReserve;
+            bool isEconomic = candidateLevel != null && candidateLevel.IsEconomic;
+            if (!isEconomic)
+            {
+                if (IsFrontlineUnderGarrisoned())
+                {
+                    reserve += 10000;
+                }
+                else if (FrontLine || HostileLine)
+                {
+                    reserve += 3500;
+                }
+            }
+            return reserve;
+        }
+
+        /// <summary>
+        /// 检查新增非经济设施的月维护费是否仍在城池财政承载范围内
+        /// </summary>
+        private bool CanAffordNonEconomicFacilityMaintenance(int deltaMaintenance)
+        {
+            if (deltaMaintenance <= 0) return true;
+
+            int nextMaint = (deltaMaintenance + FacilityMaintenanceCost) * 30;
+            if (_architectureKind.HasCommerce)
+            {
+                int baseFundIncome = ExpectedFundWithoutAIBonus;
+                int maxNonEconMaint = Math.Max(360, (int)(baseFundIncome * 0.35));
+                int minNetFundAfter = Math.Max(500, (int)(baseFundIncome * 0.20));
+                return nextMaint <= maxNonEconMaint
+                    && ExpectedNetFund - deltaMaintenance * 30 >= minNetFundAfter;
+            }
+
+            return nextMaint <= 360 && IsFundAbundant;
+        }
+
         private bool AIExtension()
         {
             if (BuildingFacility >= 0) return false;
 
             var commonData = Session.Current.Scenario.GameCommonData;
+            bool frontlineUnderGarrisoned = IsFrontlineUnderGarrisoned();
 
-            // 先检查已有增筑设施是否可升级
-            foreach (var facility in StaticMethods.GetRandomList(Facilities))
+            // 先检查已有增筑设施是否可升级（前线缺兵且资金不充裕时暂缓昂贵增筑/升府）
+            if (!frontlineUnderGarrisoned || IsFundAbundant)
             {
-                var nextLevel = facility.NextLevel;
-                if (nextLevel == null || !nextLevel.IsExtension || !nextLevel.CanUpgrade(this, facility)) continue;
-
-                int extraSpace = GetUpgradeExtraSpace(facility, nextLevel);
-                if (extraSpace > FacilityPositionLeft) continue;
-
-                var fundCost = GetFacilityFundCost(nextLevel);
-                var pointCost = GetFacilityPointCost(nextLevel);
-                var days = Math.Max(1, GetFacilityDays(nextLevel));
-
-                if (fundCost <= Fund)
+                foreach (var facility in StaticMethods.GetRandomList(Facilities))
                 {
-                    BelongedFaction.DepositTechniquePointForFacility(pointCost);
-                    BeginToUpgradeFacility(facility, nextLevel);
-                    return true;
-                }
-                else if (ExpectedFund != 0 && (fundCost - (Fund - EnoughFund)) / ExpectedFund + 1 <= days / 15)
-                {
-                    if (GameObject.GetChance(33) && ((BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility) < pointCost))
+                    var nextLevel = facility.NextLevel;
+                    if (nextLevel == null || !nextLevel.IsExtension || !nextLevel.CanUpgrade(this, facility)) continue;
+
+                    int extraSpace = GetUpgradeExtraSpace(facility, nextLevel);
+                    if (extraSpace > FacilityPositionLeft) continue;
+
+                    var fundCost = GetFacilityFundCost(nextLevel);
+                    var pointCost = GetFacilityPointCost(nextLevel);
+                    var days = Math.Max(1, GetFacilityDays(nextLevel));
+                    int reserve = GetAIFacilityFundReserve(nextLevel);
+
+                    if (Fund - fundCost >= reserve)
                     {
-                        BelongedFaction.SaveTechniquePointForFacility(pointCost / days);
+                        BelongedFaction.DepositTechniquePointForFacility(pointCost);
+                        BeginToUpgradeFacility(facility, nextLevel);
+                        return true;
                     }
-                    PlanFacilityKind = nextLevel;
-                    PlanUpgradeFacilityId = facility.ID;
-                    return true;
+                    else if (!frontlineUnderGarrisoned && ExpectedFund != 0 && (fundCost - (Fund - reserve)) / ExpectedFund + 1 <= days / 15)
+                    {
+                        if (GameObject.GetChance(33) && ((BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility) < pointCost))
+                        {
+                            BelongedFaction.SaveTechniquePointForFacility(pointCost / days);
+                        }
+                        PlanFacilityKind = nextLevel;
+                        PlanUpgradeFacilityId = facility.ID;
+                        return true;
+                    }
                 }
             }
 
@@ -1489,19 +1562,23 @@ namespace GameObjects
 
                 if (facilityLevel == null || !facilityLevel.IsExtension || !facilityLevel.CanBuild(this, isUpgrade: false)) continue;
 
+                bool isBasicOffice = facilityLevel.KindId == 0 && facilityLevel.Level == 1;
+                if (frontlineUnderGarrisoned && !isBasicOffice && !IsFundAbundant) continue;
+
                 if (facilityLevel.PositionOccupied > FacilityPositionLeft) continue;
 
                 var fundCost = GetFacilityFundCost(facilityLevel);
                 var pointCost = GetFacilityPointCost(facilityLevel);
                 var days = Math.Max(1, GetFacilityDays(facilityLevel));
+                int reserve = GetAIFacilityFundReserve(facilityLevel);
 
-                if (fundCost <= Fund)
+                if (Fund - fundCost >= reserve)
                 {
                     BelongedFaction.DepositTechniquePointForFacility(pointCost);
                     BeginToBuildAFacility(facilityLevel);
                     return true;
                 }
-                else if (ExpectedFund != 0 && (fundCost - (Fund - EnoughFund)) / ExpectedFund + 1 <= days / 15)
+                else if ((!frontlineUnderGarrisoned || isBasicOffice) && ExpectedFund != 0 && (fundCost - (Fund - reserve)) / ExpectedFund + 1 <= days / 15)
                 {
                     if (GameObject.GetChance(33) && ((BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility) < pointCost))
                     {
@@ -1522,10 +1599,29 @@ namespace GameObjects
             {
                 if (PlanFacilityKind != null && BelongedFaction != null)
                 {
+                    bool isBasicOffice = PlanFacilityKind.KindId == 0 && PlanFacilityKind.Level == 1;
+                    Facility existingPlanTarget = PlanUpgradeFacilityId >= 0
+                        ? Facilities.FirstOrDefault(x => x.ID == PlanUpgradeFacilityId)
+                        : null;
+                    int planDeltaMaint = existingPlanTarget != null
+                        ? Math.Max(0, PlanFacilityKind.MaintenanceCost - existingPlanTarget.MaintenanceCost)
+                        : PlanFacilityKind.MaintenanceCost;
+
+                    if (!PlanFacilityKind.IsEconomic && !isBasicOffice
+                        && (IsFrontlineUnderGarrisoned() || !CanAffordNonEconomicFacilityMaintenance(planDeltaMaint)))
+                    {
+                        PlanFacilityKind = null;
+                        PlanUpgradeFacilityId = -1;
+                    }
+                }
+
+                if (PlanFacilityKind != null && BelongedFaction != null)
+                {
                     var fundCost = GetFacilityFundCost(PlanFacilityKind);
                     var pointCost = GetFacilityPointCost(PlanFacilityKind);
                     var planDays = Math.Max(1, GetFacilityDays(PlanFacilityKind));
                     var factionTechiquePoint = BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility;
+                    int fundReserve = GetAIFacilityFundReserve(PlanFacilityKind);
 
                     if (PlanUpgradeFacilityId >= 0)
                     {
@@ -1537,7 +1633,7 @@ namespace GameObjects
                             && extraSpace <= FacilityPositionLeft
                             && Condition.CheckConditionList(PlanFacilityKind.Conditions, this))
                         {
-                            if (Fund >= fundCost && factionTechiquePoint >= pointCost)
+                            if (Fund - fundCost >= fundReserve && factionTechiquePoint >= pointCost)
                             {
                                 BelongedFaction.DepositTechniquePointForFacility(pointCost);
                                 BeginToUpgradeFacility(planTarget, PlanFacilityKind);
@@ -1560,7 +1656,7 @@ namespace GameObjects
                         var spaceNeeded = GetFacilityPositionDelta(PlanFacilityKind);
                         if (Technology >= PlanFacilityKind.TechnologyNeeded && spaceNeeded <= FacilityPositionLeft && Condition.CheckConditionList(PlanFacilityKind.Conditions, this))
                         {
-                            if (Fund >= fundCost && factionTechiquePoint >= pointCost)
+                            if (Fund - fundCost >= fundReserve && factionTechiquePoint >= pointCost)
                             {
                                 BelongedFaction.DepositTechniquePointForFacility(pointCost);
                                 BeginToBuildAFacility(PlanFacilityKind);
@@ -1612,28 +1708,46 @@ namespace GameObjects
                         }
                     }
 
-                    // 如果资金不足以维持，则拆除设施
-                    var facilityCost = FacilityMaintenanceCost * 30 + 100;
-
-                    if (facilityCost > ExpectedFund && BelongedSection?.AIDetail?.AllowFacilityRemoval == true)
+                    // 如果资金不足以维持，或已陷入财政赤字且非经济设施维护费超标，则拆除低价值非经济设施止血
+                    if (BelongedSection?.AIDetail?.AllowFacilityRemoval == true)
                     {
-                        var facilityToRemove = new List<Facility>();
+                        var facilityCost = FacilityMaintenanceCost * 30 + 100;
+                        int baseFundIncome = _architectureKind.HasCommerce ? ExpectedFundWithoutAIBonus : 0;
+                        int maxNonEconMaint = Math.Max(360, (int)(baseFundIncome * 0.35));
+                        bool overAbsoluteIncome = facilityCost > ExpectedFund;
+                        bool deficitWithBloatedMaint = _architectureKind.HasCommerce
+                            && ExpectedNetFund < 0
+                            && !IsFundAbundant
+                            && FacilityMaintenanceCost * 30 > maxNonEconMaint;
 
-                        var sortedByAiValue = Facilities.OrderBy(x => x.AiValue(this)).ToList();
-
-                        foreach (var facility in sortedByAiValue)
+                        if (overAbsoluteIncome || deficitWithBloatedMaint)
                         {
-                            if (CanRemoveFacility(facility) && !facility.IsProfitable && facility.rongna == 0)
+                            var facilityToRemove = new List<Facility>();
+                            var sortedByAiValue = Facilities.OrderBy(x => x.AiValue(this)).ToList();
+                            int currentMaint = FacilityMaintenanceCost * 30;
+                            int currentNetFund = ExpectedNetFund;
+
+                            foreach (var facility in sortedByAiValue)
                             {
-                                facilityToRemove.Add(facility);
+                                if (CanRemoveFacility(facility)
+                                    && !(facility.KindLevel?.IsEconomic ?? facility.IsProfitable)
+                                    && facility.MaintenanceCost > 0
+                                    && facility.rongna == 0)
+                                {
+                                    facilityToRemove.Add(facility);
+                                    int saved = facility.MaintenanceCost * 30;
+                                    facilityCost -= saved;
+                                    currentMaint -= saved;
+                                    currentNetFund += saved;
 
-                                facilityCost -= facility.MaintenanceCost * 30;
-                                
-                                if (facilityCost <= ExpectedFund) break;
+                                    bool absoluteOk = facilityCost <= ExpectedFund;
+                                    bool deficitOk = !deficitWithBloatedMaint || currentNetFund >= 0 || currentMaint <= maxNonEconMaint;
+                                    if (absoluteOk && deficitOk) break;
+                                }
                             }
-                        }
 
-                        DemolishFacility(facilityToRemove);
+                            DemolishFacility(facilityToRemove);
+                        }
                     }
 
                     // 选择新建设施或升级已有设施
@@ -1645,15 +1759,78 @@ namespace GameObjects
 
                     var commonData = Session.Current.Scenario.GameCommonData;
 
+                    // 快照评估期间不会变化的本城财政与设施状态，避免每个候选重复计算维护费、通商 BFS、视野敌军等
+                    int snapMaintCost = FacilityMaintenanceCost;
+                    int snapExpectedFund = ExpectedFund;
+                    int snapExpectedFundNoAI = ExpectedFundWithoutAIBonus;
+                    int snapExpectedNetFund = ExpectedNetFund;
+                    int snapBaseFundReserve = Math.Max(0, EnoughFund - (PlanFacilityKind?.FundCost ?? 0));
+                    bool snapIsFundAbundant = IsFundAbundant;
+                    bool snapIsFundIncomeEnough = IsFundIncomeEnough;
+                    bool snapIsFoodIncomeEnough = IsFoodIncomeEnough;
+                    bool snapFrontlineUnderGarrisoned = IsFrontlineUnderGarrisoned();
+                    bool snapFrontOrHostile = FrontLine || HostileLine;
+                    int snapPositionLeft = FacilityPositionLeft;
+                    int snapMaxFacilityPosition = -1;
+                    List<(Facility Facility, float Value, bool IsEconomic, int KindCount)> snapRemovable = null;
+
+                    bool CanAffordNonEconSnapshot(int deltaMaintenance)
+                    {
+                        if (deltaMaintenance <= 0) return true;
+                        int nextMaint = (deltaMaintenance + snapMaintCost) * 30;
+                        if (_architectureKind.HasCommerce)
+                        {
+                            int maxNonEconMaint = Math.Max(360, (int)(snapExpectedFundNoAI * 0.35));
+                            int minNetFundAfter = Math.Max(500, (int)(snapExpectedFundNoAI * 0.20));
+                            return nextMaint <= maxNonEconMaint
+                                && snapExpectedNetFund - deltaMaintenance * 30 >= minNetFundAfter;
+                        }
+                        return nextMaint <= 360 && snapIsFundAbundant;
+                    }
+
+                    int GetReserveSnapshot(FacilityKindLevel candidateLevel)
+                    {
+                        if (candidateLevel != null && candidateLevel.KindId == 0 && candidateLevel.Level == 1)
+                        {
+                            return Math.Min(snapBaseFundReserve, 1500);
+                        }
+                        int reserve = snapBaseFundReserve;
+                        bool isEconomic = candidateLevel != null && candidateLevel.IsEconomic;
+                        if (!isEconomic)
+                        {
+                            if (snapFrontlineUnderGarrisoned) reserve += 10000;
+                            else if (snapFrontOrHostile) reserve += 3500;
+                        }
+                        return reserve;
+                    }
+
                     void EvaluateCandidate(FacilityKindLevel candidateLevel, Facility upgradeTarget)
                     {
                         int deltaMaintenance = upgradeTarget != null
                             ? Math.Max(0, candidateLevel.MaintenanceCost - upgradeTarget.MaintenanceCost)
                             : candidateLevel.MaintenanceCost;
 
-                        if ((deltaMaintenance + FacilityMaintenanceCost) * 30 + 2000 > ExpectedFund && !candidateLevel.IsProfitable) return;
+                        bool isEconomic = candidateLevel.IsEconomic;
+                        if (!isEconomic)
+                        {
+                            if (!CanAffordNonEconSnapshot(deltaMaintenance)) return;
+                        }
+                        else if (!candidateLevel.IsProfitable && (deltaMaintenance + snapMaintCost) * 30 > snapExpectedFund)
+                        {
+                            return;
+                        }
+
+                        bool isBasicOffice = candidateLevel.KindId == 0 && candidateLevel.Level == 1;
+                        if (snapFrontlineUnderGarrisoned && !isEconomic && !isBasicOffice)
+                        {
+                            if (!snapIsFundIncomeEnough || !snapIsFoodIncomeEnough) return;
+                        }
+
+                        if (snapExpectedFund == 0) return;
 
                         int fundCost = GetFacilityFundCost(candidateLevel);
+                        int fundReserve = GetReserveSnapshot(candidateLevel);
+                        if (Fund - fundCost < fundReserve) return;
 
                         float value = candidateLevel.AiValue(this, forExisting: upgradeTarget != null);
                         foreach (var (condition, weight) in candidateLevel.AIBuildConditionWeight)
@@ -1683,27 +1860,34 @@ namespace GameObjects
                             value = neededSpace == 0 ? gain * 1.15f : gain;
                         }
 
-                        if (value <= 0 || ExpectedFund == 0) return;
+                        if (snapFrontlineUnderGarrisoned && !isEconomic && !isBasicOffice)
+                        {
+                            value *= 0.35f;
+                        }
 
-                        int fundMonthToWait = (fundCost - (Fund - EnoughFund)) / ExpectedFund + 1;
-                        if (!(value > maxValue && GameObject.GetChance((int)(100 - fundMonthToWait * Session.Parameters.AIFacilityFundMonthWaitParam)) && Fund - fundCost > EnoughFund))
+                        if (value <= 0) return;
+
+                        int fundMonthToWait = (fundCost - (Fund - fundReserve)) / snapExpectedFund + 1;
+                        if (!(value > maxValue && GameObject.GetChance((int)(100 - fundMonthToWait * Session.Parameters.AIFacilityFundMonthWaitParam))))
                         {
                             return;
                         }
 
-                        if (FacilityPositionLeft < neededSpace)
+                        if (snapPositionLeft < neededSpace)
                         {
-                            var maxFacilityPosition = GetMaxPositionOccupied();
-
-                            if (BelongedSection != null && BelongedSection.AIDetail != null && BelongedSection.AIDetail.AllowFacilityRemoval && FacilityPositionLeft < maxFacilityPosition)
+                            if (snapMaxFacilityPosition < 0)
                             {
-                                int fpl = FacilityPositionLeft;
-                                toDestroy.Clear();
+                                snapMaxFacilityPosition = GetMaxPositionOccupied();
+                            }
 
-                                var removableFacilities = Facilities
-                                    .Where(f => f != upgradeTarget && CanRemoveFacility(f) && (f.rongna == 0 || f.Influences.Count > 0))
-                                    .Select(f =>
+                            if (BelongedSection != null && BelongedSection.AIDetail != null && BelongedSection.AIDetail.AllowFacilityRemoval && snapPositionLeft < snapMaxFacilityPosition)
+                            {
+                                if (snapRemovable == null)
+                                {
+                                    snapRemovable = new List<(Facility, float, bool, int)>();
+                                    foreach (var f in Facilities)
                                     {
+                                        if (!CanRemoveFacility(f) || (f.rongna != 0 && f.Influences.Count == 0)) continue;
                                         float existingVal = f.AiValue(this);
                                         foreach (var (cond, w) in f.AIBuildConditionWeight)
                                         {
@@ -1712,13 +1896,22 @@ namespace GameObjects
                                                 existingVal *= w;
                                             }
                                         }
-                                        return (Facility: f, Value: existingVal);
-                                    })
-                                    .OrderBy(x => x.Value)
-                                    .ToList();
+                                        bool fEcon = f.KindLevel?.IsEconomic ?? f.IsProfitable;
+                                        int kindCnt = fEcon ? GetFacilityKindCount(f.KindID, includeBuilding: false) : 0;
+                                        snapRemovable.Add((f, existingVal, fEcon, kindCnt));
+                                    }
+                                    snapRemovable.Sort((a, b) => a.Value.CompareTo(b.Value));
+                                }
 
-                                foreach (var entry in removableFacilities)
+                                int fpl = snapPositionLeft;
+                                toDestroy.Clear();
+
+                                for (int i = 0; i < snapRemovable.Count; i++)
                                 {
+                                    var entry = snapRemovable[i];
+                                    if (entry.Facility == upgradeTarget) continue;
+                                    if (!isEconomic && entry.IsEconomic && entry.KindCount <= 1) continue;
+
                                     if (value > entry.Value * Session.Parameters.AIFacilityDestroyValueRate)
                                     {
                                         toDestroy.Add(entry.Facility);
@@ -1783,8 +1976,9 @@ namespace GameObjects
                         {
                             var toBuildFundCost = GetFacilityFundCost(toBuild);
                             var toBuildPointCost = GetFacilityPointCost(toBuild);
+                            int toBuildFundReserve = GetAIFacilityFundReserve(toBuild);
                             //actually build/upgrade it, or put to plan if fund is not enough
-                            if (BelongedFaction != null && Fund >= toBuildFundCost && BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility >= toBuildPointCost)
+                            if (BelongedFaction != null && Fund - toBuildFundCost >= toBuildFundReserve && BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility >= toBuildPointCost)
                             {
                                 BelongedFaction.DepositTechniquePointForFacility(toBuildPointCost);
                                 if (toUpgrade != null)
@@ -2822,8 +3016,14 @@ namespace GameObjects
 
                 if (unfullArmyCount < unfullArmyCountThreshold)
                 {
+                    // 前线空虚城池保留最低限度防卫编队权限，避免因前期维护费超标陷入“没兵→不招兵”死锁
+                    bool frontlineNeedsBasicDefense = (FrontLine || HostileLine || CriticalHostile)
+                        && (EffectiveMilitaryCount == 0 || ArmyQuantity < 3500)
+                        && Food >= 50000
+                        && Fund >= 1000;
+
                     // 非紧急战时，若城池已陷入粮草或资金净赤字且库存不充裕，则暂缓扩编新部队以免拖垮经济
-                    if (!flag2 && !HasHostileTroopsInView()
+                    if (!flag2 && !HasHostileTroopsInView() && !frontlineNeedsBasicDefense
                         && ((!IsFoodIncomeEnough && !IsFoodAbundant) || (!IsFundIncomeEnough && !IsFundAbundant)))
                     {
                         unfullArmyCountThreshold = 0;
@@ -2852,7 +3052,7 @@ namespace GameObjects
                             }
                         }
 
-                        int besideWaterCount = IsBesideWater ? 6 : 3;
+                        int besideWaterCount = IsBesideWater ? 6 : 5;
                         bool siege = siegeCount < Militaries.Count / besideWaterCount;
 
                         AIRecruitment(false, siege, allowBasic);
@@ -3676,6 +3876,8 @@ namespace GameObjects
                 && military.InjuryQuantity < military.Kind.MinScale
                 && !military.IsFewScaleNeedRetreat
                 && military.Kind.Movable
+                && !military.IsDeployed
+                && !TroopDetail.EngineerBlueprint.IsFieldConstructOnlyKind(military.RealKindID)
                 && military.Kind.Type != MilitaryType.Navy)
             {
                 militaries.Add(military);
@@ -3746,7 +3948,6 @@ namespace GameObjects
             if (this.Population > 0 && (this.IsFundEnough || this.HasHostileTroopsInView()))
             {
                 MilitaryKind current;
-                Dictionary<int, MilitaryKind>.ValueCollection.Enumerator enumerator;
 
                 Dictionary<MilitaryKind, float> list = new Dictionary<MilitaryKind, float>();
                 var list2 = new List<MilitaryKind>();
@@ -3754,97 +3955,36 @@ namespace GameObjects
                 var allMilitaries2 = new List<MilitaryKind>();
 
                 int reservedTechFund = this.RecentlyAttacked > 0 || this.HasHostileTroopsInView() ? 0 : GetReservedPlanTechniqueFund();
-
-                using (enumerator = BelongedFaction.AvailableMilitaryKinds.Values.GetEnumerator())
-                {
-                    while (enumerator.MoveNext())
-                    {
-                        current = enumerator.Current;
-                        if (current.IsTransport) continue;
-                        if (!allowBasic && IsBasicLowTierKind(current)) continue;
-                        if (current.Type == MilitaryType.Navy && this.AIWaterLinks.Count == 0) continue;
-                        if (current.Type != MilitaryType.Navy && this.AILandLinks.Count == 0) continue;
-                        if (reservedTechFund > 0 && this.Fund - (int)(current.CreateCost * current.GetRateOfNewMilitary(this)) < reservedTechFund) continue;
-
-                        float weight = 1;
-                        foreach (KeyValuePair<Condition, float> c in current.AICreateArchitectureConditionWeight)
-                        {
-                            if (c.Key.CheckCondition(this))
-                            {
-                                weight *= c.Value;
-                            }
-                        }
-                        weight *= Math.Max(1, current.Merit);
-
-                        if (((water && current.Type == MilitaryType.Navy) || (!water && current.Type != MilitaryType.Navy))
-                            && ((siege && current.Type == MilitaryType.SiegeEquipment) || (!siege && current.Type != MilitaryType.SiegeEquipment))
-                            && current.CreateAvail(this))
-                        {
-                            list2.Add(current);
-                            list.Add(current, weight);
-                        }
-                        if (current.CreateAvail(this))
-                        {
-                            allMilitaries2.Add(current);
-                            allMilitaries.Add(current, weight);
-                        }
-                        /*if ((((this.ValueWater == (current.Type == MilitaryType.Navy)) || (!water && GameObject.Chance(20))) && current.CreateAvail(this)) && (current.ID != 29))
-                        {
-                            list.Add(current);
-                        }*/
-                    }
-                }
-                using (enumerator = privateMilitaryKinds.Values.GetEnumerator())
-                {
-                    while (enumerator.MoveNext())
-                    {
-                        current = enumerator.Current;
-                        if (current.IsTransport) continue;
-                        if (!allowBasic && IsBasicLowTierKind(current)) continue;
-                        if (current.Type == MilitaryType.Navy && this.AIWaterLinks.Count == 0) continue;
-                        if (current.Type != MilitaryType.Navy && this.AILandLinks.Count == 0) continue;
-                        if (reservedTechFund > 0 && this.Fund - (int)(current.CreateCost * current.GetRateOfNewMilitary(this)) < reservedTechFund) continue;
-
-                        float weight = 1;
-                        foreach (KeyValuePair<Condition, float> c in current.AICreateArchitectureConditionWeight)
-                        {
-                            if (c.Key.CheckCondition(this))
-                            {
-                                weight *= c.Value;
-                            }
-                        }
-                        weight *= Math.Max(1, current.Merit);
-
-                        if (((water && current.Type == MilitaryType.Navy) || (!water && current.Type != MilitaryType.Navy))
-                            && ((siege && current.Type == MilitaryType.SiegeEquipment) || (!siege && current.Type != MilitaryType.SiegeEquipment))
-                            && current.CreateAvail(this))
-                        {
-                            list2.Add(current);
-                            if (list.ContainsKey(current))
-                            {
-                                list[current] = Math.Max(list[current], weight);
-                            }
-                            else
-                            {
-                                list.Add(current, weight);
-                            }
-                        }
-                        if (current.CreateAvail(this))
-                        {
-                            allMilitaries2.Add(current);
-                            if (allMilitaries.ContainsKey(current))
-                            {
-                                allMilitaries[current] = Math.Max(allMilitaries[current], weight);
-                            }
-                            else
-                            {
-                                allMilitaries.Add(current, weight);
-                            }
-                        }
-                    }
-                }
-
                 var newMilitaryKinds = GetNewMilitaryKinds();
+
+                foreach (var mk in newMilitaryKinds.Values)
+                {
+                    current = mk;
+                    if (current.IsTransport) continue;
+                    if (!allowBasic && IsBasicLowTierKind(current)) continue;
+                    if (current.Type == MilitaryType.Navy && this.AIWaterLinks.Count == 0) continue;
+                    if (current.Type != MilitaryType.Navy && this.AILandLinks.Count == 0) continue;
+                    if (reservedTechFund > 0 && this.Fund - (int)(current.CreateCost * current.GetRateOfNewMilitary(this)) < reservedTechFund) continue;
+
+                    float weight = 1;
+                    foreach (KeyValuePair<Condition, float> c in current.AICreateArchitectureConditionWeight)
+                    {
+                        if (c.Key.CheckCondition(this))
+                        {
+                            weight *= c.Value;
+                        }
+                    }
+                    weight *= Math.Max(1, current.Merit);
+
+                    if (((water && current.Type == MilitaryType.Navy) || (!water && current.Type != MilitaryType.Navy))
+                        && ((siege && current.Type == MilitaryType.SiegeEquipment) || (!siege && current.Type != MilitaryType.SiegeEquipment)))
+                    {
+                        list2.Add(current);
+                        list[current] = weight;
+                    }
+                    allMilitaries2.Add(current);
+                    allMilitaries[current] = weight;
+                }
 
                 if (list.Count > 0)
                 {
@@ -3906,78 +4046,64 @@ namespace GameObjects
         {
             if ((Session.Current.Scenario.Date.Day % Session.Parameters.AITradePeriod) <= Session.Current.Scenario.Parameters.DayInTurn)
             {
-                int num;
-                if (this.SellFoodAvail())
+                GameSeason season = Session.Current.Scenario.Date.Season;
+                bool isHarvestSeason = season == GameSeason.Summer || season == GameSeason.Autumn;
+                bool isLeanSeason = season == GameSeason.Winter || season == GameSeason.Spring;
+                bool traded = false;
+
+                if (this.BuyFoodAvail())
                 {
+                    int buyMultiple = Math.Max(1, this.CurrentBuyFoodMultiple);
+                    int maxBuyableFund = this.Food < this.FoodCeiling
+                        ? (int)Math.Clamp(((long)this.FoodCeiling - this.Food) / buyMultiple, 0L, int.MaxValue)
+                        : 0;
+
+                    int spendFund = 0;
+                    if (!this.IsFoodEnough && this.Fund > this.EnoughFund * 2)
+                    {
+                        spendFund = Math.Min(this.Fund - this.EnoughFund * 2, maxBuyableFund);
+                    }
+                    else if (isHarvestSeason && !this.IsFoodAbundant && this.Fund > this.AbundantFund * 2)
+                    {
+                        spendFund = Math.Min(this.Fund - this.AbundantFund * 2, maxBuyableFund);
+                    }
+                    else if (isHarvestSeason && this.Fund >= this.FundCeiling / 2 && this.Food < this.FoodCeiling / 2)
+                    {
+                        spendFund = Math.Min(this.Fund - this.FundCeiling / 2, maxBuyableFund);
+                    }
+
+                    if (spendFund > 0)
+                    {
+                        this.BuyFood(spendFund);
+                        traded = true;
+                    }
+                }
+
+                if (!traded && this.SellFoodAvail())
+                {
+                    int sellFood = 0;
                     if (!this.IsFundEnough && this.Food > this.EnoughFood * 2)
                     {
-                        num = this.Food - this.EnoughFood * 2;
-                        if (num > 0)
-                        {
-                            this.SellFood(num);
-                        }
+                        sellFood = this.Food - this.EnoughFood * 2;
                     }
-                    else if (!this.IsFundAbundant && this.Food > this.AbundantFood * 2)
+                    else if (isLeanSeason && !this.IsFundAbundant && this.Food > this.AbundantFood * 2)
                     {
-                        num = this.Food - this.AbundantFood * 2;
-                        if (num > 0)
-                        {
-                            this.SellFood(num);
-                        }
+                        sellFood = this.Food - this.AbundantFood * 2;
                     }
-                    else if (this.Fund < this.FundCeiling / 2 && this.Food >= FoodCeiling / 2)
+                    else if (isLeanSeason && this.Fund < this.FundCeiling / 2 && this.Food >= this.FoodCeiling / 2)
                     {
-                        num = this.Food - this.FoodCeiling / 2;
-                        if (num > 0)
-                        {
-                            this.SellFood(num);
-                        }
+                        sellFood = this.Food - this.FoodCeiling / 2;
+                    }
+                    else if (this.Food > this.FoodCeiling && this.Food > this.AbundantFood * 2)
+                    {
+                        sellFood = Math.Min(this.Food - this.FoodCeiling, this.Food - this.AbundantFood * 2);
+                    }
+
+                    if (sellFood >= this.CurrentSellFoodDivisor)
+                    {
+                        this.SellFood(sellFood);
                     }
                 }
-                else if (this.BuyFoodAvail())
-                {
-                    if (this.Fund > this.EnoughFund * 2 && !this.IsFoodEnough)
-                    {
-                        num = this.Fund - this.EnoughFund * 2;
-                        if (num > 0)
-                        {
-                            this.BuyFood(num);
-                        }
-                    }
-                    else if (this.Fund > this.AbundantFund * 2 && !this.IsFoodAbundant)
-                    {
-                        num = this.Fund - this.AbundantFund * 2;
-                        if (num > 0)
-                        {
-                            this.BuyFood(num);
-                        }
-                    }
-                    else if (this.Fund >= this.FundCeiling / 2 && this.Food < FoodCeiling / 2)
-                    {
-                        num = this.Fund - this.FundCeiling / 2;
-                        if (num > 0)
-                        {
-                            this.BuyFood(num);
-                        }
-                    }
-                    /*if ((((this.PlanArchitecture == null) && (this.PlanFacilityKind == null)) && (this.BelongedFaction.PlanTechniqueArchitecture != this)) && (((this.Fund >= (this.FundCeiling / 2)) || !this.IsFoodEnough) && this.IsFundAbundant))
-                    {
-                        num = this.Fund - this.AbundantFund;
-                        if (num > 0)
-                        {
-                            this.BuyFood(num / 2);
-                        }
-                    }*/
-                }
-                
-                /*else if ((this.SellFoodAvail() && ((this.PlanArchitecture == null) && (this.TransferFoodArchitecture == null))) && (((!this.HostileLine && (this.Fund < (this.FundCeiling / 2))) && !this.IsFoodEnough) && this.IsFoodAbundant))
-                {
-                    num = this.Food - this.AbundantFood;
-                    if (num > 0)
-                    {
-                        this.SellFood(num / 10);
-                    }
-                }*/
             }
         }
 
@@ -4644,10 +4770,29 @@ namespace GameObjects
             return seal != null && BelongedFaction.Persons.Any(p => p.Treasures.Contains(seal));
         }
 
+        private static bool IsGoldDiscountFacility(FacilityKindLevel facilityLevel)
+        {
+            if (facilityLevel == null) return false;
+            return facilityLevel.KindId == 200 || facilityLevel.KindId == 64 || facilityLevel.KindId == 205
+                || facilityLevel.KindId == 202 || facilityLevel.KindId == 22;
+        }
+
+        public bool HasGoldWonderDiscount(FacilityKindLevel facilityLevel)
+        {
+            if (!IsGoldDiscountFacility(facilityLevel)) return false;
+            if (FactionDetail.ResourceTradeHelper.ArchitectureHasDevelopedResource(this, 4)) return true;
+            return BelongedFaction != null && FactionDetail.ResourceTradeHelper.FactionHasResource(BelongedFaction, 4);
+        }
+
         public int GetFacilityFundCost(FacilityKindLevel facilityLevel)
         {
             if (facilityLevel == null) return 0;
-            return HasPalaceImperialSealDiscount(facilityLevel) ? facilityLevel.FundCost / 2 : facilityLevel.FundCost;
+            int cost = HasPalaceImperialSealDiscount(facilityLevel) ? facilityLevel.FundCost / 2 : facilityLevel.FundCost;
+            if (HasGoldWonderDiscount(facilityLevel))
+            {
+                cost = (int)Math.Round(cost * 0.75);
+            }
+            return cost;
         }
 
         public int GetFacilityPointCost(FacilityKindLevel facilityLevel)
@@ -4662,6 +4807,10 @@ namespace GameObjects
             var baseDays = HasPalaceImperialSealDiscount(facilityLevel)
                 ? Math.Max(1, facilityLevel.Days / 2)
                 : facilityLevel.Days;
+            if (HasGoldWonderDiscount(facilityLevel))
+            {
+                baseDays = Math.Max(1, (int)Math.Round(baseDays * 0.8));
+            }
             return Math.Max(1, (int)(baseDays * (1 - facilityConstructionTimeRateDecrease)));
         }
 
@@ -4907,6 +5056,7 @@ namespace GameObjects
             {
                 Influence.ApplyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
             }
+            InvalidateExpectedResourceCaches();
             
             eventManager.Publish(new FacilityCompletedEvent(this, facility));
             ExtensionInterface.call("BuiltFacility", new Object[] { Session.Current.Scenario, this, facilityLevel });
@@ -4919,10 +5069,8 @@ namespace GameObjects
         {
             if (facility == null || nextLevel == null) return;
 
-            if (FacilityEnabled || facility.MaintenanceCost <= 0)
-            {
-                Influence.PurifyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
-            }
+            // Purify 内部通过 HashSet.Remove 判重，无条件调用可避免 FacilityEnabled 状态异常时漏清旧影响
+            Influence.PurifyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
 
             facility.UpgradeTo(nextLevel);
 
@@ -4930,6 +5078,9 @@ namespace GameObjects
             {
                 Influence.ApplyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
             }
+
+            ClampInternalStatsToCeilings();
+            InvalidateExpectedResourceCaches();
 
             eventManager.Publish(new FacilityCompletedEvent(this, facility));
             ExtensionInterface.call("BuiltFacility", new Object[] { Session.Current.Scenario, this, nextLevel });
@@ -4943,6 +5094,228 @@ namespace GameObjects
         public bool StopBuildingFacilityAvail()
         {
             return BuildingFacility >= 0;
+        }
+
+        /// <summary>
+        /// 设施急建（立即完工）所需加急资金：按原造价 × 1.5 × 剩余工期比例计算，最低 3,000
+        /// </summary>
+        public int GetRushBuildFacilityFundCost()
+        {
+            if (BuildingFacility < 0 || BuildingDaysLeft <= 0) return 0;
+            if (!Session.Current.Scenario.GameCommonData.AllFacilityKindLevels.TryGetValue(BuildingFacility, out var facilityLevel))
+            {
+                return 0;
+            }
+            int totalDays = Math.Max(1, GetFacilityDays(facilityLevel));
+            int baseCost = Math.Max(3000, GetFacilityFundCost(facilityLevel));
+            double ratio = Math.Clamp((double)BuildingDaysLeft / totalDays, 0.1, 1.0);
+            int raw = (int)Math.Ceiling(baseCost * 1.5 * ratio);
+            return Math.Max(3000, ((raw + 99) / 100) * 100);
+        }
+
+        public bool RushBuildFacilityAvail()
+        {
+            int cost = GetRushBuildFacilityFundCost();
+            return BuildingFacility >= 0 && BuildingDaysLeft > 0 && cost > 0 && Fund >= cost;
+        }
+
+        /// <summary>
+        /// 砸重金督造，使当前在建/升级中的设施立即完工
+        /// </summary>
+        public bool ExecuteRushBuildFacility(out string facilityName, out int spentFund)
+        {
+            facilityName = BuildingFacilityName;
+            spentFund = GetRushBuildFacilityFundCost();
+            if (!RushBuildFacilityAvail()) return false;
+
+            DecreaseFund(spentFund);
+            // 置为 1 后走标准完工检查，确保新建/升级的事件、影响与扩展钩子完全一致
+            BuildingDaysLeft = 1;
+            CheckBuildingFacility();
+            return true;
+        }
+
+        /// <summary>
+        /// 战时犒赏三军所需资金与粮草（按城内作战编队与兵力规模阶梯计算，构成大额战时钱粮出口）
+        /// </summary>
+        public void GetWartimeFeastCost(out int fundCost, out int foodCost, out int combatSquads, out int totalSoldiers)
+        {
+            combatSquads = 0;
+            totalSoldiers = 0;
+            foreach (var m in Militaries)
+            {
+                if (m == null || m.IsTransport || (m.Quantity <= 0 && m.InjuryQuantity <= 0)) continue;
+                combatSquads++;
+                totalSoldiers += m.TotalQuantity;
+            }
+
+            if (combatSquads > 0)
+            {
+                int rawFund = 3000 + combatSquads * 1200 + (int)(totalSoldiers * 0.15);
+                int rawFood = (int)(totalSoldiers * 1.2);
+                fundCost = ((rawFund + 99) / 100) * 100;
+                foodCost = Math.Max(5000, ((rawFood + 999) / 1000) * 1000);
+            }
+            else if (Persons.Count > 0)
+            {
+                fundCost = Math.Max(2000, Persons.Count * 500);
+                foodCost = Math.Max(5000, Persons.Count * 2000);
+            }
+            else
+            {
+                fundCost = 0;
+                foodCost = 0;
+            }
+        }
+
+        public bool WartimeFeastAvail()
+        {
+            if (BelongedFaction == null || FeastCooldownDays > 0) return false;
+            GetWartimeFeastCost(out int fundCost, out int foodCost, out int combatSquads, out _);
+            if (combatSquads == 0 && Persons.Count == 0) return false;
+            return Fund >= fundCost && Food >= foodCost;
+        }
+
+        public bool HasTeaMedicineAccess()
+        {
+            if (FactionDetail.ResourceTradeHelper.ArchitectureHasDevelopedResource(this, 6)) return true;
+            return BelongedFaction != null && FactionDetail.ResourceTradeHelper.FactionHasResource(BelongedFaction, 6);
+        }
+
+        public float GetWartimeFeastHealRate() => HasTeaMedicineAccess() ? 0.50f : 0.30f;
+
+        /// <summary>
+        /// 执行战时犒赏：大额消耗钱粮，城内作战编队士气/战意 +20、疲劳 -15、伤兵立愈 30%（势力拥有茶药时提升至 50%），武将忠诚 +5，民心 +10（每城冷却 30 天）
+        /// </summary>
+        public bool ExecuteWartimeFeast(out int spentFund, out int spentFood, out int healedSoldiers)
+        {
+            spentFund = 0;
+            spentFood = 0;
+            healedSoldiers = 0;
+            if (!WartimeFeastAvail()) return false;
+
+            GetWartimeFeastCost(out spentFund, out spentFood, out _, out _);
+            DecreaseFund(spentFund);
+            DecreaseFood(spentFood);
+            FeastCooldownDays = 30;
+            float healRate = GetWartimeFeastHealRate();
+
+            foreach (var m in Militaries)
+            {
+                if (m == null || m.IsTransport) continue;
+                if (m.Quantity > 0)
+                {
+                    m.IncreaseMorale(20);
+                    m.IncreaseCombativity(20);
+                    m.Tiredness = Math.Max(0, m.Tiredness - 15);
+                }
+                if (m.InjuryQuantity > 0 && m.Quantity < m.Kind.MaxScale)
+                {
+                    int heal = Math.Min((int)Math.Ceiling(m.InjuryQuantity * healRate), m.Kind.MaxScale - m.Quantity);
+                    if (heal > 0)
+                    {
+                        m.DecreaseInjuryQuantity(heal);
+                        m.IncreaseQuantity(heal);
+                        healedSoldiers += heal;
+                    }
+                }
+            }
+
+            foreach (var p in Persons)
+            {
+                if (p != null && !p.IsFactionLeader)
+                {
+                    p.TempLoyaltyChange = Math.Min(p.TempLoyaltyChange + 5, 20);
+                }
+            }
+
+            if (_architectureKind.HasMorale)
+            {
+                IncreaseMorale(10);
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 紧急抢修城防：单次恢复最多 1/3 耐久上限（至少 200 点，不超过缺口），每点耐久耗资 40，冷却 30 天
+        /// </summary>
+        public void GetEmergencyRepairCost(out int restoreAmount, out int fundCost)
+        {
+            if (!_architectureKind.HasEndurance || Endurance >= EnduranceCeiling)
+            {
+                restoreAmount = 0;
+                fundCost = 0;
+                return;
+            }
+            int missing = EnduranceCeiling - Endurance;
+            restoreAmount = Math.Min(missing, Math.Max(200, EnduranceCeiling / 3));
+            int rawFund = Math.Max(4000, restoreAmount * 40);
+            fundCost = ((rawFund + 99) / 100) * 100;
+        }
+
+        public bool EmergencyRepairAvail()
+        {
+            if (BelongedFaction == null || !_architectureKind.HasEndurance || EmergencyRepairCooldownDays > 0 || Endurance >= EnduranceCeiling)
+            {
+                return false;
+            }
+            GetEmergencyRepairCost(out int restoreAmount, out int fundCost);
+            return restoreAmount > 0 && Fund >= fundCost;
+        }
+
+        public bool ExecuteEmergencyRepair(out int restored, out int spentFund)
+        {
+            restored = 0;
+            spentFund = 0;
+            if (!EmergencyRepairAvail()) return false;
+
+            GetEmergencyRepairCost(out restored, out spentFund);
+            DecreaseFund(spentFund);
+            IncreaseEndurance(restored);
+            EmergencyRepairCooldownDays = 30;
+            return true;
+        }
+
+        /// <summary>
+        /// AI 战时/富余资金消费决策：前线紧急抢修城防、临战犒赏三军、富余现金加急完工
+        /// </summary>
+        private void AIWartimeSpending()
+        {
+            if (BelongedFaction == null || BelongedFaction.IsAlien) return;
+
+            bool underThreat = HasHostileTroopsInView();
+            if (underThreat && Endurance < EnduranceCeiling * 0.65 && EmergencyRepairAvail())
+            {
+                GetEmergencyRepairCost(out _, out int repairCost);
+                if (Fund >= EnoughFund + repairCost)
+                {
+                    ExecuteEmergencyRepair(out _, out _);
+                }
+            }
+
+            if ((underThreat || CriticalHostile) && WartimeFeastAvail())
+            {
+                bool needsBoost = Militaries.Any(m => !m.IsTransport && m.Quantity > 0 && (m.Morale < 80 || m.Combativity < 80 || m.InjuryQuantity >= 1000));
+                if (needsBoost)
+                {
+                    GetWartimeFeastCost(out int feastFund, out int feastFood, out _, out _);
+                    if (Fund >= EnoughFund + feastFund * 2 && Food >= EnoughFood + feastFood * 2)
+                    {
+                        ExecuteWartimeFeast(out _, out _, out _);
+                    }
+                }
+            }
+
+            if (RushBuildFacilityAvail())
+            {
+                int rushCost = GetRushBuildFacilityFundCost();
+                bool urgentFrontline = underThreat && Fund >= EnoughFund + rushCost * 2;
+                bool richSurplus = Fund >= AbundantFund + rushCost * 2 && Fund >= 180000;
+                if (urgentFrontline || richSurplus)
+                {
+                    ExecuteRushBuildFacility(out _, out _);
+                }
+            }
         }
 
         private struct CreateTroopInfo
@@ -5127,6 +5500,7 @@ namespace GameObjects
                     foreach (CreateTroopInfo info in willCreate)
                     {
                         troop = this.CreateTroop(info.candidates, info.leader, info.military, -1, info.position);
+                        this.AllocateAIEngineerFund(troop, offensive: true);
                         troop.WillArchitecture = destination;
                         Legion legion = this.BelongedFaction.GetLegion(destination);
                         if (legion == null)
@@ -5153,6 +5527,28 @@ namespace GameObjects
                 t.Destroy(true, false);
             }
             return hasCreatedTroop;
+        }
+
+        /// <summary>
+        /// AI 派出工兵营出征时自动从本城拨付随身军资
+        /// </summary>
+        private void AllocateAIEngineerFund(Troop troop, bool offensive)
+        {
+            if (troop == null || !troop.IsEngineerUnit || troop.Army == null) return;
+            int reserve = this.Fund > 3000 ? 2000 : 0;
+            int available = Math.Max(0, this.Fund - reserve);
+            if (available <= 0) return;
+
+            int cap = troop.Army.zijinzuidazhi;
+            int desired = offensive
+                ? Math.Min(35000, Math.Max(12000, available / 3))
+                : Math.Min(15000, Math.Max(6000, available / 4));
+            int alloc = Math.Min(available, Math.Min(cap, desired));
+            if (alloc > 0)
+            {
+                troop.zijin = alloc;
+                this.DecreaseFund(alloc);
+            }
         }
 
         public bool IsSelfFoodEnoughForOffensive(LinkNode node, Routeway routeway)
@@ -5297,21 +5693,70 @@ namespace GameObjects
             return null;
         }
 
+        /// <summary>
+        /// 买粮生效农业门槛（兼容旧存档默认的 500，同时允许更低参数配置）
+        /// </summary>
+        public int EffectiveBuyFoodAgriculture => Math.Min(Session.Parameters.BuyFoodAgriculture, 150);
+
+        /// <summary>
+        /// 卖粮生效商业门槛（兼容旧存档默认的 500，同时允许更低参数配置）
+        /// </summary>
+        public int EffectiveSellFoodCommerce => Math.Min(Session.Parameters.SellFoodCommerce, 150);
+
+        /// <summary>
+        /// 当前季节买粮汇率（1 资金可购得粮草数）：秋收最便宜，冬春紧缺时溢价购粮
+        /// </summary>
+        public int CurrentBuyFoodMultiple
+        {
+            get
+            {
+                double mult = Session.Current.Scenario.Date.Season switch
+                {
+                    GameSeason.Autumn => 1.10,
+                    GameSeason.Summer => 1.00,
+                    GameSeason.Spring => 0.80,
+                    GameSeason.Winter => 0.70,
+                    _ => 1.00
+                };
+                return Math.Max(1, (int)Math.Round(Session.Parameters.FundToFoodMultiple * mult));
+            }
+        }
+
+        /// <summary>
+        /// 当前季节卖粮汇率（多少粮草兑换 1 资金）：冬春粮贵卖价高，秋收粮贱卖价低；保底不低于买价 2 倍杜绝套利
+        /// </summary>
+        public int CurrentSellFoodDivisor
+        {
+            get
+            {
+                double mult = Session.Current.Scenario.Date.Season switch
+                {
+                    GameSeason.Winter => 0.75,
+                    GameSeason.Spring => 0.85,
+                    GameSeason.Summer => 1.00,
+                    GameSeason.Autumn => 1.15,
+                    _ => 1.00
+                };
+                int divisor = Math.Max(1, (int)Math.Round(Session.Parameters.FoodToFundDivisor * mult));
+                return Math.Max(divisor, CurrentBuyFoodMultiple * 2);
+            }
+        }
+
         public void BuyFood(int spendFund)
         {
+            if (spendFund <= 0) return;
             this.DecreaseFund(spendFund);
-            var gainedFood = (int)Math.Clamp((long)spendFund * Session.Parameters.FundToFoodMultiple, 0L, int.MaxValue);
+            var gainedFood = (int)Math.Clamp((long)spendFund * CurrentBuyFoodMultiple, 0L, int.MaxValue);
             this.IncreaseFood(gainedFood);
             ExtensionInterface.call("BuyFood", new Object[] { Session.Current.Scenario, this });
         }
 
         public bool BuyFoodAvail()
         {
-            return Agriculture >= Session.Parameters.BuyFoodAgriculture && (Session.Current.Scenario.Date.Season == GameSeason.Summer || Session.Current.Scenario.Date.Season == GameSeason.Autumn) && this.Fund > 0 && this.Food < int.MaxValue
-                && (Session.Current.Scenario.Date.Month * 483
-                + (this.Name.Length > 0 ? this.Name[0] : 735) * 203
-                + (this.Name.Length > 1 ? this.Name[1] : 492) * 680
-                    + this.ID * 912) % 2 == 0;
+            return _architectureKind.HasAgriculture
+                && Agriculture >= EffectiveBuyFoodAgriculture
+                && this.Fund > 0
+                && this.Food < int.MaxValue;
         }
 
         public bool CampaignAvail()
@@ -5725,6 +6170,15 @@ namespace GameObjects
                     {
                         captive.CaptivePerson.SetBelongedCaptive(null, PersonStatus.Normal);
                     }
+                }
+
+                foreach (var person in Persons)
+                {
+                    person.StripIneligibleOfficesForFaction(faction);
+                }
+                foreach (var person in GetMovingPersons())
+                {
+                    person.StripIneligibleOfficesForFaction(faction);
                 }
 
                 foreach (var military in Militaries)
@@ -6555,6 +7009,14 @@ namespace GameObjects
             ExpectedFoodCache = -1;
             ExpectedFundCache = -1;
             this.SuspendTroopTransfer--;
+            if (this.FeastCooldownDays > 0)
+            {
+                this.FeastCooldownDays = Math.Max(0, this.FeastCooldownDays - Session.Parameters.DayInTurn);
+            }
+            if (this.EmergencyRepairCooldownDays > 0)
+            {
+                this.EmergencyRepairCooldownDays = Math.Max(0, this.EmergencyRepairCooldownDays - Session.Parameters.DayInTurn);
+            }
 
             if (this.Mayor != null)
             {
@@ -7509,6 +7971,7 @@ namespace GameObjects
                                     var candidates = SelectSubOfficersToTroop(troop);
 
                                     troop2 = this.CreateTroop(candidates, leader, troop.Army, -1, nullable.Value);
+                                    this.AllocateAIEngineerFund(troop2, offensive: false);
                                     foreach (var person in candidates)
                                     {
                                         person.Selected = false;
@@ -7646,6 +8109,7 @@ namespace GameObjects
                                 leader.Selected = true;
                                 var candidates = architecture.SelectSubOfficersToTroop(troop);
                                 troop2 = architecture.CreateTroop(candidates, leader, troop.Army, -1, nullable.Value);
+                                architecture.AllocateAIEngineerFund(troop2, offensive: false);
                                 foreach (var person in candidates)
                                 {
                                     person.Selected = false;
@@ -7696,16 +8160,34 @@ namespace GameObjects
         }
 
         /// <summary>
+        /// 上限下降后将当前内政与城防数值即时收敛到新上限
+        /// </summary>
+        private void ClampInternalStatsToCeilings()
+        {
+            if (this.Agriculture > this.AgricultureCeiling) this.Agriculture = this.AgricultureCeiling;
+            if (this.Commerce > this.CommerceCeiling) this.Commerce = this.CommerceCeiling;
+            if (this.Technology > this.TechnologyCeiling) this.Technology = this.TechnologyCeiling;
+            if (this.Domination > this.DominationCeiling) this.Domination = this.DominationCeiling;
+            if (this.Morale > this.MoraleCeiling) this.Morale = this.MoraleCeiling;
+            if (this.Endurance > this.EnduranceCeiling) this.Endurance = this.EnduranceCeiling;
+        }
+
+        private void InvalidateExpectedResourceCaches()
+        {
+            ExpectedFoodCache = -1;
+            ExpectedFundCache = -1;
+        }
+
+        /// <summary>
         /// 拆除设施
         /// </summary>
         /// <param name="facility"></param>
         public void DemolishFacility(Facility facility)
         {
-            // 消除影响
-            if (FacilityEnabled || facility.MaintenanceCost <= 0)
-            {
-                Influence.PurifyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
-            }
+            if (facility == null) return;
+
+            // 无条件消除影响（内部通过 HashSet.Remove 判重，不会重复扣减，避免状态不同步时残留影响）
+            Influence.PurifyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
 
             Facilities.Remove(facility);
             Session.Current.Scenario.Facilities.Remove(facility.ID);
@@ -7716,6 +8198,9 @@ namespace GameObjects
                 BuildingDaysLeft = 0;
                 UpgradingFacilityId = -1;
             }
+
+            ClampInternalStatsToCeilings();
+            InvalidateExpectedResourceCaches();
 
             ExtensionInterface.call("FacilityDemolished", new Object[] { Session.Current.Scenario, this, facility });
         }
@@ -8019,7 +8504,185 @@ namespace GameObjects
         }
 
         /// <summary>
-        /// 城池每月固定财政支出（设施维持 + 粮道维持 + 驻军月饷 + 武将月俸）
+        /// 归属本城供养的出征部队列表（优先由出发城供养；若出发城已失守则转由势力都城承接）
+        /// </summary>
+        public List<Troop> GetSupportedCampaignTroops()
+        {
+            var result = new List<Troop>();
+            if (BelongedFaction == null || BelongedFaction.IsAlien) return result;
+
+            bool isCapital = BelongedFaction.Capital == this;
+            foreach (var troop in BelongedFaction.Troops)
+            {
+                if (troop == null || troop.Destroyed || troop.Army == null) continue;
+                if (troop.Army.CampaignFundCostPerMonth <= 0) continue;
+
+                var home = troop.StartingArchitecture;
+                bool homeOwned = home != null && home.BelongedFaction == BelongedFaction;
+                if ((homeOwned && home == this) || (!homeOwned && isCapital))
+                {
+                    result.Add(troop);
+                }
+            }
+            return result;
+        }
+
+        public int ExpectedCampaignFund
+        {
+            get
+            {
+                if (BelongedFaction == null || BelongedFaction.IsAlien) return 0;
+                long sum = 0;
+                bool isCapital = BelongedFaction.Capital == this;
+                foreach (var troop in BelongedFaction.Troops)
+                {
+                    if (troop == null || troop.Destroyed || troop.Army == null) continue;
+                    int cost = troop.Army.CampaignFundCostPerMonth;
+                    if (cost <= 0) continue;
+
+                    var home = troop.StartingArchitecture;
+                    bool homeOwned = home != null && home.BelongedFaction == BelongedFaction;
+                    if ((homeOwned && home == this) || (!homeOwned && isCapital))
+                    {
+                        sum += cost;
+                    }
+                }
+                return (int)Math.Clamp(sum, 0L, int.MaxValue);
+            }
+        }
+
+        /// <summary>
+        /// 城池与本势力都城的直线行政距离（格数），都城自身为 0
+        /// </summary>
+        public double AdminDistanceToCapital
+        {
+            get
+            {
+                if (BelongedFaction == null || BelongedFaction.Capital == null || BelongedFaction.Capital == this)
+                {
+                    return 0;
+                }
+                return Session.Current.Scenario.GetDistance(this.ArchitectureArea, BelongedFaction.Capital.ArchitectureArea);
+            }
+        }
+
+        /// <summary>
+        /// 计算行政距离治理成本率及各项减免明细：
+        /// 势力城池 <= 2、异族、无商业据点或京畿免征半径内免征；
+        /// 超出免征半径后每 10 格 +1.5%（封顶 AdminDistanceMaxRate），受州治所(-35%)、同大区(-20%)、县令政治(最高-30%)减免。
+        /// </summary>
+        public void GetAdminCostBreakdown(
+            out double distance,
+            out float rawRate,
+            out bool hasStateAdminDiscount,
+            out bool sameRegionDiscount,
+            out float mayorDiscount,
+            out float finalRate)
+        {
+            distance = AdminDistanceToCapital;
+            rawRate = 0f;
+            hasStateAdminDiscount = false;
+            sameRegionDiscount = false;
+            mayorDiscount = 0f;
+            finalRate = 0f;
+
+            if (BelongedFaction == null || BelongedFaction.IsAlien || BelongedFaction.Capital == null || BelongedFaction.Capital == this)
+            {
+                return;
+            }
+            if (BelongedFaction.ArchitectureCount <= 2 || !_architectureKind.HasCommerce)
+            {
+                return;
+            }
+            float maxRate = Math.Max(0f, Session.Parameters.AdminDistanceMaxRate);
+            if (maxRate <= 0f)
+            {
+                return;
+            }
+
+            int freeRadius = Math.Max(0, Session.Parameters.AdminDistanceFreeRadius);
+            double excess = distance - freeRadius;
+            if (excess <= 0)
+            {
+                return;
+            }
+
+            rawRate = (float)Math.Min(maxRate, (excess / 10.0) * 0.015);
+            float rate = rawRate;
+
+            if (LocationState?.StateAdmin != null
+                && (LocationState.StateAdmin == this
+                    || (LocationState.StateAdmin.StateAdminEffectAvail() && IsFriendlyWithoutTruce(LocationState.StateAdmin.BelongedFaction))))
+            {
+                hasStateAdminDiscount = true;
+                rate *= 0.65f;
+            }
+
+            if (LocationState?.LinkedRegion != null
+                && BelongedFaction.Capital.LocationState?.LinkedRegion == LocationState.LinkedRegion)
+            {
+                sameRegionDiscount = true;
+                rate *= 0.80f;
+            }
+
+            if (Mayor != null && Mayor.Politics > 50)
+            {
+                mayorDiscount = (float)Math.Clamp((Mayor.Politics - 50) / 150.0, 0.0, 0.30);
+                rate *= (1f - mayorDiscount);
+            }
+
+            finalRate = Math.Clamp(rate, 0f, maxRate);
+        }
+
+        public float AdminCostRate
+        {
+            get
+            {
+                GetAdminCostBreakdown(out _, out _, out _, out _, out _, out float finalRate);
+                return finalRate;
+            }
+        }
+
+        /// <summary>
+        /// 城池每月行政距离治理成本（按商业月收入比例折算，避免远疆小城刚性破产）
+        /// </summary>
+        public int ExpectedAdminCost
+        {
+            get
+            {
+                if (!_architectureKind.HasCommerce) return 0;
+                float rate = AdminCostRate;
+                if (rate <= 0f) return 0;
+                return (int)Math.Round(ExpectedFund * rate);
+            }
+        }
+
+        /// <summary>
+        /// 本城作为都城时，每月预计入账的势力地域物产通商资金红利
+        /// </summary>
+        public int ExpectedTradeIncome
+        {
+            get
+            {
+                if (BelongedFaction == null || BelongedFaction.Capital != this) return 0;
+                return ResourceTradeHelper.GetFactionMonthlyTradeFundOnly(BelongedFaction);
+            }
+        }
+
+        /// <summary>
+        /// 本城作为都城时，每月预计入账的势力地域物产通商粮草红利
+        /// </summary>
+        public int ExpectedTradeFoodIncome
+        {
+            get
+            {
+                if (BelongedFaction == null || BelongedFaction.Capital != this) return 0;
+                return ResourceTradeHelper.GetFactionMonthlyTradeFoodOnly(BelongedFaction);
+            }
+        }
+
+        /// <summary>
+        /// 城池每月固定财政支出（设施维持 + 粮道维持 + 驻军月饷 + 出征月饷 + 武将月俸 + 行政距离治理成本）
         /// </summary>
         public int ExpectedMonthlyFundExpense
         {
@@ -8028,14 +8691,40 @@ namespace GameObjects
                 long sum = (long)FacilityMaintenanceCost * 30
                     + (long)RoutewayActiveCost * 30
                     + ExpectedGarrisonFund
-                    + ExpectedSalary;
+                    + ExpectedCampaignFund
+                    + ExpectedSalary
+                    + ExpectedAdminCost;
                 return (int)Math.Clamp(sum, 0L, int.MaxValue);
             }
         }
 
-        public int ExpectedNetFund => (_architectureKind.HasCommerce ? ExpectedFund : 0) - ExpectedMonthlyFundExpense;
+        public int ExpectedNetFund => (_architectureKind.HasCommerce ? ExpectedFund : 0) + ExpectedTradeIncome - ExpectedMonthlyFundExpense;
 
-        public int ExpectedNetFood => (_architectureKind.HasAgriculture ? ExpectedFood : 0) - ExpectedGarrisonFood;
+        public int ExpectedNetFood => (_architectureKind.HasAgriculture ? ExpectedFood : 0) + ExpectedTradeFoodIncome - ExpectedGarrisonFood;
+
+        public void PayAdminCost()
+        {
+            int need = ExpectedAdminCost;
+            if (need <= 0) return;
+
+            if (Fund >= need)
+            {
+                DecreaseFund(need);
+            }
+            else
+            {
+                double shortageRatio = 1.0 - (double)Math.Max(0, Fund) / need;
+                if (Fund > 0)
+                {
+                    DecreaseFund(Fund);
+                }
+                if (_architectureKind.HasDomination)
+                {
+                    int domLoss = Math.Clamp((int)Math.Ceiling(shortageRatio * 3), 1, 3);
+                    DecreaseDomination(domLoss);
+                }
+            }
+        }
 
         public void PayGarrisonUpkeep()
         {
@@ -8097,6 +8786,57 @@ namespace GameObjects
             }
         }
 
+        /// <summary>
+        /// 结算本城供养的出征部队月度军费（出发城余额不足时由都城国库兜底，仍欠饷则小幅降士气）
+        /// </summary>
+        public void PayCampaignUpkeep()
+        {
+            if (BelongedFaction == null || BelongedFaction.IsAlien) return;
+
+            var campaignTroops = GetSupportedCampaignTroops();
+            if (campaignTroops.Count == 0) return;
+
+            long needLong = 0;
+            foreach (var troop in campaignTroops)
+            {
+                needLong += troop.Army.CampaignFundCostPerMonth;
+            }
+            int needFund = (int)Math.Clamp(needLong, 0L, int.MaxValue);
+            if (needFund <= 0) return;
+
+            int paid = 0;
+            if (Fund > 0)
+            {
+                int take = Math.Min(Fund, needFund);
+                DecreaseFund(take);
+                paid += take;
+            }
+
+            if (paid < needFund
+                && BelongedFaction.Capital != null
+                && BelongedFaction.Capital != this
+                && BelongedFaction.Capital.BelongedFaction == BelongedFaction
+                && BelongedFaction.Capital.Fund > 0)
+            {
+                int takeCapital = Math.Min(BelongedFaction.Capital.Fund, needFund - paid);
+                BelongedFaction.Capital.DecreaseFund(takeCapital);
+                paid += takeCapital;
+            }
+
+            if (paid < needFund)
+            {
+                double shortageRatio = 1.0 - (double)paid / needFund;
+                int moraleLoss = Math.Clamp((int)Math.Ceiling(shortageRatio * 6), 2, 6);
+                foreach (var troop in campaignTroops)
+                {
+                    if (!troop.Destroyed)
+                    {
+                        troop.DecreaseMorale(moraleLoss);
+                    }
+                }
+            }
+        }
+
         public void PaySalary()
         {
             if (BelongedFaction == null || BelongedFaction.IsAlien) return;
@@ -8136,7 +8876,9 @@ namespace GameObjects
                 {
                     this.DevelopFund();
                 }
+                this.PayAdminCost();
                 this.PayGarrisonUpkeep();
+                this.PayCampaignUpkeep();
                 this.PaySalary();
             }
 
@@ -8436,14 +9178,17 @@ namespace GameObjects
             int facilityMaintenanceCost = noFundToSustainFacility ? 0 : this.FacilityMaintenanceCost;
             if (this.Fund >= facilityMaintenanceCost)
             {
-                this.ApplyFacilityInfluences(true);
                 this.FacilityEnabled = true;
+                this.ApplyFacilityInfluences(true);
                 this.DecreaseFund(facilityMaintenanceCost);
+                this.InvalidateExpectedResourceCaches();
             }
             else
             {
                 this.PurifyFacilityInfluences();
                 this.FacilityEnabled = false;
+                this.ClampInternalStatsToCeilings();
+                this.InvalidateExpectedResourceCaches();
             }
         }
 
@@ -9658,13 +10403,25 @@ namespace GameObjects
             var upgradableMilitaryKinds = new List<MilitaryKind>();
             foreach (int kindId in military.Kind.LevelUpKindID)
             {
-                if (!BelongedFaction.IsMilitaryKindOverLimit(kindId) && militaryKinds.TryGetValue(kindId, out var militaryKind))
+                if (!BelongedFaction.IsMilitaryKindOverLimit(kindId, military.RealKindID)
+                    && militaryKinds.TryGetValue(kindId, out var militaryKind)
+                    && militaryKind.CheckConditions(this))
                 {
                     upgradableMilitaryKinds.Add(militaryKind);
                 }
             }
 
             return upgradableMilitaryKinds;
+        }
+
+        private bool HasHorseAccessForRegularCavalry()
+        {
+            if (FactionDetail.ResourceTradeHelper.ArchitectureHasDevelopedResource(this, 9))
+            {
+                return true;
+            }
+            return BelongedFaction != null
+                && FactionDetail.ResourceTradeHelper.FactionHasResource(BelongedFaction, 9);
         }
 
         public Dictionary<int, MilitaryKind> GetNewMilitaryKinds()
@@ -9687,7 +10444,68 @@ namespace GameObjects
                 }
             }
 
+            // 本城或势力内任一城已开发良马(9)资源设施（牧马场/御马苑）时，全势力解锁低价正规骑兵(ID=2)
+            // 随后的同名去重会自动隐藏高价骑兵(ID=3)
+            if (HasHorseAccessForRegularCavalry()
+                && Session.Current.Scenario.GameCommonData.AllMilitaryKinds.TryGetValue(2, out var regularCavalry)
+                && regularCavalry.CreateAvail(this))
+            {
+                availableMilitaryKinds.TryAdd(2, regularCavalry);
+            }
+
+            // 同名同类型兵种（例如全势力高价骑兵 ID=3 与低价骑兵 ID=2）同时存在时，仅保留更低价/更高阶版本
+            RemoveSupersededDuplicateKinds(availableMilitaryKinds);
+
             return availableMilitaryKinds;
+        }
+
+        private void RemoveSupersededDuplicateKinds(Dictionary<int, MilitaryKind> kinds)
+        {
+            if (kinds == null || kinds.Count <= 1) return;
+
+            var bestByNameType = new Dictionary<(string Name, MilitaryType Type), MilitaryKind>();
+            var toRemove = new List<int>();
+
+            foreach (var kind in kinds.Values)
+            {
+                var key = (kind.Name ?? string.Empty, kind.Type);
+                if (!bestByNameType.TryGetValue(key, out var existing))
+                {
+                    bestByNameType[key] = kind;
+                    continue;
+                }
+
+                bool kindBetter = IsBetterSameNameKind(kind, existing);
+                if (kindBetter)
+                {
+                    toRemove.Add(existing.ID);
+                    bestByNameType[key] = kind;
+                }
+                else
+                {
+                    toRemove.Add(kind.ID);
+                }
+            }
+
+            foreach (int id in toRemove)
+            {
+                kinds.Remove(id);
+            }
+        }
+
+        private bool IsBetterSameNameKind(MilitaryKind candidate, MilitaryKind existing)
+        {
+            float candCost = candidate.CreateCost * candidate.GetRateOfNewMilitary(this);
+            float existCost = existing.CreateCost * existing.GetRateOfNewMilitary(this);
+            if (Math.Abs(candCost - existCost) > 0.01f)
+            {
+                return candCost < existCost;
+            }
+            if (candidate.Merit != existing.Merit)
+            {
+                return candidate.Merit > existing.Merit;
+            }
+            return candidate.ID < existing.ID;
         }
 
         #endregion
@@ -9896,18 +10714,16 @@ namespace GameObjects
 
             if (BelongedFaction == null) return result;
 
-            int relationThreshold = Session.GlobalVariables.FriendlyDiplomacyThreshold;
-
             foreach (var diplomaticRelation in GetDiplomaticRelations())
             {
-                if (diplomaticRelation.Relation >= relationThreshold 
-                    && diplomaticRelation.RelationFaction1 != null 
+                if (diplomaticRelation.IsAlliance
+                    && diplomaticRelation.RelationFaction1 != null
                     && diplomaticRelation.RelationFaction2 != null)
                 {
                     result.Add(diplomaticRelation);
                 }
             }
-            
+
             return result;
         }
 
@@ -9942,13 +10758,12 @@ namespace GameObjects
 
             if (BelongedFaction == null) return result;
 
-            int relationThreshold = Session.GlobalVariables.FriendlyDiplomacyThreshold;
-
             foreach (var diplomaticRelation in GetDiplomaticRelations())
             {
-                if (diplomaticRelation.Relation < relationThreshold 
-                    && diplomaticRelation.Relation >= relationThreshold * 0.9 
-                    && diplomaticRelation.RelationFaction1 != null 
+                if (!diplomaticRelation.IsAlliance
+                    && diplomaticRelation.AllianceCooldown == 0
+                    && diplomaticRelation.Relation >= DiplomacyEvaluator.AllyRelation
+                    && diplomaticRelation.RelationFaction1 != null
                     && diplomaticRelation.RelationFaction2 != null)
                 {
                     result.Add(diplomaticRelation);
@@ -9991,7 +10806,6 @@ namespace GameObjects
 
             if (BelongedFaction == null || !Session.Current.Scenario.IsPlayer(BelongedFaction)) return result;
 
-            int relationThreshold = Session.GlobalVariables.FriendlyDiplomacyThreshold;
             var adjacentFactions = BelongedFaction.GetPersuadableFactions();
 
             foreach (var diplomaticRelation in GetDiplomaticRelations())
@@ -9999,7 +10813,7 @@ namespace GameObjects
                 var faction1 = diplomaticRelation.RelationFaction1;
                 var faction2 = diplomaticRelation.RelationFaction2;
 
-                if (diplomaticRelation.Relation < relationThreshold && faction1 != null && faction2 != null
+                if (!diplomaticRelation.IsAlliance && faction1 != null && faction2 != null
                     && (adjacentFactions.Contains(faction1) || adjacentFactions.Contains(faction2)))
                 {
                     result.Add(diplomaticRelation);
@@ -10046,12 +10860,10 @@ namespace GameObjects
 
             if (BelongedFaction == null) return result;
 
-            int relationThreshold = Session.GlobalVariables.FriendlyDiplomacyThreshold;
-
             foreach (var diplomaticRelation in GetDiplomaticRelations())
             {
-                if (diplomaticRelation.Relation < relationThreshold 
-                    && diplomaticRelation.RelationFaction1 != null 
+                if (!diplomaticRelation.IsAlliance
+                    && diplomaticRelation.RelationFaction1 != null
                     && diplomaticRelation.RelationFaction2 != null)
                 {
                     result.Add(diplomaticRelation);
@@ -10416,7 +11228,10 @@ namespace GameObjects
         {
             foreach (Architecture architecture in node.Path)
             {
-                if (((architecture != this) && (architecture != node.A)) && !((architecture.BelongedFaction == null) || this.IsFriendlyWithoutTruce(architecture.BelongedFaction)))
+                if (((architecture != this) && (architecture != node.A))
+                    && !((architecture.BelongedFaction == null)
+                        || this.IsFriendlyWithoutTruce(architecture.BelongedFaction)
+                        || (this.BelongedFaction != null && this.BelongedFaction.HasMilitaryPassage(architecture.BelongedFaction))))
                 {
                     return true;
                 }
@@ -10501,6 +11316,11 @@ namespace GameObjects
                         return true;
                     }
                 }
+            }
+
+            if (Session.Current.Scenario.Troops.Count == 0)
+            {
+                return false;
             }
 
             GameArea viewArea = this.ViewArea;
@@ -10744,6 +11564,11 @@ namespace GameObjects
         public void IncreaseAgriculture(int increment)
         {
             if (this.AgricultureCeiling == 0) return;
+            if (increment > 0 && this.Agriculture >= this.AgricultureCeiling)
+            {
+                this.Agriculture = this.AgricultureCeiling;
+                return;
+            }
             float actualIncrement = increment > 0 ? increment * (1-(float)this.Agriculture / this.AgricultureCeiling) : increment;
             this.Agriculture += (int) Math.Floor(actualIncrement);
             if (GameObject.Random(1000000) < (actualIncrement - Math.Floor(actualIncrement)) * 1000000)
@@ -10760,6 +11585,11 @@ namespace GameObjects
         public void IncreaseCommerce(int increment)
         {
             if (this.CommerceCeiling == 0) return;
+            if (increment > 0 && this.Commerce >= this.CommerceCeiling)
+            {
+                this.Commerce = this.CommerceCeiling;
+                return;
+            }
             float actualIncrement = increment > 0 ? increment * (1-(float)this.Commerce / this.CommerceCeiling) : increment;
             this.Commerce += (int)Math.Floor(actualIncrement);
             if (GameObject.Random(1000000) < (actualIncrement - Math.Floor(actualIncrement)) * 1000000)
@@ -10777,6 +11607,11 @@ namespace GameObjects
         {
             if (this.DominationCeiling == 0) return 0;
             int old = this.Domination;
+            if (increment > 0 && this.Domination >= this.DominationCeiling)
+            {
+                this.Domination = this.DominationCeiling;
+                return this.Domination - old;
+            }
 
             float actualIncrement = increment > 0 ? increment * (1-(float)this.Domination / this.DominationCeiling) : increment;
             this.Domination += (int)Math.Floor(actualIncrement);
@@ -10802,6 +11637,11 @@ namespace GameObjects
             if (this.EnduranceCeiling == 0) return 0;
 
             int old = this.Endurance;
+            if (this.Endurance >= this.EnduranceCeiling)
+            {
+                this.Endurance = this.EnduranceCeiling;
+                return this.Endurance - old;
+            }
 
             float actualIncrement = increment > 0 ? increment * (1-(float)this.Endurance / this.EnduranceCeiling):increment;
             this.Endurance += (int)Math.Floor(actualIncrement);
@@ -10852,6 +11692,11 @@ namespace GameObjects
         public void IncreaseMorale(int increment)
         {
             if (this.MoraleCeiling == 0) return;
+            if (increment > 0 && this.Morale >= this.MoraleCeiling)
+            {
+                this.Morale = this.MoraleCeiling;
+                return;
+            }
             float actualIncrement = increment > 0 ? increment * (1-(float)this.Morale / this.MoraleCeiling) : increment;
             this.Morale += (int)Math.Floor(actualIncrement);
             if (GameObject.Random(1000000) < (actualIncrement - Math.Floor(actualIncrement)) * 1000000)
@@ -10881,6 +11726,11 @@ namespace GameObjects
         public void IncreaseTechnology(int increment)
         {
             if (this.TechnologyCeiling == 0) return;
+            if (increment > 0 && this.Technology >= this.TechnologyCeiling)
+            {
+                this.Technology = this.TechnologyCeiling;
+                return;
+            }
             float actualIncrement = increment > 0 ? increment * (1-(float)this.Technology / this.TechnologyCeiling) : increment;
             this.Technology += (int)Math.Floor(actualIncrement);
             if (GameObject.Random(1000000) < (actualIncrement - Math.Floor(actualIncrement)) * 1000000)
@@ -11659,19 +12509,9 @@ namespace GameObjects
                 {
                     return false;
                 }
-                foreach (var kind in BelongedFaction.AvailableMilitaryKinds.Values)
+                if (GetNewMilitaryKinds().Count > 0)
                 {
-                    if (kind.CreateAvail(this))
-                    {
-                        return true;
-                    }
-                }
-                foreach (var kind in privateMilitaryKinds.Values)
-                {
-                    if (kind.CreateAvail(this))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
                 if (this.BelongedFaction.MilitaryCount > this.BelongedFaction.CityTotalSize * Session.GlobalVariables.FactionMilitaryLimt + 1)
                 {
@@ -12058,6 +12898,10 @@ namespace GameObjects
 
                         int weight = 1000 + (candidate.Kind == LinkKind.Land ? this.LandArmyScale : this.WaterArmyScale) - candidate.A.ArmyScale;
                         weight += weight / 10 * (candidate.A.connectedToFactionArchitectureCount(this.BelongedFaction) - candidate.A.connectedNotToFactionArchitectureCount(this.BelongedFaction));
+                        if (candidate.A.BelongedFaction != null && this.BelongedFaction != null && this.BelongedFaction.HasJointCampaignAgainst(candidate.A.BelongedFaction))
+                        {
+                            weight += 3000;
+                        }
                         if (i.A.IsImportant)
                         {
                             weight = weight * 3 / 2;
@@ -13106,24 +13950,18 @@ namespace GameObjects
         {
             if (!Session.GlobalVariables.PermitQuanXiang || BelongedFaction == null) return false;
 
-            int relationThreshold = Session.GlobalVariables.FriendlyDiplomacyThreshold;
             bool isPlayer = Session.Current.Scenario.IsPlayer(BelongedFaction);
             var relations = GetQuanXiangDiplomaticRelationList();
 
             foreach (var diplomaticRelation in GetDiplomaticRelations())
             {
-                if (diplomaticRelation.Relation < relationThreshold 
+                if (!diplomaticRelation.IsAlliance
                     && Fund > DiplomacyEvaluator.PersuadeFee
-                    && MovablePersons.Count > 0 
-                    && isPlayer 
+                    && MovablePersons.Count > 0
+                    && isPlayer
                     && relations.Count > 0)
                 {
                     return true;
-
-                    /* if (!Session.Current.Scenario.IsPlayer(this.BelongedFaction) && this.GetAIQuanXiangDiplomaticRelationList().Count > 0)
-                     {
-                         return true;
-                     }*/
                 }
             }
 
@@ -13141,11 +13979,9 @@ namespace GameObjects
         {
             if (BelongedFaction == null) return false;
 
-            int relationThreshold = Session.GlobalVariables.FriendlyDiplomacyThreshold;
-
             foreach (var diplomaticRelation in GetDiplomaticRelations())
             {
-                if (diplomaticRelation.Relation < relationThreshold && Fund > DiplomacyEvaluator.DenounceFee)
+                if (!diplomaticRelation.IsAlliance && Fund > DiplomacyEvaluator.DenounceFee)
                 {
                     return true;
                 }
@@ -13490,18 +14326,21 @@ namespace GameObjects
 
         public void SellFood(int spendFood)
         {
-            this.DecreaseFood(spendFood);
-            this.IncreaseFund(spendFood / Session.Parameters.FoodToFundDivisor);
+            if (spendFood <= 0) return;
+            int divisor = CurrentSellFoodDivisor;
+            int gainedFund = spendFood / divisor;
+            if (gainedFund <= 0) return;
+            this.DecreaseFood(gainedFund * divisor);
+            this.IncreaseFund(gainedFund);
             ExtensionInterface.call("SellFood", new Object[] { Session.Current.Scenario, this });
         }
 
         public bool SellFoodAvail()
         {
-            return this.Commerce >= Session.Parameters.SellFoodCommerce && (Session.Current.Scenario.Date.Season == GameSeason.Winter || Session.Current.Scenario.Date.Season == GameSeason.Spring) && this.Food > 0 && this.Fund < int.MaxValue
-                && (Session.Current.Scenario.Date.Month * 671
-                + (this.Name.Length > 0 ? this.Name[0] : 321) * 864
-                + (this.Name.Length > 1 ? this.Name[1] : 384) * 259
-                    + this.ID * 513) % 2 == 0;
+            return _architectureKind.HasCommerce
+                && this.Commerce >= EffectiveSellFoodCommerce
+                && this.Food > 0
+                && this.Fund < int.MaxValue;
         }
 
         public void SetLongViewArea(GameArea area)
@@ -14023,6 +14862,8 @@ namespace GameObjects
                 num += this.BelongedFaction.Leader.WaitForFeiZi != null ? Session.Parameters.NafeiCost : 0;
                 num += this.ExpectedSalary * 2;
                 num += this.ExpectedGarrisonFund * 2;
+                num += this.ExpectedCampaignFund * 2;
+                num += this.ExpectedAdminCost * 2;
                 num += (int)(Math.Sqrt(this.Population) * 8.0);
                 if (this.withoutTruceFrontline)
                 {
@@ -14352,7 +15193,9 @@ namespace GameObjects
                 num += this.BelongedFaction != null && this.BelongedFaction.PlanTechniqueArchitecture == this ? this.BelongedFaction.getTechniqueActualFundCost(this.BelongedFaction.PlanTechnique) : 0;
                 num += this.PersonCount * this.InternalFundCost * 30;
                 num += this.ExpectedGarrisonFund;
+                num += this.ExpectedCampaignFund;
                 num += this.ExpectedSalary;
+                num += this.ExpectedAdminCost;
                 return num;
             }
         }
@@ -14433,7 +15276,7 @@ namespace GameObjects
                 {
                     return ExpectedFoodCache;
                 }
-                int num = this.Agriculture + ((int)((Math.Pow((double)this.Population, 0.25) * Math.Pow((double)this.Agriculture, 0.65)) * 125.0));
+                int num = this.Agriculture + ((int)((Math.Pow((double)this.Population, 0.25) * Math.Pow((double)this.Agriculture, 0.65)) * 165.0));
                 num += this.IncrementOfMonthFood;
                 num += (int)(this.RateIncrementOfMonthFood * num);
                 num = (int)(num * Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.Season));
@@ -14545,7 +15388,7 @@ namespace GameObjects
                 }
 
                 // 添加妃子的维持费用
-                var princessCount = GetConcubines().Count;
+                var princessCount = Session.Current.Scenario.GetPrincessPersonCount(this);
                 if (princessCount > 0 && (BelongedFaction == null || !BelongedFaction.IsAlien))
                 {
                     num += princessCount * Session.Parameters.PrincessMaintainenceCost;
@@ -15059,9 +15902,9 @@ namespace GameObjects
 
         public string FrontLineString => StaticMethods.ToMark(FrontLine);
 
-        public int MovingPersonCount => GetMovingPersons().Count;
+        public int MovingPersonCount => Session.Current.Scenario.GetMovingPersonCount(this);
 
-        public int NoFactionPersonCount => GetNoFactionPersons().Count;
+        public int NoFactionPersonCount => Session.Current.Scenario.GetNoFactionPersonCount(this);
 
         public int NormalArmyScale => 20 + 5 * AreaCount;
 
@@ -15137,7 +15980,7 @@ namespace GameObjects
             }
         }
 
-        public int PersonCount => Persons.Count;
+        public int PersonCount => Session.Current.Scenario.GetPersonCount(this);
 
         /// <summary>
         /// 人口
@@ -15761,6 +16604,7 @@ namespace GameObjects
              else
              {
                 p.Status = PersonStatus.Normal;
+                p.StripIneligibleOfficesForFaction(capturer);
                 if (byOccupy)
                 {
                     Session.Current.Scenario.YearTable.addOutOfPrincessEntry(Session.Current.Scenario.Date, p, capturer);

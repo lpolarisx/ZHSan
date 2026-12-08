@@ -4,6 +4,7 @@ using GameGlobal;
 using GameManager;
 using GameObjects;
 using GameObjects.ArchitectureDetail;
+using GameObjects.FactionDetail;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Myra.Events;
@@ -86,8 +87,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private const int DetailActionHeight = 38;
         private const int NewFacilityButtonWidth = 92;
         private const int FacilityActionButtonWidth = 104;
-        private const int ConfirmDialogWidth = 420;
-        private const int ConfirmButtonWidth = 104;
         // 设施空间格子条最宽占多少（放在设施页筛选栏右侧）
         private const int SpaceBarMaxWidth = 120;
         // 按住拖动超过这个距离才算滑动列表，否则算点击卡片
@@ -463,10 +462,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             Architecture a = this.architecture;
             int fundIncome = a.Kind.HasCommerce ? a.ExpectedFund : 0;
+            int tradeIncome = a.ExpectedTradeIncome;
             int facilityCost = a.FacilityMaintenanceCost * 30;
             int routewayCost = a.RoutewayActiveCost * 30;
             int garrisonFund = a.ExpectedGarrisonFund;
+            var campaignTroops = a.GetSupportedCampaignTroops();
+            int campaignFund = a.ExpectedCampaignFund;
             int salary = a.ExpectedSalary;
+            int adminCost = a.ExpectedAdminCost;
             int netFund = a.ExpectedNetFund;
             bool isAlien = a.BelongedFaction != null && a.BelongedFaction.IsAlien;
 
@@ -482,6 +485,42 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 this.AddIncomeFactorNotes(panel, width, isFood: false);
             }
 
+            if (a.BelongedFaction != null && a.BelongedFaction.Capital == a)
+            {
+                ResourceTradeHelper.GetFactionMonthlyTradeIncome(a.BelongedFaction, out int partners, out int blockedPartners, out var importedNames);
+                if (tradeIncome > 0 || blockedPartners > 0)
+                {
+                    string partnerLabel = blockedPartners > 0
+                        ? $"物产通商资金（{partners}家·{blockedPartners}家断路）"
+                        : $"物产通商资金（{partners}家）";
+                    panel.Widgets.Add(CreatePopoverRow(
+                        partnerLabel,
+                        tradeIncome > 0 ? FormatIncome(tradeIncome) + "/月" : "0/月",
+                        MyraSkin.TextSecondary,
+                        tradeIncome > 0 ? MyraSkin.TextFriendly : MyraSkin.TextWarning,
+                        width));
+                    if (importedNames.Count > 0)
+                    {
+                        panel.Widgets.Add(CreateWrappedLabel("  通商互补物产（纯钱粮红利）：" + string.Join("、", importedNames), 12, MyraSkin.TextSecondary, width));
+                    }
+                }
+            }
+
+            if (adminCost > 0)
+            {
+                a.GetAdminCostBreakdown(out double dist, out _, out bool stateAdmin, out bool sameRegion, out float mayorDiscount, out float finalRate);
+                string rateText = $"{Math.Round(finalRate * 100, 1):0.#}%";
+                panel.Widgets.Add(CreatePopoverRow($"远疆治政（距都{(int)Math.Round(dist)}格·{rateText}）", FormatExpense(adminCost) + "/月", MyraSkin.TextSecondary, MyraSkin.TextWarning, width));
+                var discounts = new List<string>();
+                if (stateAdmin) discounts.Add("州治-35%");
+                if (sameRegion) discounts.Add("同区-20%");
+                if (mayorDiscount > 0.005f) discounts.Add($"县令-{(int)Math.Round(mayorDiscount * 100)}%");
+                if (discounts.Count > 0)
+                {
+                    panel.Widgets.Add(CreateWrappedLabel("  治政减免：" + string.Join("，", discounts), 12, MyraSkin.TextSecondary, width));
+                }
+            }
+
             int garrisonSquads = a.Militaries.Count(m => m.GarrisonFundCostPerMonth > 0);
             string garrisonLabel = garrisonSquads > 0 ? $"驻军月饷（{garrisonSquads}队）" : "驻军月饷";
             panel.Widgets.Add(CreatePopoverRow(garrisonLabel, FormatExpense(garrisonFund) + "/月", MyraSkin.TextSecondary, garrisonFund > 0 ? MyraSkin.TextWarning : MyraSkin.TextSecondary, width));
@@ -489,6 +528,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (garrisonFund > 0)
             {
                 AddGarrisonCostBreakdown(panel, a.Militaries, m => m.GarrisonFundCostPerMonth, width, maxGroups: 4);
+            }
+
+            if (campaignFund > 0)
+            {
+                string campaignLabel = $"出征月饷（{campaignTroops.Count}队）";
+                panel.Widgets.Add(CreatePopoverRow(campaignLabel, FormatExpense(campaignFund) + "/月", MyraSkin.TextSecondary, MyraSkin.TextWarning, width));
+                AddGarrisonCostBreakdown(panel, campaignTroops.Select(t => t.Army), m => m.CampaignFundCostPerMonth, width, maxGroups: 4);
+                panel.Widgets.Add(CreateWrappedLabel("注：出征部队月军费为驻城月饷的 2 倍，不足时由都城国库兜底。", 12, MyraSkin.TextSecondary, width));
             }
 
             string salaryLabel = a.PersonCount > 0 ? $"武将月俸（{a.PersonCount}人）" : "武将月俸";
@@ -512,7 +559,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
             if (isAlien)
             {
-                panel.Widgets.Add(CreateWrappedLabel("异族势力免除武将俸禄与驻军月饷。", 12, MyraSkin.TextSecondary, width));
+                panel.Widgets.Add(CreateWrappedLabel("异族势力免除武将俸禄、驻军/出征月饷与治政开销。", 12, MyraSkin.TextSecondary, width));
             }
         }
 
@@ -520,6 +567,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             Architecture a = this.architecture;
             int foodIncome = a.Kind.HasAgriculture ? a.ExpectedFood : 0;
+            int tradeFood = a.ExpectedTradeFoodIncome;
             int garrisonFood = a.ExpectedGarrisonFood;
             int netFood = a.ExpectedNetFood;
             bool isAlien = a.BelongedFaction != null && a.BelongedFaction.IsAlien;
@@ -536,6 +584,23 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 this.AddIncomeFactorNotes(panel, width, isFood: true);
             }
 
+            if (a.BelongedFaction != null && a.BelongedFaction.Capital == a)
+            {
+                ResourceTradeHelper.GetFactionMonthlyTradeIncome(a.BelongedFaction, out int partners, out int blockedPartners, out _);
+                if (tradeFood > 0 || blockedPartners > 0)
+                {
+                    string partnerLabel = blockedPartners > 0
+                        ? $"物产通商粮草（{partners}家·{blockedPartners}家断路）"
+                        : $"物产通商粮草（{partners}家）";
+                    panel.Widgets.Add(CreatePopoverRow(
+                        partnerLabel,
+                        tradeFood > 0 ? FormatIncome(tradeFood) + "/月" : "0/月",
+                        MyraSkin.TextSecondary,
+                        tradeFood > 0 ? MyraSkin.TextFriendly : MyraSkin.TextWarning,
+                        width));
+                }
+            }
+
             var foodMilitaries = a.Militaries.Where(m => m.GarrisonFoodCostPerMonth > 0).ToList();
             int garrisonSoldiers = foodMilitaries.Sum(m => m.TotalQuantity);
             string garrisonLabel = foodMilitaries.Count > 0
@@ -546,7 +611,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (garrisonFood > 0)
             {
                 AddGarrisonCostBreakdown(panel, foodMilitaries, m => m.GarrisonFoodCostPerMonth, width, maxGroups: 5);
-                panel.Widgets.Add(CreateWrappedLabel("注：驻城耗粮按野外日耗粮的 25% 计算。", 12, MyraSkin.TextSecondary, width));
+                panel.Widgets.Add(CreateWrappedLabel("注：驻城耗粮按标准野外月耗粮的 25% 计算（与每回合天数无关）。", 12, MyraSkin.TextSecondary, width));
             }
 
             panel.Widgets.Add(CreatePopoverDivider(width));
@@ -784,7 +849,25 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Label nameLabel = CreateLabel(resourceKind.Name, 15, MyraSkin.TextHighlight, HorizontalAlignment.Left);
                     nameLabel.VerticalAlignment = VerticalAlignment.Center;
                     row.Widgets.Add(nameLabel);
+
+                    int devLevel = ResourceTradeHelper.GetArchitectureResourceFacilityLevel(this.architecture, resourceKind.ID);
+                    Label statusLabel = CreateLabel(
+                        devLevel >= 1 ? $"已开发 Lv{devLevel}" : "未开发",
+                        13,
+                        devLevel >= 1 ? MyraSkin.TextFriendly : MyraSkin.TextWarning,
+                        HorizontalAlignment.Left);
+                    statusLabel.VerticalAlignment = VerticalAlignment.Center;
+                    row.Widgets.Add(statusLabel);
                     list.Widgets.Add(row);
+
+                    if (devLevel == 0)
+                    {
+                        int facKindId = ResourceTradeHelper.GetResourceFacilityKindId(resourceKind.ID);
+                        string facKindName = Session.Current.Scenario.GameCommonData.AllFacilityKinds.TryGetValue(facKindId, out var facKind)
+                            ? facKind.Name
+                            : "资源设施";
+                        list.Widgets.Add(CreateWrappedLabel($"须建成「{facKindName}」方可解锁对应科技、兵种与战略配额。", 13, MyraSkin.TextWarning, textWidth));
+                    }
 
                     if (!string.IsNullOrWhiteSpace(resourceKind.Description))
                     {
@@ -1068,6 +1151,43 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 CreateSummaryCell("视野范围", a.ViewDistance.ToString(), MyraSkin.TextPrimary, contentWidth / SummaryColumns)
             });
 
+            if (this.CanOperateFacility)
+            {
+                AddSectionHeader(content, "战时敕令", contentWidth);
+                var wartimeRow = new HorizontalStackPanel
+                {
+                    Spacing = 12,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                bool canFeast = a.WartimeFeastAvail();
+                string feastBtnText = a.FeastCooldownDays > 0 ? $"犒赏({a.FeastCooldownDays}天)" : "战时犒赏";
+                Button feastBtn = MyraSkin.CreateButton(feastBtnText, 110, out Label feastLbl);
+                feastBtn.Enabled = canFeast;
+                feastLbl.TextColor = canFeast ? MyraSkin.TextHighlight : MyraSkin.TextSecondary;
+                feastBtn.Click += (sender, args) => ShowWartimeFeastConfirm(a, () => this.RebuildContent(), standalone: false);
+                wartimeRow.Widgets.Add(feastBtn);
+
+                bool canRepair = a.EmergencyRepairAvail();
+                string repairBtnText = a.EmergencyRepairCooldownDays > 0 ? $"抢修({a.EmergencyRepairCooldownDays}天)" : "紧急抢修";
+                Button repairBtn = MyraSkin.CreateButton(repairBtnText, 110, out Label repairLbl);
+                repairBtn.Enabled = canRepair;
+                repairLbl.TextColor = canRepair ? MyraSkin.TextHighlight : MyraSkin.TextSecondary;
+                repairBtn.Click += (sender, args) => ShowEmergencyRepairConfirm(a, () => this.RebuildContent(), standalone: false);
+                wartimeRow.Widgets.Add(repairBtn);
+
+                a.GetWartimeFeastCost(out int feastFund, out int feastFood, out _, out _);
+                string tip = $"犒赏需金{FormatCompactNumber(feastFund)}/粮{FormatCompactNumber(feastFood)}";
+                if (a.Kind.HasEndurance && a.Endurance < a.EnduranceCeiling)
+                {
+                    a.GetEmergencyRepairCost(out int repAmt, out int repFund);
+                    tip += $"；抢修+{repAmt}需金{FormatCompactNumber(repFund)}";
+                }
+                Label tipLbl = CreateLabel(tip, 13, MyraSkin.TextSecondary, HorizontalAlignment.Left);
+                tipLbl.VerticalAlignment = VerticalAlignment.Center;
+                wartimeRow.Widgets.Add(tipLbl);
+                content.Widgets.Add(wartimeRow);
+            }
+
             AddSectionHeader(content, "地区与灾情", contentWidth);
             var disasterCells = new List<Widget>
             {
@@ -1116,7 +1236,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             string foodDecayText = a.FoodOverflow > 0
                 ? $"{a.FoodReduceDayRateString}（超仓{Math.Round(a.FoodReduceDayRate * 100, 2)}%）"
                 : $"无（超仓后 {Math.Round(a.FoodReduceDayRate * 100, 2)}%/回合）";
-            AddSummaryGrid(content, contentWidth, new Widget[]
+            string adminCostText = a.ExpectedAdminCost > 0
+                ? $"{a.ExpectedAdminCost:#,0}/月（{Math.Round(a.AdminCostRate * 100, 1):0.#}%）"
+                : (a.BelongedFaction?.Capital == a ? "无（都城）" : "无");
+            var economyCells = new List<Widget>
             {
                 this.CreateHoverSummaryCell("月资金净收入", FormatIncome(a.ExpectedNetFund) + "/月", netFundColor, cellWidth, this.FillFundPopover),
                 this.CreateHoverSummaryCell("月军粮净收入", FormatIncome(a.ExpectedNetFood) + "/月", netFoodColor, cellWidth, this.FillFoodPopover),
@@ -1124,14 +1247,22 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 CreateSummaryCell("月军粮收入", FormatIncome(foodIncome) + "/月", MyraSkin.TextFriendly, cellWidth),
                 this.CreateHoverSummaryCell("驻军月饷", $"{a.ExpectedGarrisonFund:#,0}/月", a.ExpectedGarrisonFund > 0 ? MyraSkin.TextWarning : MyraSkin.TextPrimary, cellWidth, this.FillFundPopover),
                 this.CreateHoverSummaryCell("驻军月粮", $"{a.ExpectedGarrisonFood:#,0}/月", a.ExpectedGarrisonFood > 0 ? MyraSkin.TextWarning : MyraSkin.TextPrimary, cellWidth, this.FillFoodPopover),
+                this.CreateHoverSummaryCell("出征月饷", $"{a.ExpectedCampaignFund:#,0}/月", a.ExpectedCampaignFund > 0 ? MyraSkin.TextWarning : MyraSkin.TextPrimary, cellWidth, this.FillFundPopover),
                 CreateSummaryCell("武将月俸", $"{a.ExpectedSalary:#,0}/月", a.ExpectedSalary > 0 ? MyraSkin.TextWarning : MyraSkin.TextPrimary, cellWidth),
+                this.CreateHoverSummaryCell("远疆治政", adminCostText, a.ExpectedAdminCost > 0 ? MyraSkin.TextWarning : MyraSkin.TextPrimary, cellWidth, this.FillFundPopover),
                 CreateSummaryCell("设施维持费", a.FacilityMaintenanceCostString, MyraSkin.TextPrimary, cellWidth),
                 CreateSummaryCell("粮道维持费", a.RoutewayActiveCostString, MyraSkin.TextPrimary, cellWidth),
                 CreateSummaryCell("情报维持费", a.InformationCostString, MyraSkin.TextPrimary, cellWidth),
                 CreateSummaryCell("收入缩减率", a.FactionInternalSurplusRatePercentString, MyraSkin.TextPrimary, cellWidth),
                 CreateSummaryCell("超仓粮损", foodDecayText, a.FoodOverflow > 0 ? MyraSkin.TextHostile : MyraSkin.TextPrimary, cellWidth),
                 CreateSummaryCell("设施有效", a.FacilityEnabledString, MyraSkin.TextPrimary, cellWidth)
-            });
+            };
+            if (a.BelongedFaction != null && a.BelongedFaction.Capital == a)
+            {
+                int tradeIncome = a.ExpectedTradeIncome;
+                economyCells.Insert(4, this.CreateHoverSummaryCell("通商月红利", FormatIncome(tradeIncome) + "/月", tradeIncome > 0 ? MyraSkin.TextFriendly : MyraSkin.TextSecondary, cellWidth, this.FillFundPopover));
+            }
+            AddSummaryGrid(content, contentWidth, economyCells);
 
             AddSectionHeader(content, "在途资金", contentWidth);
             this.AddTransportBlock(
@@ -1549,7 +1680,20 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 else
                 {
                     Color reasonColor = upgradeCheck.IsOnlyBlockedByBuilding ? MyraSkin.TextWarning : MyraSkin.TextHostile;
-                    this.detailPanel.Widgets.Add(CreateWrappedLabel($"暂不可升级至 {nextTargetText}：{string.Join("；", upgradeCheck.Blockers)}", 14, reasonColor, textWidth));
+                    var reasonPanel = new VerticalStackPanel
+                    {
+                        Spacing = 2,
+                        Width = textWidth
+                    };
+                    reasonPanel.Widgets.Add(CreateWrappedLabel($"暂不可升级至 {nextTargetText}", 14, reasonColor, textWidth));
+                    if (upgradeCheck.Blockers != null)
+                    {
+                        foreach (string blocker in upgradeCheck.Blockers)
+                        {
+                            reasonPanel.Widgets.Add(CreateWrappedLabel("• " + blocker, 13, reasonColor, textWidth));
+                        }
+                    }
+                    this.detailPanel.Widgets.Add(reasonPanel);
                 }
             }
             this.detailPanel.Widgets.Add(CreateDetailRow("类别", GetTypeName(item.Type)));
@@ -1622,11 +1766,28 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (item.IsUnderConstruction)
             {
-                Button stopButton = MyraSkin.CreateButton("停工", FacilityActionButtonWidth, out _);
-                stopButton.HorizontalAlignment = HorizontalAlignment.Left;
-                stopButton.VerticalAlignment = VerticalAlignment.Center;
+                var constructionActions = new HorizontalStackPanel
+                {
+                    Spacing = 10,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                int rushCost = this.architecture.GetRushBuildFacilityFundCost();
+                bool canRush = this.architecture.RushBuildFacilityAvail();
+                string rushText = rushCost > 0 ? $"急建 {FormatCompactNumber(rushCost)}" : "急建";
+                // 急建费用直接合并进按钮，避免右侧提示文字超出 FacilityDetailWidth(246) 被边框遮挡
+                Button rushButton = MyraSkin.CreateButton(rushText, 136, out Label rushLabel);
+                rushLabel.Font = TextManager.GetFont(15);
+                rushButton.Enabled = canRush;
+                rushLabel.TextColor = canRush ? MyraSkin.TextHighlight : MyraSkin.TextSecondary;
+                rushButton.Click += (sender, args) => ShowRushBuildConfirm(this.architecture, () => this.RebuildContent());
+                constructionActions.Widgets.Add(rushButton);
+
+                Button stopButton = MyraSkin.CreateButton("停工", 92, out _);
                 stopButton.Click += (sender, args) => this.ConfirmStopBuilding(item);
-                this.detailActionPanel.Widgets.Add(stopButton);
+                constructionActions.Widgets.Add(stopButton);
+
+                this.detailActionPanel.Widgets.Add(constructionActions);
                 return;
             }
 
@@ -1715,10 +1876,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 return;
             }
             Facility facility = item.Facility;
-            ShowConfirmDialog(
-                "拆除设施",
-                $"确定要拆除「{item.DisplayName}」吗？\n拆除后设施效果将立即失效，且不退还建造费用。",
-                "确认拆除",
+            ArchitectureActionConfirmDialog.ShowDemolishFacility(
+                this.architecture,
+                facility,
+                item.DisplayName,
                 () =>
                 {
                     if (this.CanOperateFacility && this.architecture.Facilities.Contains(facility) && this.architecture.CanRemoveFacility(facility))
@@ -1736,17 +1897,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 return;
             }
             FacilityKindLevel targetLevel = item.IsUpgrading ? item.UpgradingLevel : item.Level;
-            int totalDays = Math.Max(1, targetLevel.Days);
-            int refund = (int)(this.architecture.GetFacilityFundCost(targetLevel) * 0.5 * this.architecture.BuildingDaysLeft / totalDays);
-            string title = item.IsUpgrading ? "停止升级" : "停止建造";
-            string message = item.IsUpgrading
-                ? $"确定要停止升级「{item.DisplayName} → Lv{targetLevel.Level}」吗？\n原设施将保留，并按剩余工期退还资金 {refund:#,0}。"
-                : $"确定要停止建造「{item.DisplayName}」吗？\n将按剩余工期退还资金 {refund:#,0}。";
             Facility keepSelected = item.Facility;
-            ShowConfirmDialog(
-                title,
-                message,
-                "确认停工",
+            ArchitectureActionConfirmDialog.ShowStopBuilding(
+                this.architecture,
+                item.DisplayName,
+                targetLevel,
+                item.IsUpgrading,
                 () =>
                 {
                     if (this.CanOperateFacility && this.architecture.StopBuildingFacilityAvail())
@@ -1757,53 +1913,19 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 });
         }
 
-        private static void ShowConfirmDialog(string title, string message, string confirmText, Action onConfirm)
+        internal static void ShowRushBuildConfirm(Architecture arch, Action onDone, bool standalone = false)
         {
-            int contentWidth = ConfirmDialogWidth - 2 * DialogPadding;
-            var dialog = new VerticalStackPanel
-            {
-                Width = ConfirmDialogWidth,
-                Spacing = 14,
-                Padding = new Thickness(DialogPadding, 7, DialogPadding, DialogPadding),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Background = MyraSkin.PanelBackground
-            };
+            ArchitectureActionConfirmDialog.ShowRushBuild(arch, onDone, standalone);
+        }
 
-            var titleRow = new Panel
-            {
-                Height = 34
-            };
-            Label titleLabel = CreateLabel(title, 20, MyraSkin.TextTitle);
-            titleLabel.VerticalAlignment = VerticalAlignment.Center;
-            titleRow.Widgets.Add(titleLabel);
-            dialog.Widgets.Add(titleRow);
+        internal static void ShowWartimeFeastConfirm(Architecture arch, Action onDone, bool standalone = false)
+        {
+            ArchitectureActionConfirmDialog.ShowWartimeFeast(arch, onDone, standalone);
+        }
 
-            dialog.Widgets.Add(CreateWrappedLabel(message, 16, MyraSkin.TextPrimary, contentWidth));
-
-            var buttons = new HorizontalStackPanel
-            {
-                Spacing = 24,
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
-            Button okButton = MyraSkin.CreateButton(confirmText, ConfirmButtonWidth, out _);
-            okButton.Click += (sender, args) =>
-            {
-                MyraUI.Close();
-                onConfirm?.Invoke();
-            };
-            Button cancelButton = MyraSkin.CreateButton("取消", ConfirmButtonWidth, out _);
-            cancelButton.Click += (sender, args) => MyraUI.Close();
-            buttons.Widgets.Add(okButton);
-            buttons.Widgets.Add(cancelButton);
-            dialog.Widgets.Add(buttons);
-
-            var overlay = new Panel
-            {
-                Background = new SolidBrush(new Color(0, 0, 0, 120))
-            };
-            overlay.Widgets.Add(dialog);
-            MyraUI.Show(overlay, () => MyraUI.Close());
+        internal static void ShowEmergencyRepairConfirm(Architecture arch, Action onDone, bool standalone = false)
+        {
+            ArchitectureActionConfirmDialog.ShowEmergencyRepair(arch, onDone, standalone);
         }
 
         internal static string GetTypeName(FacilityType type)

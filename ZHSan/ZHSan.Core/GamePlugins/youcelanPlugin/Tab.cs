@@ -115,22 +115,26 @@ namespace youcelanPlugin
         {
             if (this.selected)
             {
+                this.SortTheKeyColumn();
                 int x = this.tabList.RealClient.X;
                 this.tabList.FullLowerClient.X = x;
                 this.tabList.FullLowerClient.Y = this.tabList.VisibleLowerClient.Y;
                 foreach (Column column in this.Columns)
                 {
+                    bool wasEmpty = column.ColumnTextList.Count == 0;
                     column.ReCalculate(this.listKind.ColumnsTop, ref x);
                     column.ColumnTextList.DisplayOffset = new Point(0, yOffset);
+                    if (!wasEmpty)
+                    {
+                        column.ResetAllTextures();
+                    }
                 }
-                this.SortTheKeyColumn();
                 this.tabList.FullLowerClient.Width = x - this.tabList.RealClient.X;
                 this.listKind.ResetScrollTracks();
                 if (this.Columns.Count > 0)
                 {
                     this.Columns[0].AdjustRowRectangles(this.tabList.RowRectangles);
                 }
-                this.ResetAllTextures();
             }
         }
 

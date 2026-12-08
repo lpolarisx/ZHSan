@@ -19,6 +19,12 @@ namespace GameManager
         public int Width { get; set; }
 
         public int Height { get; set; }
+
+        internal Texture2D CachedTexture;
+        internal float CachedDensity = 1f;
+        internal float CachedUIScale = -1f;
+        internal int CachedVersion = -1;
+        internal string CachedName;
     }
 
     public struct PlatformColor
@@ -65,6 +71,18 @@ namespace GameManager
 
         public static Dictionary<string, string> DicTexts = new Dictionary<string, string>();
 
+        private static int textureCacheVersion = 0;
+        private static readonly Dictionary<(int Index, int DefaultIndex, PortraitSize Size, string Pack, string Mod), string> portraitPathCache = new();
+        private static readonly Dictionary<string, bool> fileExistsCache = new();
+
+        public static void ClearPortraitPathCache()
+        {
+            lock (portraitPathCache)
+            {
+                portraitPathCache.Clear();
+            }
+        }
+
         public static Vector2 Scale = Vector2.One;
 
         public static FontPair FontPair = new FontPair()
@@ -80,6 +98,27 @@ namespace GameManager
         {
             lock (CacheLock)
             {
+                textureCacheVersion++;
+                if (type == CacheType.Live || type == CacheType.Scene || type == CacheType.Page)
+                {
+                    lock (portraitPathCache)
+                    {
+                        portraitPathCache.Clear();
+                    }
+                }
+                if (type == CacheType.Live)
+                {
+                    lock (fileExistsCache)
+                    {
+                        fileExistsCache.Clear();
+                    }
+                    lock (hiResNames)
+                    {
+                        hiResNames.Clear();
+                    }
+                    PlatformBase.ClearSoundEffectCache();
+                    Platform.Current.ResetHardwareCursorCache();
+                }
                 if (type != CacheType.Temp && DicTexts != null)
                 {
                     lock (DicTexts)
@@ -155,6 +194,7 @@ namespace GameManager
             {
                 lock (CacheLock)
                 {
+                    textureCacheVersion++;
                     if (TextureTempDics.ContainsKey(key))
                     {
                         Texture2D tex = TextureTempDics[key];
@@ -175,6 +215,7 @@ namespace GameManager
             {
                 lock (CacheLock)
                 {
+                    textureCacheVersion++;
                     if (TextureDics.ContainsKey(key))
                     {
                         Texture2D tex = TextureDics[key];
@@ -468,11 +509,56 @@ namespace GameManager
             }
         }
 
+        private static Texture2D LoadTextureForDraw(PlatformTexture platformTexture, out float density)
+        {
+            var cached = platformTexture.CachedTexture;
+            if (cached != null && !cached.IsDisposed
+                && platformTexture.CachedVersion == textureCacheVersion
+                && platformTexture.CachedUIScale == Session.UIScale
+                && ReferenceEquals(platformTexture.CachedName, platformTexture.Name))
+            {
+                density = platformTexture.CachedDensity;
+                return cached;
+            }
+
+            Texture2D tex = LoadTextureForDraw(platformTexture.Name, out density);
+            platformTexture.CachedTexture = tex;
+            platformTexture.CachedDensity = density;
+            platformTexture.CachedUIScale = Session.UIScale;
+            platformTexture.CachedVersion = textureCacheVersion;
+            platformTexture.CachedName = platformTexture.Name;
+            return tex;
+        }
+
+        /// <summary>
+        /// 按实际加载的贴图尺寸同步 PlatformTexture 的逻辑宽高，避免非标准尺寸图集（如 2411×1929 的野战工事）按硬编码尺寸裁切错位
+        /// </summary>
+        public static bool TrySyncTextureSize(PlatformTexture platformTexture)
+        {
+            if (platformTexture == null || String.IsNullOrEmpty(platformTexture.Name))
+            {
+                return false;
+            }
+            Texture2D tex = LoadTextureForDraw(platformTexture, out float density);
+            if (tex == null || tex.IsDisposed)
+            {
+                return false;
+            }
+            int logicalWidth = (int)Math.Round(tex.Width / density);
+            int logicalHeight = (int)Math.Round(tex.Height / density);
+            if (logicalWidth > 0 && logicalHeight > 0)
+            {
+                platformTexture.Width = logicalWidth;
+                platformTexture.Height = logicalHeight;
+            }
+            return true;
+        }
+
         public static void Draw(PlatformTexture platformTexture, Vector2 pos, Rectangle? source, Color color, float rotation, Vector2 origin, float scale, SpriteEffects effect, float depth)
         {
             if (platformTexture != null && !String.IsNullOrEmpty(platformTexture.Name))
             {
-                Texture2D tex = LoadTextureForDraw(platformTexture.Name, out float density);
+                Texture2D tex = LoadTextureForDraw(platformTexture, out float density);
                 if (tex != null && !tex.IsDisposed)
                 {
                     DrawTexture(tex, density, pos, source, color, rotation, origin, new Vector2(scale, scale), effect, depth);
@@ -482,11 +568,18 @@ namespace GameManager
 
         public static void Draw(string text, Rectangle rec, Rectangle? source, Color color, float rotation, Vector2 origin, SpriteEffects effect, float depth)
         {
-            var texture = new PlatformTexture()
+            if (!String.IsNullOrEmpty(text))
             {
-                Name = text
-            };
-            Draw(texture, rec, source, color, rotation, origin, effect, depth);
+                Texture2D tex = LoadTextureForDraw(text, out float density);
+                if (tex != null && !tex.IsDisposed)
+                {
+                    if (Scale != Vector2.One)
+                    {
+                        rec = new Rectangle(Convert.ToInt16(rec.X * Scale.X), Convert.ToInt16(rec.Y * Scale.Y), Convert.ToInt16(rec.Width * Scale.X), Convert.ToInt16(rec.Height * Scale.Y));
+                    }
+                    DrawTexture(tex, density, rec, source, color, rotation, origin, effect, depth);
+                }
+            }
         }
 
 
@@ -494,7 +587,7 @@ namespace GameManager
         {
             if (platformTexture != null && !String.IsNullOrEmpty(platformTexture.Name))
             {
-                Texture2D tex = LoadTextureForDraw(platformTexture.Name, out float density);
+                Texture2D tex = LoadTextureForDraw(platformTexture, out float density);
                 if (tex != null && !tex.IsDisposed)
                 {
                     if (Scale != Vector2.One)
@@ -645,6 +738,40 @@ namespace GameManager
         }
 
         /// <summary>
+        /// 只查内存临时缓存里的头像材质，未加载时不读磁盘。返回true表示已命中缓存（含明确无图）
+        /// </summary>
+        public static bool TryGetCachedZhsanAvatar(Person person, PortraitSize size, out Texture2D texture)
+        {
+            var path = GetPersonPortraitPath(person, null, size);
+            if (String.IsNullOrEmpty(path))
+            {
+                texture = null;
+                return true;
+            }
+
+            string lookup = path;
+            if (Session.UIScale > 1f)
+            {
+                string hiRes = GetHiResName(path);
+                if (hiRes != null)
+                {
+                    lookup = hiRes;
+                }
+            }
+
+            lock (TextureTempDics)
+            {
+                if (TextureTempDics.TryGetValue(lookup, out texture) && (texture == null || !texture.IsDisposed))
+                {
+                    return true;
+                }
+            }
+
+            texture = null;
+            return false;
+        }
+
+        /// <summary>
         /// 获取头像路径
         /// </summary>
         /// <param name="person"></param>
@@ -672,34 +799,67 @@ namespace GameManager
         private static string GetPersonPortraitPath(int index, PortraitDefaultType? type = null, PortraitSize size = PortraitSize.Medium)
         {
             var defaultIndex = (int)(type ?? PortraitDefaultType.Military);
+            var portraitPack = Setting.Current?.PortraitPack ?? string.Empty;
+            var mod = Setting.Current?.MODRuntime ?? string.Empty;
+            var key = (index, defaultIndex, size, portraitPack, mod);
+
+            lock (portraitPathCache)
+            {
+                if (portraitPathCache.TryGetValue(key, out var cachedPath))
+                {
+                    return cachedPath;
+                }
+            }
 
             var customDir = @"Content/Textures/GameComponents/PersonPortrait/Images/Player/";
-            
-            var portraitPack = Setting.Current.PortraitPack;
-            var defaultDir = String.IsNullOrWhiteSpace(portraitPack) ? @"Content/Textures/GameComponents/PersonPortrait/Images/Default/"
-                                                                     : $"Portraits/{portraitPack}/";
+            var defaultDir = String.IsNullOrWhiteSpace(portraitPack)
+                ? @"Content/Textures/GameComponents/PersonPortrait/Images/Default/"
+                : $"Portraits/{portraitPack}/";
 
             var suffix = size == PortraitSize.Medium ? string.Empty : "s";
-
             var customPath = $"{customDir}{index}{suffix}.jpg";
             var defaultPath = $"{defaultDir}{index}{suffix}.jpg";
 
-            var paths = new[]
+            string resolved = string.Empty;
+            if (Platform.Current.FileExists(customPath))
             {
-                customPath,                             // 自定义
-                ReplaceModPath(defaultPath),            // mod头像
-                defaultPath,                            // 头像包
-                $"{defaultDir}{index}.jpg",             // 原尺寸
-                $"{defaultDir}{defaultIndex}.jpg"       // 通用默认头像
-            };
+                resolved = customPath;
+            }
+            else
+            {
+                var modPath = ReplaceModPath(defaultPath);
+                if (!String.Equals(modPath, defaultPath, StringComparison.Ordinal) && Platform.Current.FileExists(modPath))
+                {
+                    resolved = modPath;
+                }
+                else if (Platform.Current.FileExists(defaultPath))
+                {
+                    resolved = defaultPath;
+                }
+                else if (suffix.Length > 0)
+                {
+                    var fullSizePath = $"{defaultDir}{index}.jpg";
+                    if (Platform.Current.FileExists(fullSizePath))
+                    {
+                        resolved = fullSizePath;
+                    }
+                }
 
-            foreach (var path in paths)
-            {
-                if (Platform.Current.FileExists(path))
-                    return path;
+                if (resolved.Length == 0)
+                {
+                    var fallbackPath = $"{defaultDir}{defaultIndex}.jpg";
+                    if (Platform.Current.FileExists(fallbackPath))
+                    {
+                        resolved = fallbackPath;
+                    }
+                }
             }
 
-            return string.Empty;
+            lock (portraitPathCache)
+            {
+                portraitPathCache[key] = resolved;
+            }
+            return resolved;
         }
 
         /// <summary>
@@ -727,46 +887,13 @@ namespace GameManager
 
         public static string CheckTextCache(SpriteFont font, string text, bool checkTradition, bool upload)
         {
-            text = text.NullToString();
-
-            lock (DicTexts)
-            {
-                if (DicTexts == null)
-                {
-                    DicTexts = new Dictionary<string, string>();
-                }
-
-                if (!DicTexts.ContainsKey(text))
-                {
-                    string origin = text;
-
-                    if (checkTradition)
-                    {
-                        //繁轉成簡
-                        //text = text.TranslationWords(false, true);
-                    }
-
-                    DicTexts.Add(origin, text);
-                }
-                if (DicTexts.ContainsKey(text))
-                {
-                    string tex = DicTexts[text];
-                    return !String.IsNullOrEmpty(tex) ? tex : text;
-                }
-                else
-                {
-                    return text;
-                }
-            }
+            return text.NullToString();
         }
 
         public static void DrawString(SpriteFont font, string text, Vector2 pos, Color color, bool checkTradition = false, bool upload = false)
         {
             if (!String.IsNullOrEmpty(text))
             {
-                text = CheckTextCache(font, text, checkTradition, upload);
-                //Session.Current.SpriteBatch.DrawString(font, text, pos, color);
-
                 TextManager.DrawTexts(text, FontPair, pos, color);
             }
         }
@@ -775,9 +902,6 @@ namespace GameManager
         {
             if (!String.IsNullOrEmpty(text))
             {
-                text = CheckTextCache(font, text, checkTradition, upload);
-                //Session.Current.SpriteBatch.DrawString(font, text, pos * Scale, color, rotation, origin, scale * Scale, effects, layerDepth);
-
                 TextManager.DrawTexts(text, FontPair, pos, color, 0, scale, layerDepth);
             }
         }
@@ -799,28 +923,20 @@ namespace GameManager
         /// <returns>返回文字范围的矩形列表</returns>
         public static List<Bounds> DrawStringReturnBounds(SpriteFont font, string text, Vector2 pos, Color color, float rotation, Vector2 origin, float scale, SpriteEffects effects, float layerDepth, bool checkTradition = false, bool upload = false)
         {
-            List<Bounds> bounds = new List<Bounds>();
             if (!String.IsNullOrEmpty(text))
             {
-                text = CheckTextCache(font, text, checkTradition, upload);
-                //Session.Current.SpriteBatch.DrawString(font, text, pos * Scale, color, rotation, origin, scale * Scale, effects, layerDepth);
-
-                bounds = TextManager.DrawTextsReturnBounds(text, FontPair, pos, color, 0, scale, layerDepth);
+                return TextManager.DrawTextsReturnBounds(text, FontPair, pos, color, 0, scale, layerDepth);
             }
-            return bounds;
+            return new List<Bounds>();
         }
 
         public static List<Bounds> DrawStringReturnBounds(SpriteBatch batch,SpriteFont font, string text, Vector2 pos, Color color, float rotation, Vector2 origin, float scale, SpriteEffects effects, float layerDepth, bool checkTradition = false, bool upload = false)
         {
-            List<Bounds> bounds = new List<Bounds>();
             if (!String.IsNullOrEmpty(text))
             {
-                text = CheckTextCache(font, text, checkTradition, upload);
-                //Session.Current.SpriteBatch.DrawString(font, text, pos * Scale, color, rotation, origin, scale * Scale, effects, layerDepth);
-
-                bounds = TextManager.DrawTextsReturnBounds(batch, text, FontPair, pos, color, 0, scale, layerDepth);
+                return TextManager.DrawTextsReturnBounds(batch, text, FontPair, pos, color, 0, scale, layerDepth);
             }
-            return bounds;
+            return new List<Bounds>();
         }
 
         /// <summary>
@@ -835,15 +951,11 @@ namespace GameManager
         /// <returns></returns>
         public static List<Bounds> CalculateTextBounds(SpriteFont font, string text, Vector2 pos, float scale,  bool checkTradition = false, bool upload = false)
         {
-            List<Bounds> bounds = new List<Bounds>();
             if (!String.IsNullOrEmpty(text))
             {
-                text = CheckTextCache(font, text, checkTradition, upload);
-                //Session.Current.SpriteBatch.DrawString(font, text, pos * Scale, color, rotation, origin, scale * Scale, effects, layerDepth);
-
-                bounds = TextManager.CalcTextsBounds(text, FontPair, pos, 0, scale);
+                return TextManager.CalcTextsBounds(text, FontPair, pos, 0, scale);
             }
-            return bounds;
+            return new List<Bounds>();
         }
 
         /// <summary>
@@ -860,17 +972,33 @@ namespace GameManager
         {
             if (!String.IsNullOrEmpty(text))
             {
-                text = CheckTextCache(font, text, checkTradition, upload);
-                //Session.Current.SpriteBatch.DrawString(font, text, pos * Scale, color, rotation, origin, scale * Scale, effects, layerDepth);
-
                 return TextManager.HandleAutoWrap(text, FontPair, lineWidth, scale);
             }
 
             return null;
         }
+
+        private static bool FileExistsCached(string path)
+        {
+            if (String.IsNullOrEmpty(path)) return false;
+            lock (fileExistsCache)
+            {
+                if (fileExistsCache.TryGetValue(path, out bool exists))
+                {
+                    return exists;
+                }
+            }
+            bool found = Platform.Current.FileExists(path);
+            lock (fileExistsCache)
+            {
+                fileExistsCache[path] = found;
+            }
+            return found;
+        }
+
         public static void DrawTreasure(Treasure treasure, Rectangle rec, Rectangle? source, Color color, float rotation, Vector2 origin, SpriteEffects effect, float depth)
         {
-            if (Platform.Current.FileExists(treasure.Picture.Name.ToString()))
+            if (FileExistsCached(treasure.Picture?.Name))
             {
                 CacheManager.Draw(treasure.Picture, rec, source, color, rotation, origin, effect, depth);
             }

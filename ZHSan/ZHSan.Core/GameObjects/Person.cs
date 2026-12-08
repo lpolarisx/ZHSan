@@ -1337,6 +1337,12 @@ namespace GameObjects
                     Session.Current.Scenario.ClearPersonStatusCache();
                 }
                 status = value;
+
+                if (Session.Current != null && !Session.Current.IsWorking
+                    && (value == PersonStatus.NoFaction || value == PersonStatus.NoFactionMoving))
+                {
+                    this.StripIneligibleOfficesForFaction(null, stripAllOfficialPosts: true, checkQuota: false);
+                }
             }
         }
 
@@ -1840,6 +1846,7 @@ namespace GameObjects
             this.Status = PersonStatus.Normal;
             this.YearJoin = Session.Current.Scenario.Date.Year;
             this.TempLoyaltyChange = 0;
+            this.StripIneligibleOfficesForFaction(faction, stripAllOfficialPosts: true, checkQuota: true);
         }
 
         public static int ChanlengeWinningChance(Person source, Person destination)
@@ -1954,6 +1961,8 @@ namespace GameObjects
 
         public void ToDeath(Person killerInBattle, Faction oldFaction)
         {
+            if (!this.Alive) return;
+
             this.AbandonNegotiation();
 
             Architecture locationArchitecture;
@@ -1991,7 +2000,10 @@ namespace GameObjects
 
                 if (this.WorkKind != ArchitectureWorkKind.无) this.WorkKind = ArchitectureWorkKind.无;
 
-                this.RecruitmentMilitary.ID = -1;
+                if (this.RecruitmentMilitary != null)
+                {
+                    this.RecruitmentMilitary.StopRecruitment();
+                }
 
                // throw new Exception("try to kill person onway");
             }
@@ -2373,19 +2385,26 @@ namespace GameObjects
 
                 DailyStatusEffectDecay();
 
-                List<int> toRemove = new List<int>();
-                foreach (KeyValuePair<int, int> i in new Dictionary<int, int>(this.ProhibitedFactionID))
+                if (this.ProhibitedFactionID.Count > 0)
                 {
-                    //this.ProhibitedFactionID[i.Key]--;
-                    this.ProhibitedFactionID[i.Key] -= Session.Parameters.DayInTurn;
-                    if (this.ProhibitedFactionID[i.Key] <= 0)
+                    List<int> toRemove = null;
+                    foreach (var i in new List<int>(this.ProhibitedFactionID.Keys))
                     {
-                        toRemove.Add(i.Key);
+                        int left = this.ProhibitedFactionID[i] - Session.Parameters.DayInTurn;
+                        this.ProhibitedFactionID[i] = left;
+                        if (left <= 0)
+                        {
+                            toRemove ??= new List<int>();
+                            toRemove.Add(i);
+                        }
                     }
-                }
-                foreach (int i in toRemove) 
-                {
-                    this.ProhibitedFactionID.Remove(i);
+                    if (toRemove != null)
+                    {
+                        for (int idx = 0; idx < toRemove.Count; idx++)
+                        {
+                            this.ProhibitedFactionID.Remove(toRemove[idx]);
+                        }
+                    }
                 }
             }
 
@@ -2422,14 +2441,12 @@ namespace GameObjects
 
         private void AutoLearnSkill()
         {
-            string skillString = "";
             foreach (var skill in Session.Current.Scenario.GameCommonData.AllSkills.Values)
             {
                 if (!HasSkill(skill.ID) && skill.CanLearn(this) && GameObject.GetChance(Session.Parameters.AutoLearnSkillSuccessRate))
                 {
                     AddSkill(skill);
                     Influence.ApplyInfluenceListToPerson(skill.Influences.Values, this, Applier.Skill, skill.ID);
-                    skillString = skillString + "•" + skill.Name;
                 }
             }
         }
@@ -2453,6 +2470,16 @@ namespace GameObjects
         /// <returns></returns>
         public List<Person> MakeMarryable(bool sameLocation = true)
         {
+            return MakeMarryableCore(sameLocation, null);
+        }
+
+        internal List<Person> MakeMarryableInFaction(List<Person> factionPersons)
+        {
+            return MakeMarryableCore(false, factionPersons);
+        }
+
+        private List<Person> MakeMarryableCore(bool sameLocation, List<Person> preloadedFactionPersons)
+        {
             var result = new List<Person>();
 
             if (sameLocation && LocationArchitecture == null) return result;
@@ -2466,18 +2493,22 @@ namespace GameObjects
                 return result;
             }
 
-            var candidates = new List<Person>();
-
+            List<Person> candidates;
             if (sameLocation)
             {
-                foreach (Person person in LocationArchitecture.Persons)
-                {
-                    candidates.Add(person);
-                }
-            } 
+                candidates = LocationArchitecture.Persons;
+            }
+            else if (preloadedFactionPersons != null)
+            {
+                candidates = preloadedFactionPersons;
+            }
             else if (BelongedFaction != null)
             {
                 candidates = BelongedFaction.Persons;
+            }
+            else
+            {
+                return result;
             }
             
             // 理想类型差值上限
@@ -2512,50 +2543,57 @@ namespace GameObjects
         /// <returns></returns>
         public List<Person> MakeMarryable2(bool sameLocation = true)
         {
+            return MakeMarryable2Core(sameLocation, null, null);
+        }
+
+        private List<Person> MakeMarryable2Core(bool sameLocation, List<Person> preloadedFactionPersons, List<Captive> preloadedFactionCaptives)
+        {
             var result = new List<Person>();
 
             if (sameLocation && LocationArchitecture == null) return result;
 
             int marrigeIdealLimit = Session.Parameters.MakeMarrigeIdealLimit;
 
-            var candidates = new List<Person>();
-            var captives = new List<Captive>();
+            List<Person> candidates = null;
+            List<Captive> captives = null;
 
             if (sameLocation)
             {
-                foreach (Person person in this.LocationArchitecture.Persons)
-                {
-                    candidates.Add(person);
-                }
-
+                candidates = LocationArchitecture.Persons;
                 captives = LocationArchitecture.Captives;
-            } 
+            }
             else if (BelongedFaction != null)
             {
-                candidates = BelongedFaction.Persons;
-                captives = BelongedFaction.Captives;
+                candidates = preloadedFactionPersons ?? BelongedFaction.Persons;
+                captives = preloadedFactionCaptives ?? BelongedFaction.Captives;
             }
 
-            foreach (var person in candidates)
+            if (candidates != null)
             {
-                if (person.Sex 
-                    && person.isLegalFeiZi(this) 
-                    && isLegalFeiZi(person) 
-                    && person.Spouse == null 
-                    && GetIdealOffset(person, this) <= marrigeIdealLimit
-                    && !person.Hates(this) 
-                    && !Hates(person))
+                foreach (var person in candidates)
                 {
-                    result.Add(person);
+                    if (person.Sex 
+                        && person.isLegalFeiZi(this) 
+                        && isLegalFeiZi(person) 
+                        && person.Spouse == null 
+                        && GetIdealOffset(person, this) <= marrigeIdealLimit
+                        && !person.Hates(this) 
+                        && !Hates(person))
+                    {
+                        result.Add(person);
+                    }
                 }
             }
 
-            foreach (var captive in captives)
+            if (captives != null)
             {
-                var person = captive.CaptivePerson;
-                if (person.Sex && person.isLegalFeiZi(this) && isLegalFeiZi(person))
+                foreach (var captive in captives)
                 {
-                    result.Add(person);
+                    var person = captive.CaptivePerson;
+                    if (person.Sex && person.isLegalFeiZi(this) && isLegalFeiZi(person))
+                    {
+                        result.Add(person);
+                    }
                 }
             }
 
@@ -2578,6 +2616,15 @@ namespace GameObjects
         {
             var result = MakeMarryable(false);
             var list = MakeMarryable2(false);
+            result.AddRange(list);
+
+            return result;
+        }
+
+        internal List<Person> MakeAnyMarryableInFaction(List<Person> factionPersons, List<Captive> factionCaptives)
+        {
+            var result = MakeMarryableCore(false, factionPersons);
+            var list = MakeMarryable2Core(false, factionPersons, factionCaptives);
             result.AddRange(list);
 
             return result;
@@ -3853,9 +3900,9 @@ namespace GameObjects
                 }
                 int g = (((c * 10 + Math.Max((Politics - GetIdealOffset(this, this.TargetArchitecture.BelongedFaction.Leader) / 2), 0)) + 100) / 10);
                 int cd = Session.Current.Scenario.GetDiplomaticRelation(this.BelongedFaction.ID, this.TargetArchitecture.BelongedFaction.ID);
-                if (((cd + g) > Session.GlobalVariables.FriendlyDiplomacyThreshold * 0.95) && cd < Session.GlobalVariables.FriendlyDiplomacyThreshold)
+                if (cd < 500 && cd + g > 500)
                 {
-                    g = Math.Max(0, (int) (Session.GlobalVariables.FriendlyDiplomacyThreshold * 0.95 - cd));
+                    g = Math.Max(0, 500 - cd);
                 }
                 Session.Current.Scenario.ChangeDiplomaticRelation(this.BelongedFaction.ID, this.TargetArchitecture.BelongedFaction.ID, g);
                 this.TargetArchitecture.Fund += 10000;
@@ -3912,6 +3959,12 @@ namespace GameObjects
                     this.BelongedFaction.Leader.AdjustRelation(this.TargetArchitecture.BelongedFaction.Leader, 18f, 6);
 
                     Session.Current.Scenario.ChangeDiplomaticRelation(this.BelongedFaction.ID, this.TargetArchitecture.BelongedFaction.ID, 36);
+                    if (Session.Current.Scenario.TryGetDiplomaticRelation(this.BelongedFaction.ID, this.TargetArchitecture.BelongedFaction.ID, out var allyRel))
+                    {
+                        allyRel.AllianceMonths = Math.Max(allyRel.AllianceMonths, 12);
+                        Session.Current.Scenario.AddDiplomacyRecord(this.BelongedFaction, this.TargetArchitecture.BelongedFaction, "Alliance",
+                            $"{this.BelongedFaction.Name}与{this.TargetArchitecture.BelongedFaction.Name}缔结12个月军事同盟。");
+                    }
                     this.TargetArchitecture.Fund += 20000;
                     Session.MainGame.mainGameScreen.xianshishijiantupian(this, this.BelongedFaction.Leader.Name, TextMessageKind.CreateAlly, "AllyDiplomaticRelation", "AllyDiplomaticRelation.jpg", "AllyDiplomaticRelation", this.TargetArchitecture.BelongedFaction.Name, true);
                     this.AddPoliticsExperience(50);
@@ -4098,6 +4151,8 @@ namespace GameObjects
             Session.MainGame.mainGameScreen.xianshishijiantupian(shizhe, sourceFaction.Leader.Name, TextMessageKind.QuanXiang, "QuanXiangDiplomaticRelation", "QuanXiangDiplomaticRelation.jpg", "shilimiewang", targetFaction.Name, true);
 
             Session.Current.Scenario.YearTable.addChangeFactionEntry(Session.Current.Scenario.Date, targetFaction, sourceFaction);
+            Session.Current.Scenario.AddDiplomacyRecord(sourceFaction, targetFaction, "Surrender",
+                $"{sourceFaction.Name}遣使{shizhe.Name}劝降成功，{targetFaction.Name}举国归附！");
 
             var rebelCandidates = targetFaction.Persons.ToList();
 
@@ -4774,8 +4829,10 @@ namespace GameObjects
         
         public bool HasHigherLevelTitle(Title title)
         {
-            foreach (var item in RealTitles.ToList())
+            var titles = RealTitles;
+            for (int i = 0; i < titles.Count; i++)
             {
+                var item = titles[i];
                 bool sameTrack = title.IsOfficialPost ? item.IsOfficialPost : item.Kind.Equals(title.Kind);
                 if (sameTrack && item.Level >= title.Level)
                 {
@@ -4821,6 +4878,32 @@ namespace GameObjects
                 }
             }
         }
+
+        /// <summary>
+        /// 武将投奔/转入新势力、离任在野或成为君主时，自动卸去不合新势力门槛/编制的官职、爵位与女官
+        /// </summary>
+        public void StripIneligibleOfficesForFaction(Faction faction, bool stripAllOfficialPosts = false, bool checkQuota = true)
+        {
+            for (int i = RealTitles.Count - 1; i >= 0; i--)
+            {
+                var title = RealTitles[i];
+                if (title == null || !title.IsSalariedOffice) continue;
+
+                if (stripAllOfficialPosts && title.IsOfficialPost)
+                {
+                    RemoveTitle(title);
+                    continue;
+                }
+
+                bool eligible = checkQuota
+                    ? title.IsSalariedOfficeWithinFactionQuota(this, faction)
+                    : title.IsSalariedOfficeEligibleForFaction(this, faction);
+                if (!eligible)
+                {
+                    RemoveTitle(title);
+                }
+            }
+        }
         
         /// <summary>
         /// 学习称号
@@ -4842,7 +4925,7 @@ namespace GameObjects
         {
             foreach (var title in RealTitles.ToList())
             {
-                if (title.LoseConditions.Count > 0  && title.WillLose(this))
+                if (title.WillLose(this))
                 {
                     RemoveTitle(title);
                 }
@@ -6258,8 +6341,7 @@ namespace GameObjects
             OutsideDestination = targetArchitecture.Position;
             this.TargetArchitecture = targetArchitecture;
             // 与停战使者一样计算路程
-            this.TaskDays = (int)Math.Ceiling(Session.Current.Scenario.GetDistance(this.BelongedArchitecture.Position, targetArchitecture.Position) / 10.0) * Session.Parameters.DayInTurn;
-            this.TaskDays = Math.Clamp(this.TaskDays, 1, 5);
+            this.TaskDays = FactionDetail.DiplomacyDeal.EstimateTravelDays(this.BelongedArchitecture, deal.Target);
             ArrivingDays = this.TaskDays * 2;
             this.LocationArchitecture = this.BelongedArchitecture;
             this.WorkKind = ArchitectureWorkKind.无;
@@ -7272,9 +7354,10 @@ namespace GameObjects
             get
             {
                 int result = 0;
+                var allTitles = Session.Current.Scenario.GameCommonData.AllTitles.Values;
                 foreach (Title t in this.Titles)
                 {
-                    if (t.Kind.IsInheritable(Session.Current.Scenario.GameCommonData.AllTitles.Values.ToList()))
+                    if (t.Kind.IsInheritable(allTitles))
                     {
                         result += t.Merit;
                     }
@@ -7567,25 +7650,30 @@ namespace GameObjects
                 {
                     return higherLevelLearnableTitle;
                 }
-                List<Title> title = new List<Title>();
-                foreach (var candidate in Session.Current.Scenario.GameCommonData.AllTitles.Values)
+                var result = new List<Title>();
+                var minOwnedLevelByKind = new Dictionary<TitleKind, int>();
+                foreach (Title t in this.Titles)
                 {
-                    HashSet<TitleKind> hasKind = new HashSet<TitleKind>();
-                    foreach (Title t in this.Titles)
+                    if (!minOwnedLevelByKind.TryGetValue(t.Kind, out int cur) || t.Level < cur)
                     {
-                        if (t.Kind.Equals(candidate.Kind) && candidate.Level > t.Level && candidate.CanLearn(this))
-                        {
-                            title.Add(candidate);
-                        }
-                        hasKind.Add(t.Kind);
-                    }
-                    if (!hasKind.Contains(candidate.Kind) && candidate.CanLearn(this))
-                    {
-                        title.Add(candidate);
+                        minOwnedLevelByKind[t.Kind] = t.Level;
                     }
                 }
-                higherLevelLearnableTitle = title;
-                return title;
+
+                var studyable = Session.Current.Scenario.GetStudyableTitles();
+                for (int i = 0; i < studyable.Count; i++)
+                {
+                    var candidate = studyable[i];
+                    if (!minOwnedLevelByKind.TryGetValue(candidate.Kind, out int ownedMinLevel) || candidate.Level > ownedMinLevel)
+                    {
+                        if (candidate.CanLearn(this))
+                        {
+                            result.Add(candidate);
+                        }
+                    }
+                }
+                higherLevelLearnableTitle = result;
+                return result;
             }
         }
 
@@ -8700,6 +8788,7 @@ namespace GameObjects
             }
             set
             {
+                if (this.workKind == value) return;
                 if (this.workKind == ArchitectureWorkKind.补充 && value != ArchitectureWorkKind.补充 && this.recruitmentMilitary != null)
                 {
                     this.recruitmentMilitary.RecruitmentPerson = null;
@@ -8713,10 +8802,19 @@ namespace GameObjects
             }
         }
 
+        public bool IsDiplomaticHostage => Session.Current?.Scenario?.IsDiplomaticHostage(this.ID) ?? false;
+
+        public Faction DiplomaticHostageHolder => Session.Current?.Scenario?.GetDiplomaticHostageHolder(this.ID);
+
         public string WorkKindString
         {
             get
             {
+                if (this.IsDiplomaticHostage)
+                {
+                    Faction holder = this.DiplomaticHostageHolder;
+                    return holder != null ? "质于" + holder.Name : "为质中";
+                }
                 if (this.WorkKind != ArchitectureWorkKind.无)
                 {
                     return this.WorkKind.ToString();
@@ -10681,6 +10779,16 @@ namespace GameObjects
             if (!Session.GlobalVariables.EnablePersonRelations || person == null) return 0;
 
             return relations.GetValueOrDefault(person);
+        }
+
+        internal void CopyRelationsTo(List<KeyValuePair<Person, int>> buffer)
+        {
+            buffer.Clear();
+            if (!Session.GlobalVariables.EnablePersonRelations || relations.Count == 0) return;
+            foreach (var kv in relations)
+            {
+                buffer.Add(kv);
+            }
         }
 
         /// <summary>

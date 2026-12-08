@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.Serialization;
 
 namespace GameObjects.Influences.InfluenceKindPack;
@@ -57,6 +58,7 @@ public class InfluenceKind1100 : InfluenceKind
 
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
-        return influence.GetFloatParam2() * 32.0 * GetFrontlineWeight(arch);
+        double discount = Math.Clamp(1.0 - influence.GetFloatParam2(), 0.0, 0.8);
+        return Math.Clamp(discount * 110.0, 2.0, 42.0) * GetFrontlineWeight(arch) * GetArmyReadinessWeight(arch);
     }
 }

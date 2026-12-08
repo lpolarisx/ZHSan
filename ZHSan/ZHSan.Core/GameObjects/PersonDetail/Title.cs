@@ -54,21 +54,23 @@ public class Title : GameObject
         if (rank >= 8) return 5;  // 州牧：四平/四安/御史中丞/光禄大夫
         if (rank >= 7) return 4;  // 刺史：杂号将军/各署令/尚书郎
         if (rank >= 6) return 3;  // 太守：中郎将/偏裨将军/长史/参军/掾属
-        return 2;                 // 县令~中郎将：都尉/校尉/县令/主簿/府僚
+        if (rank >= 5) return 2;  // 中郎将：五营/杂号校尉/别驾/治中/从事
+        return 1;                 // 校尉及以下：都尉/别部司马/军司马/县令/县丞/主簿/功曹
     }
 
     /// <summary>
-    /// 按势力君主官爵限制下属最高可授爵位品阶（1~9阶）
+    /// 按势力君主官爵限制下属最高可授爵位品阶（0~9阶）：
+    /// 常规诸侯称王始封侯（1~6阶），称帝始封万户侯/郡公/诸王（7~9阶）；
+    /// 非异族势力拥立汉帝且君主官爵达大司马/大将军（>=11）时，可提前表封 1~4 阶（关内侯~都亭侯）。
     /// </summary>
     public static int GetMaxPeerageLevelForFaction(Faction faction)
     {
         if (faction == null) return 0;
         int rank = faction.guanjue;
-        if (rank >= 14) return 9; // 皇帝：可封王
-        if (rank >= 13) return 8; // 王：最高至郡公/万户侯
-        if (rank >= 9) return 6;  // 四方/重号将军：最高至县侯
-        if (rank >= 7) return 4;  // 刺史/州牧：最高至亭侯
-        return 2;                 // 太守及以下：最高至关内侯/名号侯
+        if (rank >= 14) return 9; // 皇帝：全阶可封（含万户侯/郡公/诸王）
+        if (rank >= 13) return 6; // 王：最高至县侯（1~6阶：关内侯~县侯）
+        if (rank >= 11 && !faction.IsAlien && faction.HasEmperor()) return 4; // 挟天子 + 大司马/大将军：可提前表封 1~4 阶
+        return 0;                 // 未称王且未挟天子：不可封爵
     }
 
     /// <summary>
@@ -89,6 +91,7 @@ public class Title : GameObject
                     5 => 8,
                     4 => 7,
                     3 => 6,
+                    2 => 5,
                     _ => 0
                 };
             }
@@ -96,16 +99,18 @@ public class Title : GameObject
             {
                 return Level switch
                 {
-                    >= 9 => 14,
-                    >= 7 => 13,
-                    >= 5 => 9,
-                    >= 3 => 7,
-                    _ => 0
+                    >= 7 => 14,
+                    _ => 13
                 };
             }
             return 0;
         }
     }
+
+    /// <summary>
+    /// 是否支持“拥立天子 + 大司马/大将军”提前表封（1~4阶侯爵）
+    /// </summary>
+    public bool SupportsEmperorProxyPeerage => IsPeerage && Level >= 1 && Level <= 4;
 
     /// <summary>
     /// 势力在指定品阶的实职官位（武官+文官合计）总编制上限（金字塔结构，随城池数缩放）
@@ -129,7 +134,7 @@ public class Title : GameObject
     }
 
     /// <summary>
-    /// 势力在指定品阶的爵位总编制上限（高爵限额，低爵随城池放宽）
+    /// 势力在指定品阶的爵位总编制上限（随城池数缩放，避免滥封）
     /// </summary>
     public static int GetFactionPeerageLevelQuota(Faction faction, int level)
     {
@@ -138,40 +143,98 @@ public class Title : GameObject
         return level switch
         {
             >= 9 => 3,
-            8 => Math.Min(6, 1 + archCount / 4),
-            7 => Math.Min(10, 2 + archCount / 3),
-            _ => int.MaxValue
+            8 => Math.Min(6, 1 + archCount / 15),
+            7 => Math.Min(10, 2 + archCount / 12),
+            6 => Math.Min(12, 2 + archCount / 8),
+            5 => Math.Min(16, 3 + archCount / 6),
+            4 => Math.Min(20, 3 + archCount / 5),
+            3 => Math.Min(24, 4 + archCount / 4),
+            2 => Math.Min(28, 4 + archCount / 3),
+            _ => Math.Min(32, 5 + archCount / 3)
         };
+    }
+
+    private static int CountFactionPersonsMatching(Faction faction, Person exclude, Func<Person, bool> predicate, int stopAt = int.MaxValue)
+    {
+        if (faction == null) return 0;
+        var scenario = Session.Current.Scenario;
+        int count = 0;
+
+        foreach (var arch in faction.Architectures)
+        {
+            var list = scenario.GetPersonListInternal(arch);
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var p = list[i];
+                    if (p != exclude && predicate(p) && ++count >= stopAt) return count;
+                }
+            }
+            var moving = scenario.GetMovingPersonListInternal(arch);
+            if (moving != null)
+            {
+                for (int i = 0; i < moving.Count; i++)
+                {
+                    var p = moving[i];
+                    if (p != exclude && predicate(p) && ++count >= stopAt) return count;
+                }
+            }
+        }
+
+        foreach (var troop in faction.Troops)
+        {
+            var tPersons = troop.Persons;
+            for (int i = 0; i < tPersons.Count; i++)
+            {
+                var p = tPersons[i];
+                if (p != exclude && predicate(p) && ++count >= stopAt) return count;
+            }
+        }
+
+        var captives = scenario.GetAllCaptivesCached();
+        for (int i = 0; i < captives.Count; i++)
+        {
+            var c = captives[i];
+            if (c.CaptiveFaction == faction && c.CaptivePerson != exclude && c.CaptivePerson != null && predicate(c.CaptivePerson))
+            {
+                if (++count >= stopAt) return count;
+            }
+        }
+
+        return count;
+    }
+
+    private static bool HasOfficialAtLevel(Person p, int level)
+    {
+        var titles = p.RealTitles;
+        for (int i = 0; i < titles.Count; i++)
+        {
+            var t = titles[i];
+            if (t != null && t.IsOfficialPost && t.Level == level) return true;
+        }
+        return false;
+    }
+
+    private static bool HasPeerageAtLevel(Person p, int level)
+    {
+        var titles = p.RealTitles;
+        for (int i = 0; i < titles.Count; i++)
+        {
+            var t = titles[i];
+            if (t != null && t.IsPeerage && t.Level == level) return true;
+        }
+        return false;
     }
 
     public static int CountFactionOfficialAtLevel(Faction faction, int level, Person exclude = null)
     {
-        if (faction == null) return 0;
-        int count = 0;
-        foreach (Person p in faction.Persons)
-        {
-            if (p == exclude) continue;
-            if (p.RealTitles.Any(t => t != null && t.IsOfficialPost && t.Level == level))
-            {
-                count++;
-            }
-        }
-        return count;
+        return CountFactionPersonsMatching(faction, exclude, p => HasOfficialAtLevel(p, level));
     }
 
     public static int CountFactionPeerageAtLevel(Faction faction, int level, Person exclude = null)
     {
-        if (faction == null) return 0;
-        int count = 0;
-        foreach (Person p in faction.Persons)
-        {
-            if (p == exclude) continue;
-            if (p.RealTitles.Any(t => t != null && t.IsPeerage && t.Level == level))
-            {
-                count++;
-            }
-        }
-        return count;
+        return CountFactionPersonsMatching(faction, exclude, p => HasPeerageAtLevel(p, level));
     }
 
     #region DataMember
@@ -312,6 +375,11 @@ public class Title : GameObject
 
     public List<Condition> LoseConditions { get; set; } = new();
 
+    /// <summary>
+    /// 学习条件字符串（个人/建筑/势力）中是否存在未解析的缺失条件 ID；存在时禁止习得，防止配置漏项导致条件失效放行
+    /// </summary>
+    public bool HasUnresolvedLearnCondition { get; set; }
+
     public List<Person> Persons { get; set; } = new();
 
     private bool? containsLeaderOnlyCache = null;
@@ -370,14 +438,72 @@ public class Title : GameObject
         return CanLearn(person, false);
     }
 
+    /// <summary>
+    /// 校验带俸官爵在指定势力下是否符合君主官爵门槛及势力条件（不含名额编制，用于日常与读档校验）
+    /// </summary>
+    public bool IsSalariedOfficeEligibleForFaction(Person person, Faction faction)
+    {
+        if (!IsSalariedOffice) return true;
+        if (faction == null || faction.Leader == person) return false;
+        if (IsOfficialPost && Level > GetMaxOfficialLevelForFaction(faction)) return false;
+        if (IsPeerage && Level > GetMaxPeerageLevelForFaction(faction)) return false;
+        if (FactionConditions.Count > 0 && !Condition.CheckConditionList(FactionConditions, faction)) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// 校验带俸官爵转入新势力时是否满足门槛、势力条件、单官上限与同阶总编制
+    /// </summary>
+    public bool IsSalariedOfficeWithinFactionQuota(Person person, Faction faction)
+    {
+        if (!IsSalariedOfficeEligibleForFaction(person, faction)) return false;
+        if (!IsSalariedOffice) return true;
+
+        if (IsOfficialPost)
+        {
+            int levelQuota = GetFactionOfficialLevelQuota(faction, Level);
+            if (CountFactionPersonsMatching(faction, person, p => HasOfficialAtLevel(p, Level), stopAt: levelQuota) >= levelQuota)
+            {
+                return false;
+            }
+        }
+        else if (IsPeerage)
+        {
+            int peerageQuota = GetFactionPeerageLevelQuota(faction, Level);
+            if (peerageQuota < int.MaxValue && CountFactionPersonsMatching(faction, person, p => HasPeerageAtLevel(p, Level), stopAt: peerageQuota) >= peerageQuota)
+            {
+                return false;
+            }
+        }
+
+        if (this.FactionLimit <= 0) return false;
+        if (CountFactionPersonsMatching(faction, person, p => p.RealTitles.Contains(this), stopAt: this.FactionLimit) >= this.FactionLimit)
+        {
+            return false;
+        }
+        return true;
+    }
+
     public bool WillLose(Person person) //失去条件
     {
-        return Condition.CheckConditionList(LoseConditions, person);
+        if (LoseConditions.Count > 0 && Condition.CheckConditionList(LoseConditions, person))
+        {
+            return true;
+        }
+        if (IsSalariedOffice && person != null && !IsSalariedOfficeEligibleForFaction(person, person.BelongedFaction))
+        {
+            return true;
+        }
+        return false;
     }
 
     public bool CheckLimit(Person person)
     {
         var faction = person.BelongedFaction;
+        if (IsSalariedOffice && (faction == null || faction.Leader == person))
+        {
+            return false;
+        }
         if (faction != null)
         {
             // 下属官爵品阶不得超过君主官爵允许的上限
@@ -394,7 +520,7 @@ public class Title : GameObject
             if (IsOfficialPost)
             {
                 int levelQuota = GetFactionOfficialLevelQuota(faction, Level);
-                if (CountFactionOfficialAtLevel(faction, Level, exclude: person) >= levelQuota)
+                if (CountFactionPersonsMatching(faction, person, p => HasOfficialAtLevel(p, Level), stopAt: levelQuota) >= levelQuota)
                 {
                     return false;
                 }
@@ -402,7 +528,7 @@ public class Title : GameObject
             else if (IsPeerage)
             {
                 int peerageQuota = GetFactionPeerageLevelQuota(faction, Level);
-                if (peerageQuota < int.MaxValue && CountFactionPeerageAtLevel(faction, Level, exclude: person) >= peerageQuota)
+                if (peerageQuota < int.MaxValue && CountFactionPersonsMatching(faction, person, p => HasPeerageAtLevel(p, Level), stopAt: peerageQuota) >= peerageQuota)
                 {
                     return false;
                 }
@@ -412,16 +538,10 @@ public class Title : GameObject
             if (this.FactionLimit <= 0) return false;
             if (faction.PersonCount >= this.FactionLimit)
             {
-                int cnt = 0;
-                foreach (Person p in faction.Persons)
+                if (CountFactionPersonsMatching(faction, person, p => p.RealTitles.Contains(this), stopAt: this.FactionLimit) >= this.FactionLimit)
                 {
-                    if (p == person) continue;
-                    if (p.RealTitles.Contains(this))
-                    {
-                        cnt++;
-                    }
+                    return false;
                 }
-                if (cnt >= this.FactionLimit) return false;
             }
         }
         if (this.MapLimit <= 0) return false;
@@ -433,16 +553,16 @@ public class Title : GameObject
                 if (p == person) continue;
                 if ((p.Alive || p.Available) && p.RealTitles.Contains(this))
                 {
-                    cnt++;
+                    if (++cnt >= this.MapLimit) return false;
                 }
             }
-            if (cnt >= this.MapLimit) return false;
         }
         return true;
     }
 
     public bool CanLearn(Person person, bool ignoreAutoLearn)
     {
+        if (HasUnresolvedLearnCondition) return false;
         if (AutoLearn > 0 && !ignoreAutoLearn) return false;
         if (this.ManualAward && !ignoreAutoLearn) return false;
         if (!Condition.CheckConditionList(Conditions, person)) return false;

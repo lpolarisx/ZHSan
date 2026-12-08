@@ -1,10 +1,10 @@
-using System.Linq;
+using GameObjects.FactionDetail;
 using System.Runtime.Serialization;
 
 namespace GameObjects.Conditions.ConditionKindPack;
 
 /// <summary>
-/// 势力内任一城池拥有指定地域资源（Parameter=资源种类Id）
+/// 势力内任一城池拥有且已开发（建成 L1+ 对应资源设施）指定地域资源（Parameter=资源种类Id）
 /// </summary>
 [DataContract]
 public class ConditionKind3220 : ConditionKind
@@ -13,6 +13,6 @@ public class ConditionKind3220 : ConditionKind
     {
         var resourceKindId = condition.GetIntParam();
 
-        return faction.Architectures.Any(arch => arch.ResourceKinds.ContainsKey(resourceKindId));
+        return ResourceTradeHelper.FactionHasResource(faction, resourceKindId);
     }
 }
