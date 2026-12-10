@@ -102,6 +102,10 @@ namespace GameObjects
         {
         }
 
+        public virtual void ArchitectureFacilityCraftedTreasure(Architecture architecture, Facility facility, Treasure treasure)
+        {
+        }
+
         public virtual void Architecturefashengzainan(Architecture architecture, int  zainanID)
         {
         }

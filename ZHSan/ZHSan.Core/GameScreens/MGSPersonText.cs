@@ -115,6 +115,22 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
         }
 
+        public override void ArchitectureFacilityCraftedTreasure(Architecture architecture, Facility facility, Treasure treasure)
+        {
+            if (architecture == null || facility == null || treasure == null)
+            {
+                return;
+            }
+            if (Session.Current.Scenario.CurrentPlayer == null
+                || Session.Current.Scenario.IsCurrentPlayer(architecture.BelongedFaction)
+                || Session.GlobalVariables.SkyEye)
+            {
+                architecture.TextDestinationString = facility.Name;
+                architecture.TextResultString = treasure.Name;
+                this.Plugins.GameRecordPlugin.AddBranch(architecture, "FacilityCraftedTreasure", architecture.Position);
+            }
+        }
+
         public override void Architecturefashengzainan(Architecture architecture, int disasterKindId)
         {
             if (((Session.Current.Scenario.CurrentPlayer != null) && architecture.BelongedFaction!=null  && Session.Current.Scenario.IsCurrentPlayer(architecture.BelongedFaction)) || Session.GlobalVariables.SkyEye)

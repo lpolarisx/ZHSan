@@ -8880,6 +8880,7 @@ namespace GameObjects
                 this.PayGarrisonUpkeep();
                 this.PayCampaignUpkeep();
                 this.PaySalary();
+                this.TryCraftTreasureByFacilities();
             }
 
         }
@@ -17121,13 +17122,27 @@ namespace GameObjects
             }
         }
 
+        private const int FacilityTreasureCraftMonthlyChance = 5;   // 每座宝物设施每月打造概率（5%，偏稀缺）
+        private const int FacilityTreasureCostMultiplier = 4;       // 城池打造费用倍率（按宝物设定基准费×4，避免低买高卖刷钱）
+        private const int FacilityTreasureBaseSafetyFund = 20000;   // 城池打造宝物最低资金安全线
+        private const int FacilityTreasureFrontlineBuffer = 10000;  // 临敌前线城池额外资金安全线
+        private const int LeaderCraftedTreasureCap = 6;             // 君主宝库未分配打造宝物上限
+        private const int FactionCraftedTreasureMinCap = 6;         // 全势力打造宝物总量下限
+        private const int FactionCraftedTreasureMaxCap = 24;        // 全势力打造宝物总量上限
+        private const int CraftedTreasureMaxInfluences = 3;         // 打造宝物最多词条数
+
         public List<Facility> GetAvailableCreateTreasureFacilities()
         {
-            var kindId = 3530;
+            const int kindId = 3530;
             var result = new List<Facility>();
-            
+
             foreach (var facility in Facilities)
             {
+                if (!FacilityEnabled && facility.MaintenanceCost > 0)
+                {
+                    continue;
+                }
+
                 foreach (var influence in facility.Influences)
                 {
                     if (influence.KindId == kindId)
@@ -17141,58 +17156,154 @@ namespace GameObjects
             return result;
         }
 
-        public void CreateTreasure(Person p)
+        private static int GetFacilityTreasureCraftCost(TreasureCreationSetting setting)
         {
-            var facilities = GetAvailableCreateTreasureFacilities();
+            return Math.Max(4000, setting.Cost * FacilityTreasureCostMultiplier);
+        }
 
-            var groupsToCreate = new HashSet<TreasureCreationSetting>();
-            foreach (Facility facility in facilities)
+        private int GetTreasureCraftSafetyFund()
+        {
+            int safetyFund = Math.Max(FacilityTreasureBaseSafetyFund, EnoughFund + ExpectedSalary * 3);
+            if (withoutTruceFrontline)
             {
-                foreach (var influence in facility.Influences)
-                {
-                    if (influence.Kind.ID == 3530)
-                    {
-                        if (Session.Current.Scenario.GameCommonData.AllTreasureCreationSettings.TryGetValue(influence.GetIntParam(), out var treasureSetting))
-                        {
-                            if (p.Fund < treasureSetting.Cost)
-                            {
-                                //Console.WriteLine($"资金不足: 需要 {treasureSetting.Cost}, 当前 {p.Fund}");
-                                continue;
-                            }
+                safetyFund += FacilityTreasureFrontlineBuffer;
+            }
+            return safetyFund;
+        }
 
-                            groupsToCreate.Add(treasureSetting);
-                        }
+        private static int CountFactionCraftedTreasures(Faction faction)
+        {
+            int count = 0;
+            foreach (var treasure in Session.Current.Scenario.Treasures.Values)
+            {
+                if (treasure.Durability > 0 && treasure.BelongedPerson != null && treasure.BelongedPerson.BelongedFaction == faction)
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// 月度宝物设施打造判定：多城独立判定，受城池资金安全线、君主未分配库存上限与全势力总量上限控制；
+        /// 打造费用由城池资金扣除，成品带耐久损耗并归入君主宝库（势力宝物）。
+        /// </summary>
+        private void TryCraftTreasureByFacilities()
+        {
+            if (BelongedFaction == null || BelongedFaction.Leader == null || !BelongedFaction.Leader.Alive || BelongedFaction.IsAlien)
+            {
+                return;
+            }
+
+            var facilities = GetAvailableCreateTreasureFacilities();
+            if (facilities.Count == 0)
+            {
+                return;
+            }
+
+            int safetyFund = GetTreasureCraftSafetyFund();
+            if (Fund <= safetyFund)
+            {
+                return;
+            }
+
+            var leader = BelongedFaction.Leader;
+            int leaderCraftedCount = 0;
+            foreach (var t in leader.Treasures)
+            {
+                if (t.Durability > 0)
+                {
+                    leaderCraftedCount++;
+                }
+            }
+            if (leaderCraftedCount >= LeaderCraftedTreasureCap)
+            {
+                return;
+            }
+
+            int factionCraftedCap = Math.Clamp(BelongedFaction.PersonCount / 3, FactionCraftedTreasureMinCap, FactionCraftedTreasureMaxCap);
+            if (CountFactionCraftedTreasures(BelongedFaction) >= factionCraftedCap)
+            {
+                return;
+            }
+
+            // 同城每座宝物设施各自独立掷概率，但每城每月最多产出一件
+            foreach (var facility in StaticMethods.GetRandomList(facilities))
+            {
+                if (!GameObject.GetChance(FacilityTreasureCraftMonthlyChance))
+                {
+                    continue;
+                }
+
+                if (CraftTreasureFromFacility(facility, safetyFund))
+                {
+                    return;
+                }
+            }
+        }
+
+        private bool CraftTreasureFromFacility(Facility facility, int safetyFund)
+        {
+            var leader = BelongedFaction.Leader;
+            var candidates = new HashSet<TreasureCreationSetting>();
+
+            foreach (var influence in facility.Influences)
+            {
+                if (influence.KindId == 3530
+                    && Session.Current.Scenario.GameCommonData.AllTreasureCreationSettings.TryGetValue(influence.GetIntParam(), out var setting))
+                {
+                    if (Fund >= safetyFund + GetFacilityTreasureCraftCost(setting))
+                    {
+                        candidates.Add(setting);
                     }
                 }
             }
 
-            // 检查人物是否已经拥有相同TreasureGroup的宝物
-            foreach (var t in p.Treasures)
+            if (candidates.Count == 0)
             {
-                var settingToRemove = groupsToCreate.FirstOrDefault(g => g.TreasureGroup == t.TreasureGroup);
-                if (settingToRemove != null)
+                return false;
+            }
+
+            // 优先打造君主宝库中持有最少的宝物组，避免重复堆叠同一类别
+            int minOwnedInGroup = int.MaxValue;
+            var preferred = new List<TreasureCreationSetting>();
+            foreach (var setting in candidates)
+            {
+                int owned = 0;
+                foreach (var t in leader.Treasures)
                 {
-                    groupsToCreate.Remove(settingToRemove);
+                    if (t.Durability > 0 && t.TreasureGroup == setting.TreasureGroup)
+                    {
+                        owned++;
+                    }
+                }
+
+                if (owned < minOwnedInGroup)
+                {
+                    minOwnedInGroup = owned;
+                    preferred.Clear();
+                    preferred.Add(setting);
+                }
+                else if (owned == minOwnedInGroup)
+                {
+                    preferred.Add(setting);
                 }
             }
 
-            if (groupsToCreate.Count == 0)
-                return;
-
-            // 随机选择一个TreasureCreationSetting
-            var selectedSetting = groupsToCreate.ElementAt(GameObject.Random(groupsToCreate.Count));
-
-            p.Fund -= selectedSetting.Cost;
+            var selectedSetting = preferred[GameObject.Random(preferred.Count)];
+            int craftCost = GetFacilityTreasureCraftCost(selectedSetting);
+            DecreaseFund(craftCost);
 
             var treasure = new Treasure();
             treasure.TreasureGroup = selectedSetting.TreasureGroup;
             treasure.AppearYear = Session.Current.Scenario.Date.Year;
             treasure.Available = true;
 
-            // 添加随机影响效果
-            do
+            int maxInfluences = Math.Min(CraftedTreasureMaxInfluences, selectedSetting.EligibleInfluenceIDs?.Count ?? 0);
+            if (maxInfluences > 0)
             {
-                if (selectedSetting.EligibleInfluenceIDs != null && selectedSetting.EligibleInfluenceIDs.Count > 0)
+                int attempts = 0;
+                do
                 {
                     var randomIndex = GameObject.Random(selectedSetting.EligibleInfluenceIDs.Count);
                     var influenceId = selectedSetting.EligibleInfluenceIDs[randomIndex];
@@ -17201,39 +17312,32 @@ namespace GameObjects
                     {
                         treasure.Influences.TryAdd(influenceId, influence);
                     }
-                }
-            } while (GameObject.GetChance(50));
+                    attempts++;
+                } while (treasure.Influences.Count < maxInfluences && attempts < maxInfluences * 2 && GameObject.GetChance(45));
+            }
+            treasure.InfluencesString = StaticMethods.SaveIdToString(treasure.Influences.Values);
 
-            // 随机选择图片ID
             if (selectedSetting.PicIDs != null && selectedSetting.PicIDs.Count > 0)
             {
                 treasure.Pic = selectedSetting.PicIDs[GameObject.Random(selectedSetting.PicIDs.Count)];
             }
 
-            treasure.Worth = selectedSetting.Cost / 250;
+            // 卖价为 Worth * 1000，确保低于城池打造费用，防止倒卖刷钱
+            int baseWorth = Math.Max(4, craftCost / 2000);
+            int maxWorth = Math.Max(baseWorth, craftCost / 1000 - 2);
+            treasure.Worth = Math.Min(maxWorth, baseWorth + Math.Max(0, treasure.Influences.Count - 1));
 
+            // 保留约 4.5~5.5 年的耐久损耗
             treasure.Durability = GameObject.Random(360) + 1620;
 
-            treasure.Name = p.Name + selectedSetting.Name;
-
-            // 与自带宝物的简介保持同样的“【品级】种类 说明”格式
-            treasure.Description = "【打造】" + selectedSetting.Name + " " + treasure.AppearYear + "年由" + p.Name + "打造。";
-
-            // 计算新的宝物ID（应该是最大ID+1）
-            //var maxId = 0;
-            //foreach (Treasure t in Session.Current.Scenario.Treasures)
-            //{
-            //    if (t.ID > maxId)
-            //    {
-            //        maxId = t.ID;
-            //    }
-            //}
-            //treasure.ID = maxId + 1;
+            treasure.Name = Name + selectedSetting.Name;
+            treasure.Description = $"【打造】{selectedSetting.Name} {treasure.AppearYear}年由{Name}{facility.Name}打造。";
             treasure.ID = Session.Current.Scenario.Treasures.GetNewId();
 
             Session.Current.Scenario.Treasures.Add(treasure.ID, treasure);
-
-            p.ReceiveTreasure(treasure);
+            leader.ReceiveTreasure(treasure);
+            eventManager.Publish(new FacilityCraftedTreasureEvent(this, facility, treasure));
+            return true;
         }
 
         #region 宝物

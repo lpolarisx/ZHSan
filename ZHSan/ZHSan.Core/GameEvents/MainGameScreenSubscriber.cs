@@ -28,6 +28,7 @@ public class MainGameScreenSubscriber : IDisposable
         Subscribe<ReleaseCaptiveEvent>(OnReleaseCaptive);
         Subscribe<DisasterOccurredEvent>(OnDisasterOccurred);
         Subscribe<FacilityCompletedEvent>(OnFacilityCompleted);
+        Subscribe<FacilityCraftedTreasureEvent>(OnFacilityCraftedTreasure);
         Subscribe<RewardPersonEvent>(OnRewardPerson);
         Subscribe<HirePersonEvent>(OnHirePerson);
         Subscribe<ArchitectureEvent>(OnApplyArchitectureEvent);
@@ -194,6 +195,11 @@ public class MainGameScreenSubscriber : IDisposable
     private void OnFacilityCompleted(FacilityCompletedEvent e)
     {
         screen.ArchitectureFacilityCompleted(e.architecture, e.facility);
+    }
+
+    private void OnFacilityCraftedTreasure(FacilityCraftedTreasureEvent e)
+    {
+        screen.ArchitectureFacilityCraftedTreasure(e.architecture, e.facility, e.treasure);
     }
 
     private void OnRewardPerson(RewardPersonEvent e)

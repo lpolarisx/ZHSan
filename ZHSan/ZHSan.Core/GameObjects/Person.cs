@@ -11185,8 +11185,7 @@ namespace GameObjects
                     { "bowman", LocationArchitecture.BowmanTrainingFacilityRate > 0 && Tiredness < 5 ? Command * 10000 / (NubingExperience + 1000) : 0 },
                     { "naval", LocationArchitecture.NavalTrainingFacilityRate > 0 && Tiredness < 5 ? Command * 10000 / (ShuijunExperience + 1000) : 0 },
                     { "siege", LocationArchitecture.SiegeTrainingFacilityRate > 0 && Tiredness < 5 ? Command * 10000 / (QixieExperience + 1000) : 0 },
-                    { "pub", LocationArchitecture.HasPub() ? 10 : 0 },
-                    { "createTreasure", LocationArchitecture.GetAvailableCreateTreasureFacilities().Count > 0 ? 10 : 0 }
+                    { "pub", LocationArchitecture.HasPub() ? 10 : 0 }
                 };
 
                 string selected = WeightedRandom(priorities);
@@ -11204,7 +11203,6 @@ namespace GameObjects
                     case "naval": LocationArchitecture.FacilityTrainNaval(this); break;
                     case "siege": LocationArchitecture.FacilityTrainSiege(this); break;
                     case "pub": LocationArchitecture.GoToPub(this); break;
-                    case "createTreasure": LocationArchitecture.CreateTreasure(this); break;
                 }
             }
         }

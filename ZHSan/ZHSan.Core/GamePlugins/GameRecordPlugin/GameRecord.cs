@@ -40,7 +40,12 @@ namespace GameRecordPlugin
 
         public void AddBranch(GameObject gameObject, string branchName, Point position)
         {
-            int num = this.Record.TopAddGameObjectTextBranch(gameObject, this.TextTree.GetBranch(branchName));
+            var branch = this.TextTree.GetBranch(branchName);
+            if (branch == null)
+            {
+                return;
+            }
+            int num = this.Record.TopAddGameObjectTextBranch(gameObject, branch);
             this.Positions.Insert(0, position);
             this.MoveRectangleDown(this.Record.RowHeight * num);
             int index = this.Record.ClientHeight / this.Record.RowHeight;

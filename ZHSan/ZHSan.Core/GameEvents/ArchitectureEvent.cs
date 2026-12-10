@@ -73,6 +73,14 @@ public record DisasterOccurredEvent(Architecture architecture, int disasterId);
 public record FacilityCompletedEvent(Architecture architecture, Facility facility);
 
 /// <summary>
+/// 设施打造宝物
+/// </summary>
+/// <param name="architecture">建筑</param>
+/// <param name="facility">设施</param>
+/// <param name="treasure">宝物</param>
+public record FacilityCraftedTreasureEvent(Architecture architecture, Facility facility, Treasure treasure);
+
+/// <summary>
 /// 褒奖
 /// </summary>
 /// <param name="architecture">建筑</param>
