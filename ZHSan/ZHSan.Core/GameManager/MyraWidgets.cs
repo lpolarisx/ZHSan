@@ -635,6 +635,7 @@ namespace GameManager
                 return;
             }
             this.anchor = anchor;
+            this.content.Spacing = 6;
             this.content.Widgets.Clear();
             fill(this.content, TextWidth);
 
@@ -642,16 +643,43 @@ namespace GameManager
             Point anchorTopLeft = this.container.ToLocal(anchor.ToGlobal(Point.Zero));
             Point dialogTopLeft = this.container.ToLocal(this.dialog.ToGlobal(Point.Zero));
             var dialogBounds = new Rectangle(dialogTopLeft.X, dialogTopLeft.Y, this.dialog.Bounds.Width, this.dialog.Bounds.Height);
+
+            // 内容较多时自动收紧行距，避免浮层过高
+            int maxAvailH = Math.Max(120, dialogBounds.Height - 2 * Gap);
+            if (size.Y > maxAvailH * 0.65f)
+            {
+                this.content.Spacing = 3;
+                size = this.panel.Measure(new Point(Width, int.MaxValue));
+            }
+
             int x;
             int y;
             if (this.PlaceBelow)
             {
-                // 放在这一项的下面、左边对齐，下面放不下就放上面；左右不超出弹窗
-                x = MathHelper.Clamp(anchorTopLeft.X, dialogBounds.X + Gap, Math.Max(dialogBounds.X + Gap, dialogBounds.Right - Gap - size.X));
-                y = anchorTopLeft.Y + anchor.Bounds.Height + Gap;
-                if (y + size.Y > dialogBounds.Bottom - Gap)
+                int belowY = anchorTopLeft.Y + anchor.Bounds.Height + Gap;
+                int aboveY = anchorTopLeft.Y - Gap - size.Y;
+                if (belowY + size.Y <= dialogBounds.Bottom - Gap)
                 {
-                    y = Math.Max(dialogBounds.Y + Gap, anchorTopLeft.Y - Gap - size.Y);
+                    // 下面放得下：优先放下面、左对齐
+                    x = MathHelper.Clamp(anchorTopLeft.X, dialogBounds.X + Gap, Math.Max(dialogBounds.X + Gap, dialogBounds.Right - Gap - size.X));
+                    y = belowY;
+                }
+                else if (aboveY >= dialogBounds.Y + Gap)
+                {
+                    // 下面放不下但上面放得下：放上面，不遮挡悬浮按钮
+                    x = MathHelper.Clamp(anchorTopLeft.X, dialogBounds.X + Gap, Math.Max(dialogBounds.X + Gap, dialogBounds.Right - Gap - size.X));
+                    y = aboveY;
+                }
+                else
+                {
+                    // 浮层较长、上下均放不下时，自动改放右侧（右侧放不下改放左侧），吃满弹窗整高且绝不盖住原按钮
+                    x = anchorTopLeft.X + anchor.Bounds.Width + Gap;
+                    if (x + size.X > dialogBounds.Right - Gap)
+                    {
+                        x = anchorTopLeft.X - Gap - size.X;
+                    }
+                    x = MathHelper.Clamp(x, dialogBounds.X + Gap, Math.Max(dialogBounds.X + Gap, dialogBounds.Right - Gap - size.X));
+                    y = MathHelper.Clamp(anchorTopLeft.Y, dialogBounds.Y + Gap, Math.Max(dialogBounds.Y + Gap, dialogBounds.Bottom - Gap - size.Y));
                 }
             }
             else

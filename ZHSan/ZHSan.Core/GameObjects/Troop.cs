@@ -10000,36 +10000,342 @@ namespace GameObjects
             this.RefreshAntiStratagemChanceIncrement();
         }
 
+        /// <summary>
+        /// 防御叠乘收敛：个人特技/光环 + 战法临时增防 + 城池据守 + 爆发状态连乘超过 ×2.2 后按 45% 边际收敛，封顶 ×3.5，
+        /// 保留防御名将（如坚垒/守城）肉度特色同时杜绝后期上万防刮痧铁乌龟。
+        /// </summary>
+        private float GetEffectiveDefenceBurstMultiplier(out float rawBurstMult, out float archDefMult)
+        {
+            float baseRate = Math.Max(0.1f, this.RateOfDefence + this.DefenceRateIncrementByViewArea + this.DefenceRateDecrementByViewArea);
+            float tempRate = Math.Max(1f, this.TempRateOfDefence);
+            archDefMult = 1f;
+            if (this.MultipleOfDefenceOnArchitecture > 1f)
+            {
+                Architecture architectureByPositionNoCheck = Session.Current.Scenario.GetArchitectureByPositionNoCheck(this.Position);
+                if (architectureByPositionNoCheck != null && architectureByPositionNoCheck.Endurance > 0)
+                {
+                    archDefMult = this.MultipleOfDefenceOnArchitecture;
+                }
+            }
+            float outburst = Math.Max(1, this.OutburstDefenceMultiple);
+            rawBurstMult = baseRate * tempRate * archDefMult * outburst;
+            if (rawBurstMult <= 2.2f) return rawBurstMult;
+            return Math.Min(3.5f, 2.2f + (rawBurstMult - 2.2f) * 0.45f);
+        }
+
+        /// <summary>
+        /// 战场核心主帅光环（实时战局计算）：
+        /// 仅当本势力君主、高阶官职（≥5阶实职官位）或 2~3 阶地方实权主官（太守/州牧/刺史/都督）亲自作为主将带队，
+        /// 且未陷入混乱、处于本队/主帅相互视野内或同军团战场近距（≤12格）时生效；单战场只取最高 1 位主帅，不重复叠加。
+        /// 数值严格按该核心主帅自身属性超出普通线(55)部分结算，彻底取消千里之外低属性君主白送保底。
+        /// </summary>
+        private float GetBattlefieldCommanderAura(bool isOffence, out string commanderLabel, out Person bestCommander)
+        {
+            commanderLabel = null;
+            bestCommander = null;
+            if (this.BelongedFaction == null || this.BelongedFaction.Troops.Count == 0) return 0f;
+
+            float bestBonus = 0f;
+            Person factionLeader = this.BelongedFaction.Leader;
+
+            foreach (Troop candTroop in this.BelongedFaction.Troops)
+            {
+                if (candTroop == null || candTroop.Destroyed || candTroop.BelongedFaction != this.BelongedFaction) continue;
+                if (candTroop.Status == TroopStatus.Chaos) continue;
+
+                Person cmd = candTroop.Leader;
+                if (cmd == null || !cmd.Alive || cmd.Status == PersonStatus.Captive) continue;
+
+                // 范围判定：本队自身、相互视野内，或同军团战场近距（<=12格）
+                bool inRange = candTroop == this
+                    || (this.ViewArea != null && this.ViewArea.HasPoint(candTroop.Position))
+                    || (candTroop.ViewArea != null && candTroop.ViewArea.HasPoint(this.Position))
+                    || (this.BelongedLegion != null && candTroop.BelongedLegion == this.BelongedLegion
+                        && Math.Max(Math.Abs(this.Position.X - candTroop.Position.X), Math.Abs(this.Position.Y - candTroop.Position.Y)) <= 12);
+                if (!inRange) continue;
+
+                float rankWeight = 0f;
+                string roleTitle = null;
+
+                if (cmd == factionLeader)
+                {
+                    rankWeight = 1.00f;
+                    roleTitle = $"君主{cmd.Name}";
+                }
+                else
+                {
+                    // 1. 检视最高实职官位品阶（5~6阶中高级将官 0.65x，7~9阶大将军/四方/三公 0.90x）
+                    Title highestOfficial = null;
+                    foreach (var title in cmd.Titles)
+                    {
+                        if (title != null && title.IsOfficialPost && (highestOfficial == null || title.Level > highestOfficial.Level))
+                        {
+                            highestOfficial = title;
+                        }
+                    }
+                    if (highestOfficial != null)
+                    {
+                        if (highestOfficial.Level >= 7)
+                        {
+                            rankWeight = 0.90f;
+                            roleTitle = $"{highestOfficial.Name}{cmd.Name}";
+                        }
+                        else if (highestOfficial.Level >= 5)
+                        {
+                            rankWeight = 0.65f;
+                            roleTitle = $"{highestOfficial.Name}{cmd.Name}";
+                        }
+                    }
+
+                    // 2. 检视实权地方主官（3阶州牧/刺史/都督 0.85x，2阶太守 0.60x），与实职官位取高者
+                    foreach (var arch in this.BelongedFaction.Architectures)
+                    {
+                        if (arch != null && arch.MayorID == cmd.ID)
+                        {
+                            int tier = arch.OfficeTier;
+                            float localWeight = tier >= 3 ? 0.85f : (tier == 2 ? 0.60f : 0f);
+                            if (localWeight > rankWeight)
+                            {
+                                rankWeight = localWeight;
+                                roleTitle = $"{arch.GovernorOfficeTitle}{cmd.Name}";
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                if (rankWeight <= 0f) continue;
+
+                float rawBonus = isOffence
+                    ? Math.Max(0f, (cmd.Strength - 55) * 0.0018f + (cmd.Braveness - 3) * 0.006f) * rankWeight
+                    : Math.Max(0f, (cmd.Command - 55) * 0.0018f + (cmd.Calmness - 3) * 0.006f) * rankWeight;
+                float clamped = Math.Clamp(rawBonus, 0f, 0.12f);
+
+                if (clamped > bestBonus + 0.0005f)
+                {
+                    bestBonus = clamped;
+                    commanderLabel = roleTitle;
+                    bestCommander = cmd;
+                }
+            }
+
+            return bestBonus;
+        }
+
+        /// <summary>
+        /// 综合光环加法池：将地区核心城、主副将亲密、战场核心主帅、本城主官亲征、武佐守城整训改为同一池加法汇总，
+        /// 超过 +35% 后按 50% 边际收敛、封顶 +50%（负向下限 -30%），避免零散小光环连乘滚雪球。
+        /// </summary>
+        private float GetMiscAuraMultiplier(bool isOffence, List<CombatStatBreakdownItem> auraItems, out float rawDelta)
+        {
+            rawDelta = 0f;
+
+            var regionCore = this.StartingArchitecture?.LocationState?.LinkedRegion?.RegionCore;
+            if (regionCore != null && regionCore.RegionCoreEffectAvail())
+            {
+                if (regionCore.IsFriendlyWithoutTruce(this.BelongedFaction))
+                {
+                    rawDelta += 0.10f;
+                    auraItems?.Add(new CombatStatBreakdownItem($"地区核心城（{regionCore.Name}）", "+10%", 1, CombatStatBreakdownRowKind.SubItem));
+                }
+                else if (regionCore.IsHostile(this.BelongedFaction))
+                {
+                    rawDelta -= 0.10f;
+                    auraItems?.Add(new CombatStatBreakdownItem($"地区核心城（{regionCore.Name}·敌）", "-10%", -1, CombatStatBreakdownRowKind.SubItem));
+                }
+            }
+
+            if (this.Persons.Count > 1 && this.Leader != null)
+            {
+                int maxRelation = 0;
+                int minRelation = 0;
+                Person bestRelPerson = null;
+                Person worstRelPerson = null;
+                foreach (Person p in this.Persons)
+                {
+                    if (p == this.Leader) continue;
+                    int thisRelation = p.GetRelation(this.Leader) + this.Leader.GetRelation(p);
+                    if (thisRelation > maxRelation)
+                    {
+                        maxRelation = thisRelation;
+                        bestRelPerson = p;
+                    }
+                    if (thisRelation < minRelation)
+                    {
+                        minRelation = thisRelation;
+                        worstRelPerson = p;
+                    }
+                }
+                int rel = Math.Max(-5000, Math.Min(5000, maxRelation + minRelation * 4));
+                if (rel != 0)
+                {
+                    float relDelta = rel / 25000.0f;
+                    rawDelta += relDelta;
+                    int pct = (int)Math.Round(relDelta * 100f);
+                    if (pct != 0 && auraItems != null)
+                    {
+                        Person keyPerson = rel > 0 ? bestRelPerson : worstRelPerson;
+                        string who = keyPerson != null ? $"（{keyPerson.Name}）" : "";
+                        string sign = pct > 0 ? $"+{pct}%" : $"{pct}%";
+                        auraItems.Add(new CombatStatBreakdownItem($"同队将领亲密{who}", sign, pct > 0 ? 1 : -1, CombatStatBreakdownRowKind.SubItem));
+                    }
+                }
+            }
+
+            // 战场核心主帅光环 vs 本城主官亲征：同一主将不重复叠两份，取高者生效
+            float cmdDelta = GetBattlefieldCommanderAura(isOffence, out string cmdLabel, out Person bestCommander);
+            float officeDelta = GetCityOfficeCombatMultiplier(isOffence, out string officeAuraLabel) - 1f;
+
+            bool sameCommanderAndOffice = bestCommander != null && bestCommander == this.Leader && cmdDelta > 0.005f && officeDelta > 0.005f;
+            if (sameCommanderAndOffice)
+            {
+                if (cmdDelta >= officeDelta) officeDelta = 0f;
+                else cmdDelta = 0f;
+            }
+
+            if (cmdDelta > 0.005f)
+            {
+                rawDelta += cmdDelta;
+                int pct = (int)Math.Round(cmdDelta * 100f);
+                if (pct > 0 && auraItems != null)
+                {
+                    string who = !string.IsNullOrEmpty(cmdLabel) ? $"（{cmdLabel}）" : "";
+                    auraItems.Add(new CombatStatBreakdownItem($"战场主帅光环{who}", $"+{pct}%", 1, CombatStatBreakdownRowKind.SubItem));
+                }
+            }
+
+            if (officeDelta > 0.005f)
+            {
+                rawDelta += officeDelta;
+                int pct = (int)Math.Round(officeDelta * 100f);
+                if (pct > 0 && auraItems != null)
+                {
+                    string label = string.IsNullOrEmpty(officeAuraLabel) ? "本城主官" : officeAuraLabel.Replace("亲征光环", "");
+                    auraItems.Add(new CombatStatBreakdownItem($"本城主官亲征（{label}）", $"+{pct}%", 1, CombatStatBreakdownRowKind.SubItem));
+                }
+            }
+
+            if (!isOffence && this.StartingArchitecture != null && this.StartingArchitecture.ViewArea.HasPoint(this.Position))
+            {
+                float milDepDelta = this.StartingArchitecture.GetMilitaryDeputyHomeDefenceAura();
+                if (milDepDelta > 0.005f)
+                {
+                    rawDelta += milDepDelta;
+                    int pct = (int)Math.Round(milDepDelta * 100f);
+                    if (pct > 0 && auraItems != null)
+                    {
+                        auraItems.Add(new CombatStatBreakdownItem($"本城守城整训（{this.StartingArchitecture.MilitaryDeputyOfficeTitle}）", $"+{pct}%", 1, CombatStatBreakdownRowKind.SubItem));
+                    }
+                }
+            }
+
+            float effDelta = rawDelta > 0.35f
+                ? Math.Min(0.50f, 0.35f + (rawDelta - 0.35f) * 0.50f)
+                : Math.Max(-0.30f, rawDelta);
+            return 1f + effDelta;
+        }
+
+        /// <summary>
+        /// 逐条追踪当前部队中实际生效的攻防百分比词条及其精确数值（技能/称号/特技/宝物），供明细浮层逐行展示
+        /// </summary>
+        private List<(string Label, float Delta)> GetDetailedCombatRateEntries(bool isOffence)
+        {
+            var entries = new List<(string Label, float Delta)>();
+            int posKind = isOffence ? 410 : 420;
+            int negKind = isOffence ? 415 : 425;
+
+            float SumActiveRateDelta(IEnumerable<Influence> influences, Person person)
+            {
+                bool hasExclusive = false;
+                bool exclusivePassed = false;
+                float sum = 0f;
+                foreach (var inf in influences)
+                {
+                    if (inf.Type != InfluenceType.Prerequisite && inf.Type != InfluenceType.Exclusive)
+                    {
+                        if (!hasExclusive || exclusivePassed)
+                        {
+                            if (inf.KindId == posKind) sum += inf.GetFloatParam();
+                            else if (inf.KindId == negKind) sum -= inf.GetFloatParam();
+                        }
+                        continue;
+                    }
+                    if (!hasExclusive && inf.Type == InfluenceType.Exclusive)
+                    {
+                        hasExclusive = true;
+                    }
+                    if (inf.IsVaild(person))
+                    {
+                        if (inf.Type == InfluenceType.Exclusive)
+                        {
+                            exclusivePassed = true;
+                        }
+                    }
+                    else if (inf.Type == InfluenceType.Prerequisite)
+                    {
+                        return 0f;
+                    }
+                }
+                return sum;
+            }
+
+            foreach (Person p in this.Persons)
+            {
+                if (p == null) continue;
+                string ownerSuffix = (this.Persons.Count > 1 && p != this.Leader) ? $"（{p.Name}）" : "";
+
+                foreach (var sk in p.Skills.Values)
+                {
+                    if (sk == null) continue;
+                    float delta = SumActiveRateDelta(sk.Influences.Values, p);
+                    if (Math.Abs(delta) > 0.001f)
+                    {
+                        entries.Add(($"技能「{sk.Name}」{ownerSuffix}", delta));
+                    }
+                }
+                foreach (var title in p.Titles)
+                {
+                    if (title == null) continue;
+                    float delta = SumActiveRateDelta(title.Influences.Values, p);
+                    if (Math.Abs(delta) > 0.001f)
+                    {
+                        entries.Add(($"称号「{title.Name}」{ownerSuffix}", delta));
+                    }
+                }
+                foreach (var stunt in p.Stunts.Values)
+                {
+                    if (stunt == null) continue;
+                    float delta = SumActiveRateDelta(stunt.Influences.Values, p);
+                    if (Math.Abs(delta) > 0.001f)
+                    {
+                        entries.Add(($"特技「{stunt.Name}」{ownerSuffix}", delta));
+                    }
+                }
+                foreach (var tr in p.Treasures)
+                {
+                    if (tr == null) continue;
+                    float delta = SumActiveRateDelta(tr.Influences.Values, p);
+                    if (Math.Abs(delta) > 0.001f)
+                    {
+                        entries.Add(($"宝物「{tr.Name}」{ownerSuffix}", delta));
+                    }
+                }
+            }
+            return entries;
+        }
+
         public void RefreshDefence()
         {
             this.defence = this.Army.Defence;
             this.defence += this.TechnologyIncrement;
             int cmdMoraleScore = (int)Math.Round(this.TroopCommand * 1.3f + this.Morale * 0.7f);
             this.defence = (this.defence * SquareChance(cmdMoraleScore, 100)) / 400;
-            this.defence = (int)(this.defence * ((this.RateOfDefence + this.DefenceRateIncrementByViewArea) + this.DefenceRateDecrementByViewArea));
+            float effectiveDefBurst = GetEffectiveDefenceBurstMultiplier(out _, out _);
+            this.defence = (int)(this.defence * effectiveDefBurst);
             this.defence = (int)(this.defence * this.terrainRate);
             if (this.Army.Quantity < this.Army.Kind.MinScale)
             {
                 this.defence = (this.defence * this.Army.Quantity) / this.Army.Kind.MinScale;
-            }
-            if ((this.StartingArchitecture != null) && ((this.StartingArchitecture.LocationState.LinkedRegion.RegionCore != null) && this.StartingArchitecture.LocationState.LinkedRegion.RegionCore.RegionCoreEffectAvail()))
-            {
-                if (this.StartingArchitecture.LocationState.LinkedRegion.RegionCore.IsFriendlyWithoutTruce(this.BelongedFaction))
-                {
-                    this.defence += (int)(this.defence * 0.1);
-                }
-                else if (this.StartingArchitecture.LocationState.LinkedRegion.RegionCore.IsHostile(this.BelongedFaction))
-                {
-                    this.defence -= (int)(this.defence * 0.1);
-                }
-            }
-            if (this.MultipleOfDefenceOnArchitecture > 1)
-            {
-                Architecture architectureByPositionNoCheck = Session.Current.Scenario.GetArchitectureByPositionNoCheck(this.Position);
-                if ((architectureByPositionNoCheck != null) && (architectureByPositionNoCheck.Endurance > 0))
-                {
-                    this.defence = (int)(this.defence * this.MultipleOfDefenceOnArchitecture);
-                }
             }
             if (!((this.Status != TroopStatus.Chaos) || this.DefenceNoChangeOnChaos))
             {
@@ -10039,17 +10345,12 @@ namespace GameObjects
             {
                 this.defence = Math.Max(1, (int)(this.defence * EngineerBlueprint.ConstructingDefenceRate));
             }
-            this.defence = (int)(this.defence * Math.Max(1, this.TempRateOfDefence));
 
             if (this.Leader != null && this.Leader.Reputation >= 100)
             {
                 this.defence = (int)(this.defence * (1 + (Math.Log10(Math.Max(1,this.Leader.Reputation) / 100) * IncrementDefenceRate))); //名声加防御改用Log函数
             }
 
-            if (this.OutburstDefenceMultiple > 1)
-            {
-                this.defence *= this.OutburstDefenceMultiple;
-            }
             if (this.BelongedFaction != null)
             {
                 if (this.CombatMethodApplied)
@@ -10124,30 +10425,11 @@ namespace GameObjects
             {
                 this.defence = (int)(this.defence * Session.Parameters.AITroopDefenceRate);
             }
-            int maxRelation = 0;
-            int minRelation = 0;
-            foreach (Person p in this.Persons)
-            {
-                if (p == this.Leader) continue;
-                int thisRelation = p.GetRelation(this.Leader) + this.Leader.GetRelation(p);
-                if (thisRelation > 0 && thisRelation > maxRelation)
-                {
-                    maxRelation = thisRelation;
-                }
-                if (thisRelation < 0 && thisRelation < minRelation)
-                {
-                    minRelation = thisRelation;
-                }
-            }
-            int rel = Math.Max(-5000, Math.Min(5000, maxRelation + minRelation * 4));
-            this.defence = (int)(this.defence * (rel / 25000.0f + 1));
 
             if (this.defence <= 0)
             {
                 this.defence = 1;
             }
-
-
         }
 
         private float GetEffectiveOffenceBurstMultiplier(out float rawBurstMult)
@@ -10174,17 +10456,6 @@ namespace GameObjects
             if (this.Army.Quantity < this.Army.Kind.MinScale)
             {
                 this.offence = (this.offence * this.Army.Quantity) / this.Army.Kind.MinScale;
-            }
-            if ((this.StartingArchitecture != null) && ((this.StartingArchitecture.LocationState.LinkedRegion.RegionCore != null) && this.StartingArchitecture.LocationState.LinkedRegion.RegionCore.RegionCoreEffectAvail()))
-            {
-                if (this.StartingArchitecture.LocationState.LinkedRegion.RegionCore.IsFriendlyWithoutTruce(this.BelongedFaction))
-                {
-                    this.offence += (int)(this.offence * 0.1);
-                }
-                else if (this.StartingArchitecture.LocationState.LinkedRegion.RegionCore.IsHostile(this.BelongedFaction))
-                {
-                    this.offence -= (int)(this.offence * 0.1);
-                }
             }
             if (this.Status == TroopStatus.Chaos)
             {
@@ -10270,28 +10541,17 @@ namespace GameObjects
                 this.offence = (int)(this.offence * Session.Parameters.AITroopOffenceRate);
             }
 
-            int maxRelation = 0;
-            int minRelation = 0;
-            foreach (Person p in this.Persons)
-            {
-                if (p == this.Leader) continue;
-                int thisRelation = p.GetRelation(this.Leader) + this.Leader.GetRelation(p);
-                if (thisRelation > 0 && thisRelation > maxRelation)
-                {
-                    maxRelation = thisRelation;
-                }
-                if (thisRelation < 0 && thisRelation < minRelation)
-                {
-                    minRelation = thisRelation;
-                }
-            }
-            int rel = Math.Max(-5000, Math.Min(5000, maxRelation + minRelation * 4));
-            this.offence = (int)(this.offence * (rel / 25000.0f + 1));
-
             if (this.offence <= 0)
             {
                 this.offence = 1;
             }
+        }
+
+        public enum CombatStatBreakdownRowKind
+        {
+            Normal = 0,
+            Section = 1,
+            SubItem = 2
         }
 
         public readonly struct CombatStatBreakdownItem
@@ -10299,17 +10559,20 @@ namespace GameObjects
             public readonly string Label;
             public readonly string Value;
             public readonly int Tone; // 1 正向 / 0 中性 / -1 负向
+            public readonly CombatStatBreakdownRowKind Kind;
 
-            public CombatStatBreakdownItem(string label, string value, int tone = 0)
+            public CombatStatBreakdownItem(string label, string value, int tone = 0, CombatStatBreakdownRowKind kind = CombatStatBreakdownRowKind.Normal)
             {
                 Label = label;
                 Value = value;
                 Tone = tone;
+                Kind = kind;
             }
         }
 
         /// <summary>
-        /// 实时拆解部队攻击力/防御力的各项乘数来源，供部队详情浮层展示
+        /// 实时按 4 个清晰分组拆解部队攻防来源（基础面板 / 个人与战法增幅 / 战场与军制 / 指挥与协同），
+        /// 组标题直接给总倍率或总加成，子项缩进列明细，避免重复混搭统计。
         /// </summary>
         public List<CombatStatBreakdownItem> GetCombatStatBreakdown(bool isOffence)
         {
@@ -10317,6 +10580,9 @@ namespace GameObjects
             if (this.Army?.Kind == null) return items;
 
             var kind = this.Army.Kind;
+
+            // === 分组 1：基础 ===
+            items.Add(new CombatStatBreakdownItem("基础", "", 0, CombatStatBreakdownRowKind.Section));
             int scales = this.Army.Scales;
             int baseStat = isOffence ? kind.Offence : kind.Defence;
             int perScale = isOffence ? kind.OffencePerScale : kind.DefencePerScale;
@@ -10345,68 +10611,108 @@ namespace GameObjects
                 items.Add(new CombatStatBreakdownItem("将略与士气", $"×{mult:0.00} (统{TroopCommand}/士{Morale})", mult >= 0.9 ? 1 : (mult < 0.7 ? -1 : 0)));
             }
 
-            float troopRate = isOffence
-                ? (this.RateOfOffence + this.OffenceRateIncrementByViewArea + this.OffenceRateDecrementByViewArea)
-                : (this.RateOfDefence + this.DefenceRateIncrementByViewArea + this.DefenceRateDecrementByViewArea);
-            if (Math.Abs(troopRate - 1f) > 0.005f)
-            {
-                items.Add(new CombatStatBreakdownItem("特技/光环/随军", FormatMultPercent(troopRate), troopRate > 1f ? 1 : -1));
-            }
-
-            if (Math.Abs(this.terrainRate - 1f) > 0.005f)
-            {
-                items.Add(new CombatStatBreakdownItem("地形适应", FormatMultPercent(this.terrainRate), this.terrainRate > 1f ? 1 : -1));
-            }
-
             if (this.Army.Quantity < kind.MinScale)
             {
                 float ratio = (float)this.Army.Quantity / Math.Max(1, kind.MinScale);
                 items.Add(new CombatStatBreakdownItem("残编折减", $"×{ratio:0.00} (不足1编)", -1));
             }
 
-            var regionCore = this.StartingArchitecture?.LocationState?.LinkedRegion?.RegionCore;
-            if (regionCore != null && regionCore.RegionCoreEffectAvail())
+            // === 分组 2：个人与战法增幅（组标题给最终生效倍率，子项逐条拆明细）===
+            var personalSubItems = new List<CombatStatBreakdownItem>();
+            float personalRate = isOffence ? this.RateOfOffence : this.RateOfDefence;
+            var rateEntries = GetDetailedCombatRateEntries(isOffence);
+            float trackedRateSum = 0f;
+            foreach (var (label, delta) in rateEntries)
             {
-                if (regionCore.IsFriendlyWithoutTruce(this.BelongedFaction))
+                trackedRateSum += delta;
+                int pct = (int)Math.Round(delta * 100f);
+                if (pct != 0)
                 {
-                    items.Add(new CombatStatBreakdownItem("地区核心城", $"+10% ({regionCore.Name}·己方)", 1));
+                    personalSubItems.Add(new CombatStatBreakdownItem(label, pct > 0 ? $"+{pct}%" : $"{pct}%", pct > 0 ? 1 : -1, CombatStatBreakdownRowKind.SubItem));
                 }
-                else if (regionCore.IsHostile(this.BelongedFaction))
+            }
+            float residualRate = (personalRate - 1f) - trackedRateSum;
+            if (Math.Abs(residualRate) > 0.005f)
+            {
+                int pct = (int)Math.Round(residualRate * 100f);
+                if (pct != 0)
                 {
-                    items.Add(new CombatStatBreakdownItem("地区核心城", $"-10% ({regionCore.Name}·敌方)", -1));
+                    personalSubItems.Add(new CombatStatBreakdownItem("城池驻防增幅", pct > 0 ? $"+{pct}%" : $"{pct}%", pct > 0 ? 1 : -1, CombatStatBreakdownRowKind.SubItem));
                 }
             }
 
-            if (!isOffence && this.MultipleOfDefenceOnArchitecture > 1f)
+            float viewInc = isOffence ? this.OffenceRateIncrementByViewArea : this.DefenceRateIncrementByViewArea;
+            if (viewInc > 0.005f)
             {
-                var archOnPos = Session.Current.Scenario.GetArchitectureByPositionNoCheck(this.Position);
-                if (archOnPos != null && archOnPos.Endurance > 0)
+                int pct = (int)Math.Round(viewInc * 100f);
+                personalSubItems.Add(new CombatStatBreakdownItem("友军视野支援", $"+{pct}%", 1, CombatStatBreakdownRowKind.SubItem));
+            }
+            float viewDec = isOffence ? this.OffenceRateDecrementByViewArea : this.DefenceRateDecrementByViewArea;
+            if (viewDec < -0.005f)
+            {
+                int pct = (int)Math.Round(viewDec * 100f);
+                personalSubItems.Add(new CombatStatBreakdownItem("敌军视野压制", $"{pct}%", -1, CombatStatBreakdownRowKind.SubItem));
+            }
+
+            float rawBurst, effBurst;
+            if (isOffence)
+            {
+                effBurst = GetEffectiveOffenceBurstMultiplier(out rawBurst);
+            }
+            else
+            {
+                effBurst = GetEffectiveDefenceBurstMultiplier(out rawBurst, out float archDefMult);
+                if (archDefMult > 1.005f)
                 {
-                    items.Add(new CombatStatBreakdownItem("城池据守", $"×{this.MultipleOfDefenceOnArchitecture:0.00}", 1));
+                    personalSubItems.Add(new CombatStatBreakdownItem("城池据守", $"×{archDefMult:0.00}", 1, CombatStatBreakdownRowKind.SubItem));
                 }
+            }
+
+            float tempRate = isOffence ? Math.Max(1f, this.TempRateOfOffence) : Math.Max(1f, this.TempRateOfDefence);
+            if (tempRate > 1.005f)
+            {
+                int pct = (int)Math.Round((tempRate - 1f) * 100f);
+                personalSubItems.Add(new CombatStatBreakdownItem("战法临时增幅", $"+{pct}%", 1, CombatStatBreakdownRowKind.SubItem));
+            }
+
+            int outburst = isOffence ? this.OutburstOffenceMultiple : this.OutburstDefenceMultiple;
+            if (outburst > 1)
+            {
+                personalSubItems.Add(new CombatStatBreakdownItem("爆发状态", $"×{outburst}", 1, CombatStatBreakdownRowKind.SubItem));
+            }
+
+            if (personalSubItems.Count > 0)
+            {
+                string burstHeaderVal = rawBurst > effBurst + 0.02f
+                    ? $"×{rawBurst:0.00}→×{effBurst:0.00}"
+                    : $"×{effBurst:0.00}";
+                items.Add(new CombatStatBreakdownItem("个人与战法增幅", burstHeaderVal, effBurst >= 1f ? 1 : -1, CombatStatBreakdownRowKind.Section));
+                items.AddRange(personalSubItems);
+            }
+
+            // === 分组 3：战场与军制（环境、状态、科技、设施、AI难度、疲劳）===
+            var envItems = new List<CombatStatBreakdownItem>();
+
+            if (Math.Abs(this.terrainRate - 1f) > 0.005f)
+            {
+                envItems.Add(new CombatStatBreakdownItem("地形适应", FormatMultPercent(this.terrainRate), this.terrainRate > 1f ? 1 : -1));
             }
 
             if (this.Status == TroopStatus.Chaos)
             {
                 if (isOffence)
                 {
-                    items.Add(new CombatStatBreakdownItem("混乱状态", "-50%", -1));
+                    envItems.Add(new CombatStatBreakdownItem("混乱状态", "-50% (×0.50)", -1));
                 }
                 else if (!this.DefenceNoChangeOnChaos)
                 {
-                    items.Add(new CombatStatBreakdownItem("混乱状态", "-20%", -1));
+                    envItems.Add(new CombatStatBreakdownItem("混乱状态", "-20% (×0.80)", -1));
                 }
             }
 
             if (!isOffence && this.IsConstructing)
             {
-                items.Add(new CombatStatBreakdownItem("筑城作业", FormatMultPercent(EngineerBlueprint.ConstructingDefenceRate), -1));
-            }
-
-            float tempRate = isOffence ? Math.Max(1f, this.TempRateOfOffence) : Math.Max(1f, this.TempRateOfDefence);
-            if (tempRate > 1.005f)
-            {
-                items.Add(new CombatStatBreakdownItem("战法/临时增幅", FormatMultPercent(tempRate), 1));
+                envItems.Add(new CombatStatBreakdownItem("筑城作业", FormatMultPercent(EngineerBlueprint.ConstructingDefenceRate), -1));
             }
 
             if (this.Leader != null && this.Leader.Reputation >= 100)
@@ -10417,22 +10723,8 @@ namespace GameObjects
                     double mult = 1.0 + Math.Log10(Math.Max(1, this.Leader.Reputation) / 100.0) * repRate;
                     if (mult > 1.005)
                     {
-                        items.Add(new CombatStatBreakdownItem("名声加成", FormatMultPercent((float)mult), 1));
+                        envItems.Add(new CombatStatBreakdownItem("名声威望", FormatMultPercent((float)mult), 1));
                     }
-                }
-            }
-
-            int outburst = isOffence ? this.OutburstOffenceMultiple : this.OutburstDefenceMultiple;
-            if (outburst > 1)
-            {
-                items.Add(new CombatStatBreakdownItem("爆发状态", $"×{outburst}", 1));
-            }
-            if (isOffence)
-            {
-                float effBurst = GetEffectiveOffenceBurstMultiplier(out float rawBurst);
-                if (rawBurst > effBurst + 0.02f)
-                {
-                    items.Add(new CombatStatBreakdownItem("叠加增幅收敛", $"×{rawBurst:0.00}→×{effBurst:0.00}", -1));
                 }
             }
 
@@ -10471,70 +10763,50 @@ namespace GameObjects
                 }
                 if (Math.Abs(facRate) > 0.005f)
                 {
-                    items.Add(new CombatStatBreakdownItem("势力兵种科技", FormatMultPercent(1f + facRate), facRate > 0 ? 1 : -1));
+                    envItems.Add(new CombatStatBreakdownItem("势力兵种科技", FormatMultPercent(1f + facRate), facRate > 0 ? 1 : -1));
                 }
                 if (this.CombatMethodApplied && Math.Abs(facMethodRate) > 0.005f)
                 {
-                    items.Add(new CombatStatBreakdownItem("战法科技增幅", FormatMultPercent(1f + facMethodRate), facMethodRate > 0 ? 1 : -1));
+                    envItems.Add(new CombatStatBreakdownItem("战法科技增幅", FormatMultPercent(1f + facMethodRate), facMethodRate > 0 ? 1 : -1));
                 }
                 if (Math.Abs(archRate) > 0.005f)
                 {
-                    items.Add(new CombatStatBreakdownItem("出发城军事设施", FormatMultPercent(1f + archRate), archRate > 0 ? 1 : -1));
+                    envItems.Add(new CombatStatBreakdownItem("出发城军事设施", FormatMultPercent(1f + archRate), archRate > 0 ? 1 : -1));
                 }
                 if (!Session.Current.Scenario.IsPlayer(this.BelongedFaction))
                 {
                     float aiRate = isOffence ? Session.Parameters.AITroopOffenceRate : Session.Parameters.AITroopDefenceRate;
                     if (Math.Abs(aiRate - 1f) > 0.005f)
                     {
-                        items.Add(new CombatStatBreakdownItem("AI难度倍率", FormatMultPercent(aiRate), aiRate > 1f ? 1 : -1));
+                        envItems.Add(new CombatStatBreakdownItem("AI难度倍率", FormatMultPercent(aiRate), aiRate > 1f ? 1 : -1));
                     }
-                }
-            }
-
-            if (this.Persons.Count > 1 && this.Leader != null)
-            {
-                int maxRelation = 0;
-                int minRelation = 0;
-                foreach (Person p in this.Persons)
-                {
-                    if (p == this.Leader) continue;
-                    int r = p.GetRelation(this.Leader) + this.Leader.GetRelation(p);
-                    if (r > maxRelation) maxRelation = r;
-                    if (r < minRelation) minRelation = r;
-                }
-                int rel = Math.Max(-5000, Math.Min(5000, maxRelation + minRelation * 4));
-                if (rel != 0)
-                {
-                    float relMult = rel / 25000.0f + 1f;
-                    items.Add(new CombatStatBreakdownItem("主副将亲密", FormatMultPercent(relMult), rel > 0 ? 1 : -1));
                 }
             }
 
             if (this.TirednessFactor < 0.995)
             {
                 int pct = (int)Math.Round((this.TirednessFactor - 1.0) * 100.0);
-                items.Add(new CombatStatBreakdownItem("疲劳折减", $"{pct}% (疲劳{this.Tiredness})", -1));
+                envItems.Add(new CombatStatBreakdownItem("疲劳折减", $"{pct}% (疲劳{this.Tiredness})", -1));
             }
 
-            float officeRate = GetCityOfficeCombatMultiplier(isOffence, out string officeAuraLabel);
-            if (officeRate > 1.005f && !string.IsNullOrEmpty(officeAuraLabel))
+            if (envItems.Count > 0)
             {
-                items.Add(new CombatStatBreakdownItem(officeAuraLabel, FormatMultPercent(officeRate), 1));
+                items.Add(new CombatStatBreakdownItem("战场与军制", "", 0, CombatStatBreakdownRowKind.Section));
+                items.AddRange(envItems);
             }
-            if (!isOffence && StartingArchitecture != null && StartingArchitecture.ViewArea.HasPoint(Position))
+
+            // === 分组 4：指挥与协同（统一加法池，组标题直接给总加成，子项列具体来源）===
+            var synergySubItems = new List<CombatStatBreakdownItem>();
+            float miscAuraMult = GetMiscAuraMultiplier(isOffence, synergySubItems, out float rawMiscDelta);
+            if (synergySubItems.Count > 0)
             {
-                float milDepDefAura = StartingArchitecture.GetMilitaryDeputyHomeDefenceAura();
-                if (milDepDefAura > 0.005f)
-                {
-                    items.Add(new CombatStatBreakdownItem($"{StartingArchitecture.MilitaryDeputyOfficeTitle}守城整训", FormatMultPercent(1f + milDepDefAura), 1));
-                }
-            }
-            if (this.BelongedFaction?.Leader != null && this.BelongedFaction.Leader.Status != PersonStatus.Captive)
-            {
-                float leaderRate = isOffence
-                    ? 1f + (this.BelongedFaction.Leader.Strength * 0.0022f + this.BelongedFaction.Leader.Braveness * 0.008f) * 0.35f
-                    : 1f + (this.BelongedFaction.Leader.Command * 0.0022f + this.BelongedFaction.Leader.Calmness * 0.008f) * 0.35f;
-                items.Add(new CombatStatBreakdownItem("君主统御光环", FormatMultPercent(leaderRate), 1));
+                int rawPct = (int)Math.Round(rawMiscDelta * 100f);
+                int effPct = (int)Math.Round((miscAuraMult - 1f) * 100f);
+                string headerVal = rawMiscDelta > 0.355f
+                    ? $"+{rawPct}%→+{effPct}% (×{miscAuraMult:0.00})"
+                    : FormatMultPercent(miscAuraMult);
+                items.Add(new CombatStatBreakdownItem("指挥与协同", headerVal, effPct >= 0 ? 1 : -1, CombatStatBreakdownRowKind.Section));
+                items.AddRange(synergySubItems);
             }
 
             return items;
@@ -12939,22 +13211,10 @@ namespace GameObjects
 
         public int Defence
         {
-            get           //地方主官/武佐与君主防御力加成公式
+            get           // 综合光环（核心城/亲密/主官/武佐守训/君主）统一按加法池结算
             {
-                float officeRate = GetCityOfficeCombatMultiplier(isOffence: false, out _);
-                float homeMilDeputyRate = 1f;
-                if (this.StartingArchitecture != null && this.StartingArchitecture.ViewArea.HasPoint(this.Position))
-                {
-                    homeMilDeputyRate += this.StartingArchitecture.GetMilitaryDeputyHomeDefenceAura();
-                }
-                float leaderRate = 1f;
-                if (this.BelongedFaction != null && this.BelongedFaction.Leader != null && this.BelongedFaction.Leader.Status != PersonStatus.Captive)
-                {
-                    // 君主光环独立于出发城主官任职天数，避免新占城未设主官时连带失去君主加成
-                    leaderRate = 1f + (this.BelongedFaction.Leader.Command * 0.0022f + this.BelongedFaction.Leader.Calmness * 0.008f) * 0.35f;
-                }
-
-                return (int)(this.defence * this.TirednessFactor * officeRate * homeMilDeputyRate * leaderRate);
+                float miscAuraMult = GetMiscAuraMultiplier(isOffence: false, null, out _);
+                return Math.Max(1, (int)(this.defence * this.TirednessFactor * miscAuraMult));
             }
         }
 
@@ -13105,23 +13365,41 @@ namespace GameObjects
 
         public float GrasslandRate => Army.Kind.GrasslandRate;
 
+        private static int GetCombatTitleDisplayPriority(Title title)
+        {
+            if (title == null) return 0;
+            // 同级优先展示个人战斗称号与合称，再君主/统领/储君/玩家，再朝廷武官
+            return title.KindId switch
+            {
+                1 => 4,
+                2 => 3,
+                3 or 4 or 50 or 500 => 2,
+                20 => 1,
+                _ => 0
+            };
+        }
+
         public string CombatTitleString
         {
             get
             {
-                string defaultStr = "----";
+                if (Leader == null) return "----";
 
-                if (Leader == null) return defaultStr;
-
+                Title best = null;
                 foreach (var title in Leader.Titles)
                 {
-                    if (title.Kind.Combat)
+                    if (title == null) continue;
+                    if (!title.Combat && !(title.Kind?.Combat ?? false)) continue;
+
+                    if (best == null
+                        || title.Level > best.Level
+                        || (title.Level == best.Level && GetCombatTitleDisplayPriority(title) > GetCombatTitleDisplayPriority(best)))
                     {
-                        return title.Name;
+                        best = title;
                     }
                 }
 
-                return defaultStr;
+                return best != null ? best.Name : "----";
             }
         }
 
@@ -13434,7 +13712,7 @@ namespace GameObjects
                 return 1f + rawBonus * factor * tierScale * rankMult;
             }
 
-            if (this.Leader.ID == this.StartingArchitecture.MilitaryDeputyID)
+            if (this.StartingArchitecture.MilitaryDeputy == this.Leader)
             {
                 float factor = this.StartingArchitecture.MilitaryDeputyOnDutyFactor;
                 if (factor <= 0.001f) return 1f;
@@ -13448,16 +13726,10 @@ namespace GameObjects
 
         public int Offence
         {
-            get
-            {      //地方主官/武佐与君主攻击力加成公式
-                float officeRate = GetCityOfficeCombatMultiplier(isOffence: true, out _);
-                float leaderRate = 1f;
-                if (this.BelongedFaction != null && this.BelongedFaction.Leader != null && this.BelongedFaction.Leader.Status != PersonStatus.Captive)
-                {
-                    leaderRate = 1f + (this.BelongedFaction.Leader.Strength * 0.0022f + this.BelongedFaction.Leader.Braveness * 0.008f) * 0.35f;
-                }
-                return (int)(this.offence * this.TirednessFactor * officeRate * leaderRate);
-
+            get           // 综合光环（核心城/亲密/主官/君主）统一按加法池结算
+            {
+                float miscAuraMult = GetMiscAuraMultiplier(isOffence: true, null, out _);
+                return Math.Max(1, (int)(this.offence * this.TirednessFactor * miscAuraMult));
             }
         }
 

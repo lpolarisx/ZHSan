@@ -52,7 +52,7 @@ namespace PersonDetailPlugin
         private const int LeftInnerWidth = LeftWidth - 2 * PanelPadding;
         // 头部：头像在左，右边竖排姓名、字、性别生卒、性格
         private const int MaxPortraitSize = 150;
-        private const int MinPortraitSize = 110;
+        private const int MinPortraitSize = 96;
         private const int PortraitGap = 12;
         private const int NameFontSize = 30;
         // 四个字以上的姓名用小一号的字，头像右边放得下
@@ -73,11 +73,8 @@ namespace PersonDetailPlugin
         private const int TemperCellSpacing = 6;
         private const int TemperRowCount = 4;
         private const int TemperRowHeight = 22;
-        private const int MinTemperRowHeight = 20;
+        private const int MinTemperRowHeight = 18;
         private const int MaxTemperRowHeight = 28;
-        // 左栏除头像和性情那几行以外占的高度
-        private const int LeftFixedHeight = LeftGap + ForceHeight + LeftGap + 3 * InfoRowHeight + 2 * InfoRowSpacing + LeftGap
-            + TemperTitleHeight + 2 * TemperCellHeight + TemperCellSpacing + 8;
 
         // 右侧
         private const int ColumnGap = 24;
@@ -176,6 +173,9 @@ namespace PersonDetailPlugin
         private readonly int rightWidth;
         private readonly int rightInnerWidth;
         private readonly int contentHeight;
+        private readonly bool hasLocalOffice;
+        private readonly int leftGap;
+        private readonly int infoRowSpacing;
         private readonly int portraitSize;
         private readonly int temperRowHeight;
 
@@ -203,8 +203,15 @@ namespace PersonDetailPlugin
             this.rightWidth = this.dialogWidth - 2 * DialogPadding - LeftWidth - BodySpacing;
             this.rightInnerWidth = this.rightWidth - 2 * PanelPadding;
             this.contentHeight = this.bodyHeight - PanelTitleTop - PanelTitleHeight - PanelTitleGap - PanelPadding;
-            // 左栏先保证性情每行有默认高度，剩下的给头像；窗口矮时头像先缩，再压性情的行高
-            int leftHeight = this.bodyHeight - 2 * PanelPadding - LeftFixedHeight;
+            // 左栏先保证性情每行有默认高度，剩下的给头像；有“任职”行时同步计入高度并微调行距，避免底部“善名 / 疲劳”被裁掉
+            this.hasLocalOffice = !string.IsNullOrEmpty(person.LocalOfficeTitle);
+            this.leftGap = this.hasLocalOffice ? 8 : LeftGap;
+            this.infoRowSpacing = this.hasLocalOffice ? 5 : InfoRowSpacing;
+            int infoRowCount = this.hasLocalOffice ? 4 : 3;
+            int leftFixedHeight = this.leftGap + ForceHeight + this.leftGap
+                + infoRowCount * InfoRowHeight + (infoRowCount - 1) * this.infoRowSpacing
+                + this.leftGap + TemperTitleHeight + 2 * TemperCellHeight + TemperCellSpacing + 8;
+            int leftHeight = this.bodyHeight - 2 * PanelPadding - leftFixedHeight;
             this.portraitSize = MathHelper.Clamp(leftHeight - TemperRowCount * TemperRowHeight, MinPortraitSize, MaxPortraitSize);
             this.temperRowHeight = MathHelper.Clamp((leftHeight - this.portraitSize) / TemperRowCount, MinTemperRowHeight, MaxTemperRowHeight);
         }
@@ -322,15 +329,15 @@ namespace PersonDetailPlugin
                 Background = MyraSkin.PlainPanelBackground
             };
             column.Widgets.Add(this.BuildHeader());
-            column.Widgets.Add(CreateSpacer(LeftGap));
+            column.Widgets.Add(CreateSpacer(this.leftGap));
             column.Widgets.Add(this.BuildForces());
-            column.Widgets.Add(CreateSpacer(LeftGap));
+            column.Widgets.Add(CreateSpacer(this.leftGap));
 
             int cellWidth = LeftInnerWidth / 2;
             Person leader = p.BelongedFaction?.Leader;
             var info = new VerticalStackPanel
             {
-                Spacing = InfoRowSpacing
+                Spacing = this.infoRowSpacing
             };
             var row = new HorizontalStackPanel();
             row.Widgets.Add(CreateInfoRow("君主", leader == null ? "无" : leader.Name, leader == null ? TextSecondary : TextPrimary, cellWidth));
@@ -340,13 +347,13 @@ namespace PersonDetailPlugin
             row.Widgets.Add(CreateInfoRow("工作", p.WorkKindString, TextPrimary, cellWidth));
             row.Widgets.Add(CreateInfoRow("忠诚", p.BelongedFaction == null ? "----" : p.Loyalty.ToString(), TextPrimary, cellWidth));
             info.Widgets.Add(row);
-            if (!string.IsNullOrEmpty(p.LocalOfficeTitle))
+            if (this.hasLocalOffice)
             {
-                info.Widgets.Add(CreateInfoRow("实权地官", p.LocalOfficeTitle, Gold, LeftInnerWidth));
+                info.Widgets.Add(CreateInfoRow("任职", p.LocalOfficeTitle, Gold, LeftInnerWidth));
             }
             info.Widgets.Add(this.CreateStatusRow());
             column.Widgets.Add(info);
-            column.Widgets.Add(CreateSpacer(LeftGap));
+            column.Widgets.Add(CreateSpacer(this.leftGap));
             column.Widgets.Add(this.BuildTemper());
             return column;
         }
@@ -1425,7 +1432,7 @@ namespace PersonDetailPlugin
             return true;
         }
 
-        // 剧本里的经历每行一条，格式是“190年4月：内容”，新的写在前面。这里倒过来按时间先后排
+        // 剧本里的经历每行一条，格式是“190年4月：内容”，新的写在前面，按时间倒序（最新在上）展示
         private Widget BuildTimeline(int width)
         {
             var entries = new List<KeyValuePair<string, string>>();
@@ -1444,7 +1451,6 @@ namespace PersonDetailPlugin
                         ? new KeyValuePair<string, string>(match.Groups[1].Value, match.Groups[3].Value)
                         : new KeyValuePair<string, string>("", line));
                 }
-                entries.Reverse();
             }
             if (entries.Count == 0)
             {

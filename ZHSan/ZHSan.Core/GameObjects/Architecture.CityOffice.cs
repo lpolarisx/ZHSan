@@ -42,10 +42,10 @@ namespace GameObjects
         public int LastOfficeReviewDay { get; set; }
 
         /// <summary>
-        /// 城池实权官阶层级（严格按实际规模与行政级别划分，1格小城无论有无特性均为县令）：
+        /// 城池实权官阶层级（严格以实际规模为底线，1格未扩建小城一律为县令）：
         /// -1=无官位(军营)，0=军事据点(关隘/港口)，1=1格县城(县令)，
-        /// 2=一扩郡城(规模5)或未扩建都城类/战略要地(太守)，
-        /// 3=州治所 / 二扩巨城(规模>=9) / 已扩建历史大都 / 大势力扩建国都(州牧·刺史·京尹·都督)
+        /// 2=一扩城池(规模5，太守；未达控州门槛的一扩州治亦为太守)，
+        /// 3=二扩巨城(规模>=9) / 控州达标的一扩州治(≥半数或≥3城) / 一扩历史大都 / 大势力一扩国都 / 奉天子扩建京师(州牧·刺史·京尹·都督)
         /// </summary>
         public int OfficeTier
         {
@@ -54,20 +54,33 @@ namespace GameObjects
                 if (_architectureKind == null || _architectureKind.ID == 4) return -1;
                 if (!_architectureKind.HasAgriculture || _architectureKind.ID == 3) return 0;
 
-                bool expandedMetropolis = _architectureKind.Expandable >= 8 && JianzhuGuimo >= 5;
-                bool majorCapital = IsCapital && JianzhuGuimo >= 5 && (BelongedFaction?.ArchitectureCount ?? 0) >= 4;
-                if (IsStateAdmin || JianzhuGuimo >= 9 || expandedMetropolis || majorCapital || huangdisuozai)
+                // 规模兜底：1 格未扩建小城（含州治所与都城底子）一律为 1 阶县令
+                if (JianzhuGuimo < 5)
+                {
+                    return 1;
+                }
+
+                bool expandedMetropolis = _architectureKind.Expandable >= 8;
+                bool majorCapital = IsCapital && (BelongedFaction?.ArchitectureCount ?? 0) >= 4;
+                if (JianzhuGuimo >= 9 || IsQualifiedStateAdminForTier3() || expandedMetropolis || majorCapital || huangdisuozai)
                 {
                     return 3;
                 }
 
-                if (JianzhuGuimo >= 5 || _architectureKind.Expandable >= 8 || IsStrategicCenter)
-                {
-                    return 2;
-                }
-
-                return 1;
+                return 2;
             }
+        }
+
+        /// <summary>
+        /// 州治所是否满足 3 阶州牧/刺史的控州门槛（已扩建且本势力在本州占有至少半数城池或至少 3 城；多城州不可凭单城称刺史）
+        /// </summary>
+        public bool IsQualifiedStateAdminForTier3()
+        {
+            if (!IsStateAdmin || JianzhuGuimo < 5 || BelongedFaction == null) return false;
+            GetStateControlInfo(BelongedFaction, out int owned, out int total, out _);
+            if (total <= 0 || owned <= 0) return false;
+            int minRequired = Math.Min(total, Math.Max(2, Math.Min(3, (total + 1) / 2)));
+            return owned >= minRequired;
         }
 
         public CityOfficeTierConfig OfficeTierConfig => CityOfficeSettings.GetTier(Math.Max(0, OfficeTier));
@@ -170,7 +183,7 @@ namespace GameObjects
                     {
                         return string.IsNullOrEmpty(cfg.CapitalGovernorTitle) ? "京尹" : cfg.CapitalGovernorTitle;
                     }
-                    if (IsStateAdmin)
+                    if (IsQualifiedStateAdminForTier3())
                     {
                         GetStateControlInfo(BelongedFaction, out int owned, out int total, out _);
                         bool fullState = total > 0 && owned >= total;
@@ -211,7 +224,7 @@ namespace GameObjects
                 if (!HasMilitaryDeputySlot) return "----";
                 var cfg = OfficeTierConfig;
                 if (HasFortressSpecialty && !string.IsNullOrEmpty(cfg.FortressMilitaryDeputyTitle)) return cfg.FortressMilitaryDeputyTitle;
-                if (IsStateAdmin && !string.IsNullOrEmpty(cfg.StateMilitaryDeputyTitle)) return cfg.StateMilitaryDeputyTitle;
+                if (IsQualifiedStateAdminForTier3() && !string.IsNullOrEmpty(cfg.StateMilitaryDeputyTitle)) return cfg.StateMilitaryDeputyTitle;
                 return string.IsNullOrEmpty(cfg.MilitaryDeputyTitle) ? "军司马" : cfg.MilitaryDeputyTitle;
             }
         }

@@ -519,10 +519,6 @@ namespace TroopDetailPlugin
             Label label = CreateLabel(title, 12, TextSecondary);
             label.VerticalAlignment = VerticalAlignment.Top;
             content.Widgets.Add(label);
-            Label hint = CreateLabel("明细", 11, TextMuted);
-            hint.HorizontalAlignment = HorizontalAlignment.Right;
-            hint.VerticalAlignment = VerticalAlignment.Top;
-            content.Widgets.Add(hint);
             Label number = CreateLabel(value.ToString("#,0"), CoreFontSize, color);
             number.VerticalAlignment = VerticalAlignment.Bottom;
             content.Widgets.Add(number);
@@ -550,26 +546,51 @@ namespace TroopDetailPlugin
         private void ShowCombatStatBreakdown(VerticalStackPanel panel, bool isOffence, int width)
         {
             Troop t = this.troop;
-            string title = isOffence ? "攻击力明细" : "防御力明细";
+            string title = isOffence ? "攻击力" : "防御力";
             int finalVal = isOffence ? t.Offence : t.Defence;
             AddPopoverHeader(panel, title, finalVal.ToString("#,0"), width);
 
             var items = t.GetCombatStatBreakdown(isOffence);
-            foreach (var item in items)
+            for (int i = 0; i < items.Count; i++)
             {
+                var item = items[i];
+                if (item.Kind == Troop.CombatStatBreakdownRowKind.Section && i > 0)
+                {
+                    panel.Widgets.Add(CreateDivider(DividerColor));
+                }
+
                 var row = new Panel
                 {
                     Width = width
                 };
-                Label lbl = CreateLabel(item.Label, 12, TextSecondary);
+
+                bool isSection = item.Kind == Troop.CombatStatBreakdownRowKind.Section;
+                bool isSub = item.Kind == Troop.CombatStatBreakdownRowKind.SubItem;
+
+                string labelText = isSub ? $"· {item.Label}" : item.Label;
+                int fontSize = isSub ? 11 : 12;
+                Color labelColor = isSection ? Gold : (isSub ? TextMuted : TextSecondary);
+
+                Label lbl = CreateLabel(labelText, fontSize, labelColor);
                 lbl.VerticalAlignment = VerticalAlignment.Center;
+                if (isSub)
+                {
+                    lbl.Padding = new Thickness(10, 0, 0, 0);
+                }
                 row.Widgets.Add(lbl);
 
-                Color valColor = item.Tone > 0 ? Green : (item.Tone < 0 ? Hostile : TextPrimary);
-                Label val = CreateLabel(item.Value, 12, valColor);
-                val.HorizontalAlignment = HorizontalAlignment.Right;
-                val.VerticalAlignment = VerticalAlignment.Center;
-                row.Widgets.Add(val);
+                if (!string.IsNullOrEmpty(item.Value))
+                {
+                    Color valColor = item.Tone > 0 ? Green : (item.Tone < 0 ? Hostile : TextPrimary);
+                    if (isSub)
+                    {
+                        valColor *= 0.85f;
+                    }
+                    Label val = CreateLabel(item.Value, fontSize, valColor);
+                    val.HorizontalAlignment = HorizontalAlignment.Right;
+                    val.VerticalAlignment = VerticalAlignment.Center;
+                    row.Widgets.Add(val);
+                }
                 panel.Widgets.Add(row);
             }
 
