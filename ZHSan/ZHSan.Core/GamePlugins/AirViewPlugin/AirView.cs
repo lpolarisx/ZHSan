@@ -115,6 +115,8 @@ namespace AirViewPlugin
                 }
                 // 州界/州郡界模式下在小地图上显示各州名称（位于城池和部队之上、悬停提示与视野框之下）
                 Session.MainGame.mainGameScreen.factionBorderLayer.DrawMinimapProvinceLabels(this.MapPosition, this.Transparent, 0.09995f);
+                // 势力边界模式下在小地图上同步绘制通商线路
+                Session.MainGame.mainGameScreen.factionBorderLayer.DrawMinimapTradeRoutes(this.MapPosition, this.Transparent, 0.099955f);
                 sourceRectangle = null;
                 //CacheManager.Draw(this.FrameTexture, this.FrameDisplayPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.0998f);
                 CacheManager.Draw(this.FrameTexture, this.frameTopPosition, sourceRectangle, Color.White, 0f, Vector2.Zero, SpriteEffects.None, 0.0998f);

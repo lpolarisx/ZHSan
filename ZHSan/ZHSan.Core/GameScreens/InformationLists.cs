@@ -1131,7 +1131,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 : ownedCount > 0
                     ? "资源 · 本势力已占产地（待建资源设施）"
                     : importedByTrade
-                        ? "资源 · 通商互补中（仅钱粮红利）"
+                        ? "资源 · 通商互补中（仅商税资金红利）"
                         : "资源";
             Color captionColor = developedCount > 0
                 ? Accent

@@ -30,6 +30,26 @@ namespace GameObjects.FactionDetail
     }
 
     /// <summary>
+    /// 供地图边界层可视化绘制的通商路线数据（从双方都城沿实际陆路/水路城池链贯通）
+    /// </summary>
+    public sealed class TradeRouteVisual
+    {
+        public Faction Faction1 { get; init; }
+        public Faction Faction2 { get; init; }
+        public List<Architecture> Nodes { get; init; } = new();
+        public List<bool> SegmentIsWater { get; init; } = new();
+        public bool IsReachable { get; init; }
+        public bool IsPlayerInvolved { get; init; }
+        public bool IsAlliance { get; init; }
+        public int TransitFactions { get; init; }
+        public int TradeMonths { get; init; }
+        public int PlayerMonthlyFund { get; init; }
+        public int PlayerMonthlyFood { get; init; }
+        public int PartnerMonthlyFund { get; init; }
+        public Faction PartnerForPlayer { get; init; }
+    }
+
+    /// <summary>
     /// 战略地域资源对应的精英兵种共享产能池（按已开发资源设施 L1/L2 提供势力编制配额）
     /// </summary>
     public enum ResourceMilitaryPool
@@ -52,11 +72,17 @@ namespace GameObjects.FactionDetail
         public static readonly int[] TradeMonthOptions = { 0, 6, 12, 24 };
 
         /// <summary>
-        /// 单条通商协定的月资金/月粮草红利封顶，防止极端后期通胀
+        /// 单条通商协定的月资金红利封顶（通商仅提供纯商税资金与外交升温，不再无中生有产粮）
         /// </summary>
         public const int MaxMonthlyFundPerPact = 6000;
-        public const int TradeFoodPerFund = 15;
-        public const int MaxMonthlyFoodPerPact = MaxMonthlyFundPerPact * TradeFoodPerFund;
+        public const int TradeFoodPerFund = 0;
+        public const int MaxMonthlyFoodPerPact = 0;
+
+        /// <summary>
+        /// 双方均有互补出口时的进口商税系数 vs 单边无出口物产时的微薄入关市税系数
+        /// </summary>
+        public const double BilateralImportRate = 0.65;
+        public const double UnilateralImportRate = 0.18;
 
         /// <summary>
         /// 通商期间每月双方关系自然升温点数，上限为同盟阈值的 90%
@@ -87,8 +113,7 @@ namespace GameObjects.FactionDetail
 
         public static int ComputeMonthlyTradeFood(int monthlyFund)
         {
-            if (monthlyFund <= 0) return 0;
-            return (int)Math.Min((long)MaxMonthlyFoodPerPact, (long)monthlyFund * TradeFoodPerFund);
+            return 0;
         }
 
         public static int GetResourceFacilityKindId(int resourceId) => 320 + resourceId;
@@ -446,6 +471,219 @@ namespace GameObjects.FactionDetail
         }
 
         /// <summary>
+        /// 汇总当前全图所有已签约通商协定的可视化商路（含畅通直连/借道与被敌国截断的断路），供势力边界层与小地图绘制。
+        /// </summary>
+        public static List<TradeRouteVisual> BuildActiveTradeRoutes(GameScenario scenario)
+        {
+            var result = new List<TradeRouteVisual>();
+            if (scenario?.DiplomaticRelations == null) return result;
+
+            var seenPairs = new HashSet<(int, int)>();
+            foreach (var relation in scenario.DiplomaticRelations.Values)
+            {
+                if (relation == null || !relation.IsTrading) continue;
+                Faction f1 = relation.RelationFaction1;
+                Faction f2 = relation.RelationFaction2;
+                if (f1 == null || f2 == null || f1 == f2) continue;
+                if (f1.ArchitectureCount == 0 || f2.ArchitectureCount == 0) continue;
+                if (f1.Capital == null || f1.Capital.BelongedFaction != f1) continue;
+                if (f2.Capital == null || f2.Capital.BelongedFaction != f2) continue;
+
+                int lo = Math.Min(f1.ID, f2.ID);
+                int hi = Math.Max(f1.ID, f2.ID);
+                if (!seenPairs.Add((lo, hi))) continue;
+
+                bool p1 = scenario.IsPlayer(f1);
+                bool p2 = scenario.IsPlayer(f2);
+                bool playerInvolved = p1 || p2;
+
+                int minHops = FindMinTransitFactions(scenario, f1, f2, ignoreHostility: false);
+                bool reachable = minHops >= 0;
+
+                List<Architecture> nodes;
+                List<bool> isWater;
+                if (reachable)
+                {
+                    if (!TryFindCapitalTradePath(scenario, f1, f2, ignoreHostility: false, maxTransit: MaxTransitFactions, out nodes, out isWater))
+                    {
+                        // 极端飞地情形：两势力虽有接壤城池但都城与飞地未直连，回退地理最短路保证商路可见
+                        if (!TryFindCapitalTradePath(scenario, f1, f2, ignoreHostility: true, maxTransit: 4, out nodes, out isWater))
+                        {
+                            nodes = new List<Architecture> { f1.Capital, f2.Capital };
+                            isWater = new List<bool> { false };
+                        }
+                    }
+                }
+                else
+                {
+                    if (!TryFindCapitalTradePath(scenario, f1, f2, ignoreHostility: true, maxTransit: 4, out nodes, out isWater))
+                    {
+                        nodes = new List<Architecture> { f1.Capital, f2.Capital };
+                        isWater = new List<bool> { false };
+                    }
+                }
+
+                int playerFund = 0;
+                int playerFood = 0;
+                int partnerFund = 0;
+                Faction partnerForPlayer = null;
+                if (playerInvolved)
+                {
+                    Faction playerFac = p1 ? f1 : f2;
+                    partnerForPlayer = p1 ? f2 : f1;
+                    if (reachable && !(playerFac.IsAlien && partnerForPlayer.IsAlien))
+                    {
+                        var ours = GetOwnedResourcesWithMultiplier(playerFac);
+                        var theirs = GetOwnedResourcesWithMultiplier(partnerForPlayer);
+                        double tariff = GetTariffRate(minHops);
+                        playerFund = ComputeMonthlyFundFromResources(ours, theirs, tariff, relation.IsAlliance);
+                        playerFood = ComputeMonthlyTradeFood(playerFund);
+                        partnerFund = ComputeMonthlyFundFromResources(theirs, ours, tariff, relation.IsAlliance);
+                    }
+                }
+
+                result.Add(new TradeRouteVisual
+                {
+                    Faction1 = f1,
+                    Faction2 = f2,
+                    Nodes = nodes,
+                    SegmentIsWater = isWater,
+                    IsReachable = reachable,
+                    IsPlayerInvolved = playerInvolved,
+                    IsAlliance = relation.IsAlliance,
+                    TransitFactions = Math.Max(0, minHops),
+                    TradeMonths = relation.TradeMonths,
+                    PlayerMonthlyFund = playerFund,
+                    PlayerMonthlyFood = playerFood,
+                    PartnerMonthlyFund = partnerFund,
+                    PartnerForPlayer = partnerForPlayer
+                });
+            }
+
+            // 先画 AI 商路，再画玩家商路（确保玩家商路始终叠在最清晰的上层）
+            result.Sort((a, b) => a.IsPlayerInvolved.CompareTo(b.IsPlayerInvolved));
+            return result;
+        }
+
+        private static bool TryFindCapitalTradePath(
+            GameScenario scenario,
+            Faction f1,
+            Faction f2,
+            bool ignoreHostility,
+            int maxTransit,
+            out List<Architecture> path,
+            out List<bool> segmentIsWater)
+        {
+            path = null;
+            segmentIsWater = null;
+            Architecture start = f1.Capital;
+            Architecture goal = f2.Capital;
+            if (start == null || goal == null) return false;
+            if (start == goal) return false;
+
+            // 状态按 (城池ID, 过境势力ID) 寻路，优先最少借道势力，其次最短欧氏路径
+            var bestCost = new Dictionary<(int ArchId, int TransitFacId), double>();
+            var parent = new Dictionary<(int ArchId, int TransitFacId), (int PrevArchId, int PrevTransitFacId, bool IsWater)>();
+            var archById = new Dictionary<int, Architecture> { [start.ID] = start, [goal.ID] = goal };
+            var pq = new PriorityQueue<(Architecture Arch, int TransitFacId, int UsedTransit), double>();
+
+            var startKey = (start.ID, -1);
+            bestCost[startKey] = 0.0;
+            pq.Enqueue((start, -1, 0), 0.0);
+
+            (int ArchId, int TransitFacId)? reachedKey = null;
+            double reachedCost = double.MaxValue;
+
+            while (pq.Count > 0)
+            {
+                pq.TryDequeue(out var state, out double currCost);
+                var currKey = (state.Arch.ID, state.TransitFacId);
+                if (currCost > bestCost.GetValueOrDefault(currKey, double.MaxValue) + 1e-6) continue;
+                if (currCost >= reachedCost) break;
+
+                if (state.Arch == goal)
+                {
+                    reachedKey = currKey;
+                    reachedCost = currCost;
+                    break;
+                }
+
+                // 合并陆路与水路邻接（同对城池同时有陆路与水路时按陆路记，纯水路标为 water）
+                var landSet = state.Arch.AILandLinks;
+                var waterSet = state.Arch.AIWaterLinks;
+
+                void RelaxNeighbors(List<Architecture> neighbors, bool waterOnly)
+                {
+                    if (neighbors == null) return;
+                    for (int i = 0; i < neighbors.Count; i++)
+                    {
+                        var next = neighbors[i];
+                        if (next == null || next == state.Arch) continue;
+                        if (waterOnly && landSet != null && landSet.Contains(next)) continue;
+
+                        Faction nextFac = next.BelongedFaction;
+                        int nextTransitFacId = state.TransitFacId;
+                        int nextUsedTransit = state.UsedTransit;
+                        double transitPenalty = 0.0;
+
+                        if (nextFac != null && nextFac != f1 && nextFac != f2)
+                        {
+                            if (!ignoreHostility && !CanTransitThrough(scenario, f1, f2, nextFac))
+                            {
+                                continue;
+                            }
+                            if (nextFac.ID != state.TransitFacId)
+                            {
+                                nextUsedTransit = state.UsedTransit + 1;
+                                if (nextUsedTransit > maxTransit) continue;
+                                nextTransitFacId = nextFac.ID;
+                                transitPenalty = 100000.0;
+                            }
+                        }
+
+                        double dx = next.zhongxindian.X - state.Arch.zhongxindian.X;
+                        double dy = next.zhongxindian.Y - state.Arch.zhongxindian.Y;
+                        double dist = Math.Sqrt(dx * dx + dy * dy) + 1.0;
+                        // 轻微鼓励走本方/伙伴城池和连通水运，避免无谓绕经第三方
+                        double nextCost = currCost + transitPenalty + dist;
+                        var nextKey = (next.ID, nextTransitFacId);
+                        if (nextCost + 1e-6 < bestCost.GetValueOrDefault(nextKey, double.MaxValue))
+                        {
+                            bestCost[nextKey] = nextCost;
+                            parent[nextKey] = (state.Arch.ID, state.TransitFacId, waterOnly);
+                            archById[next.ID] = next;
+                            pq.Enqueue((next, nextTransitFacId, nextUsedTransit), nextCost);
+                        }
+                    }
+                }
+
+                RelaxNeighbors(landSet, waterOnly: false);
+                RelaxNeighbors(waterSet, waterOnly: true);
+            }
+
+            if (!reachedKey.HasValue) return false;
+
+            var revNodes = new List<Architecture>();
+            var revWater = new List<bool>();
+            var cur = reachedKey.Value;
+            int guard = 0;
+            while (cur != startKey && guard++ < 512)
+            {
+                revNodes.Add(archById[cur.ArchId]);
+                var pInfo = parent[cur];
+                revWater.Add(pInfo.IsWater);
+                cur = (pInfo.PrevArchId, pInfo.PrevTransitFacId);
+            }
+            revNodes.Add(start);
+            revNodes.Reverse();
+            revWater.Reverse();
+
+            path = revNodes;
+            segmentIsWater = revWater;
+            return path.Count >= 2;
+        }
+
+        /// <summary>
         /// 获取势力自产的地域资源及其最高开发倍率（未建资源设施 1.0x，L1 1.4x，L2+ 1.8x）
         /// </summary>
         public static Dictionary<int, double> GetOwnedResourcesWithMultiplier(Faction faction)
@@ -517,26 +755,29 @@ namespace GameObjects.FactionDetail
 
             int baseFund = Math.Max(0, Session.Parameters.ResourceTradeBaseFund);
             double raw = 0;
-            bool anyComplementary = false;
+            bool hasExport = false;
+            bool hasImport = false;
 
             foreach (var kv in ours)
             {
                 if (!theirs.ContainsKey(kv.Key))
                 {
-                    anyComplementary = true;
+                    hasExport = true;
                     raw += baseFund * kv.Value;
                 }
             }
+            // 仅双向互补贸易享完整进口商税(0.65x)；单边无任何出口物产的一方仅收微薄入关市税(0.18x)，防止 0 资源白嫖
+            double importRate = hasExport ? BilateralImportRate : UnilateralImportRate;
             foreach (var kv in theirs)
             {
                 if (!ours.ContainsKey(kv.Key))
                 {
-                    anyComplementary = true;
-                    raw += baseFund * 0.65;
+                    hasImport = true;
+                    raw += baseFund * importRate;
                 }
             }
 
-            if (!anyComplementary) return 0;
+            if (!hasExport && !hasImport) return 0;
 
             raw *= tariffRate;
             if (allied)
@@ -695,12 +936,13 @@ namespace GameObjects.FactionDetail
                     raw += baseFund * kv.Value;
                 }
             }
+            double importRate = exports.Count > 0 ? BilateralImportRate : UnilateralImportRate;
             foreach (var kv in theirs)
             {
                 if (!ours.ContainsKey(kv.Key))
                 {
                     imports.Add(kv.Key);
-                    raw += baseFund * 0.65;
+                    raw += baseFund * importRate;
                 }
             }
 
@@ -903,13 +1145,13 @@ namespace GameObjects.FactionDetail
                     : string.Join("、", names.Take(4)) + "等" + names.Count + "种";
             }
 
-            int monthlyFood = ComputeMonthlyTradeFood(monthly);
+            string unilateralNote = exports.Count == 0 && imports.Count > 0 ? "·单边市税" : "";
             string tail = route.IsReachable
-                ? $"预估 +{monthly:N0}金 / +{monthlyFood:N0}粮/月"
+                ? $"预估 +{monthly:N0}金/月{unilateralNote}"
                 : route.Status == TradeRouteStatus.BlockedByHostile
                     ? "需打通沿途关系或通道"
                     : $"超出{MaxTransitFactions}方借道上限";
-            return $"[{routeTag}] 出口：{FormatNames(exports)} ｜ 互补：{FormatNames(imports)}（{tail}，纯钱粮收益）";
+            return $"[{routeTag}] 出口：{FormatNames(exports)} ｜ 互补：{FormatNames(imports)}（{tail}，纯资金商税）";
         }
 
         /// <summary>

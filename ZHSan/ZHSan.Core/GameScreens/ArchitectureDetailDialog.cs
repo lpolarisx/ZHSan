@@ -501,7 +501,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         width));
                     if (importedNames.Count > 0)
                     {
-                        panel.Widgets.Add(CreateWrappedLabel("  通商互补物产（纯钱粮红利）：" + string.Join("、", importedNames), 12, MyraSkin.TextSecondary, width));
+                        panel.Widgets.Add(CreateWrappedLabel("  通商互补物产（纯商税资金红利）：" + string.Join("、", importedNames), 12, MyraSkin.TextSecondary, width));
                     }
                 }
             }

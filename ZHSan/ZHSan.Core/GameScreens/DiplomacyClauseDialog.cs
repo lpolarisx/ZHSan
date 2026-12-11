@@ -1373,7 +1373,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 DiplomacyClauseType.MilitaryPassage => "双方允许彼此军队与补给线安全借道通行，并打通沿途商路过境。通行期间双方互不进攻。",
                 DiplomacyClauseType.JointCampaign => "约定于十二个月内联手讨伐指定的第三方敌对势力，双方与该目标关系骤降，盟友 AI 将优先调兵出征该敌。",
                 DiplomacyClauseType.RequestReinforce => "请求对方出兵牵制正在压迫我方的敌对势力，缓解前线压力；若双方为同盟，对方还会酌情急运援粮相助。",
-                DiplomacyClauseType.Trade => "缔结地域物产通商协定：双方互补的地域物产每月为都城带来资金与粮草红利，并温和升温关系（纯钱粮收益，不解锁兵种与科技）。",
+                DiplomacyClauseType.Trade => "缔结地域物产通商协定：双方互补的地域物产每月为都城带来商税资金红利并温和升温关系（纯资金收益，无物产出口方仅收微薄市税，不解锁兵种与科技）。",
                 DiplomacyClauseType.GiveTribute => "我方承诺在约定期限内每月初自动从都城拨付固定资金予对方，以细水长流之贡换取停战、同盟或缓和局势。",
                 DiplomacyClauseType.RequestTribute => "要求对方在约定期限内每月初向我方都城缴纳固定资金作为岁贡或战败赔款。",
                 DiplomacyClauseType.Marriage => "仿三国孙刘联姻之故事，两家缔结三十六个月姻亲纽带：立即大幅提升关系与君主好感、每月升温，且后续外交获大幅情面加成并降低结盟门槛。",
