@@ -9662,13 +9662,13 @@ namespace GameObjects
             {
                 return;
             }
-            float maxRate = Math.Max(0f, Session.Parameters.AdminDistanceMaxRate);
+            float maxRate = FactionScaleHelper.GetEffectiveAdminMaxRate();
             if (maxRate <= 0f)
             {
                 return;
             }
 
-            int freeRadius = Math.Max(0, Session.Parameters.AdminDistanceFreeRadius);
+            int freeRadius = FactionScaleHelper.GetEffectiveAdminFreeRadius();
             double excess = distance - freeRadius;
             if (excess <= 0)
             {
@@ -14796,7 +14796,7 @@ namespace GameObjects
                 populationDecrement = randomValue;
                 if (!Session.Current.Scenario.IsPlayer(this.BelongedFaction))
                 {
-                    randomValue = (int)(randomValue * Session.Parameters.AIRecruitmentSpeedRate);
+                    randomValue = (int)(randomValue * FactionScaleHelper.GetEffectiveAIRecruitRate(this.BelongedFaction));
                 }
                 if (randomValue > 0)
                 {
@@ -14878,7 +14878,7 @@ namespace GameObjects
                 populationDecrement = decrement;
                 if (!Session.Current.Scenario.IsPlayer(this.BelongedFaction))
                 {
-                    decrement = (int)(decrement * Session.Parameters.AIRecruitmentSpeedRate);
+                    decrement = (int)(decrement * FactionScaleHelper.GetEffectiveAIRecruitRate(this.BelongedFaction));
                 }
                 if (decrement > 0)
                 {
@@ -15837,7 +15837,7 @@ namespace GameObjects
                         {
                             if (!Session.Current.Scenario.IsPlayer(this.BelongedFaction))
                             {
-                                randomValue = (int)(randomValue * Session.Parameters.AITrainingSpeedRate);
+                                randomValue = (int)(randomValue * FactionScaleHelper.GetEffectiveAITrainRate(this.BelongedFaction));
                             }
 
                             var needRemoval = new List<Person>();
@@ -15879,7 +15879,7 @@ namespace GameObjects
                         {
                             if (!Session.Current.Scenario.IsPlayer(this.BelongedFaction))
                             {
-                                increment = (int)(increment * Session.Parameters.AITrainingSpeedRate);
+                                increment = (int)(increment * FactionScaleHelper.GetEffectiveAITrainRate(this.BelongedFaction));
                             }
                             List<Person> needRemoval = new List<Person>();
                             foreach (var person in trainingPersons)
@@ -16472,9 +16472,10 @@ namespace GameObjects
         {
             get
             {
-                if (Session.Current.Scenario.HasAIResourceBonus(this.BelongedSection) && Session.Parameters.AIFoodRate > 1f)
+                float effFoodRate = FactionScaleHelper.GetEffectiveAIFoodRate(this.BelongedFaction);
+                if (Session.Current.Scenario.HasAIResourceBonus(this.BelongedSection) && effFoodRate > 1f)
                 {
-                    return Math.Max(3500, (int)((this.ExpectedFood - 3500) / Session.Parameters.AIFoodRate) + 3500);
+                    return Math.Max(3500, (int)((this.ExpectedFood - 3500) / effFoodRate) + 3500);
                 }
                 return this.ExpectedFood;
             }
@@ -16487,9 +16488,10 @@ namespace GameObjects
         {
             get
             {
-                if (Session.Current.Scenario.HasAIResourceBonus(this.BelongedSection) && Session.Parameters.AIFundRate > 1f)
+                float effFundRate = FactionScaleHelper.GetEffectiveAIFundRate(this.BelongedFaction);
+                if (Session.Current.Scenario.HasAIResourceBonus(this.BelongedSection) && effFundRate > 1f)
                 {
-                    return Math.Max(200, (int)((this.ExpectedFund - 200) / Session.Parameters.AIFundRate) + 200);
+                    return Math.Max(200, (int)((this.ExpectedFund - 200) / effFundRate) + 200);
                 }
                 return this.ExpectedFund;
             }
@@ -16533,7 +16535,7 @@ namespace GameObjects
                 num = (int)(num * Session.Parameters.FoodRate);
                 if (Session.Current.Scenario.HasAIResourceBonus(this.BelongedSection))
                 {
-                    num = (int)(num * Session.Parameters.AIFoodRate);
+                    num = (int)(num * FactionScaleHelper.GetEffectiveAIFoodRate(this.BelongedFaction));
                 }
                 if (Session.GlobalVariables.MultipleResource)
                 {
@@ -16588,7 +16590,7 @@ namespace GameObjects
                 num = (int)(num * Session.Parameters.FundRate);
                 if (Session.Current.Scenario.HasAIResourceBonus(this.BelongedSection))
                 {
-                    num = (int)(num * Session.Parameters.AIFundRate);
+                    num = (int)(num * FactionScaleHelper.GetEffectiveAIFundRate(this.BelongedFaction));
                 }
                 if (Session.GlobalVariables.MultipleResource)
                 {

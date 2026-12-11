@@ -60,7 +60,18 @@ namespace GameObjects.FactionDetail
 
         public static int GetRequiredAllianceRelation(DiplomaticRelation relation, bool includeMarriageClause = false)
         {
-            return (relation?.HasMarriage == true || includeMarriageClause) ? AllyRelationWithMarriage : AllyRelation;
+            int req = (relation?.HasMarriage == true || includeMarriageClause) ? AllyRelationWithMarriage : AllyRelation;
+            var cfg = FactionScaleHelper.Diplomacy;
+            if (cfg.Enabled && relation != null)
+            {
+                Faction f1 = relation.RelationFaction1;
+                Faction f2 = relation.RelationFaction2;
+                if (f1 != null && f2 != null && HasCommonStrongerEnemy(f1, f2))
+                {
+                    req = Math.Min(req, cfg.CoalitionAllianceRelationMin);
+                }
+            }
+            return req;
         }
 
         /// <summary>
@@ -433,7 +444,11 @@ namespace GameObjects.FactionDetail
             int days = deal.TruceDays - (relation?.Truce ?? 0);
             if (days <= 0) return 0;
 
-            double ratio = Math.Clamp((double)deal.Target.Power / Math.Max(1, deal.Source.Power), 0.2, 5);
+            var dipCfg = FactionScaleHelper.Diplomacy;
+            double maxRatio = (dipCfg.Enabled && deal.Source.ArchitectureCount <= dipCfg.VassalProposalMaxArchs)
+                ? Math.Max(1.5, dipCfg.SmallTruceMaxPenaltyRatio)
+                : 5.0;
+            double ratio = Math.Clamp((double)deal.Target.Power / Math.Max(1, deal.Source.Power), 0.2, maxRatio);
             double perMonth = 20000 * (1 - ratio) - 10000;
             if (ratio < 1 && deal.Target.IsAttackedBy(deal.Source))
             {
@@ -479,26 +494,62 @@ namespace GameObjects.FactionDetail
             if (addedMonths <= 0) return 0;
 
             int relVal = relation?.Relation ?? 0;
+            int minReq = GetRequiredAllianceRelation(relation, deal.Marriage);
+            bool commonThreat = HasCommonStrongerEnemy(deal.Source, deal.Target);
             double ratio = Math.Clamp((double)deal.Source.Power / Math.Max(1, deal.Target.Power), 0.1, 2.2);
-            double baseAnnual = -55000 + (relVal - AllyRelation) * 550 + 50000 * ratio;
+            double baseAnnual = -55000 + (relVal - minReq) * 550 + 50000 * ratio;
             if (relation?.HasMarriage == true || deal.Marriage)
             {
                 baseAnnual += 25000;
             }
-            if (HasCommonStrongerEnemy(deal.Source, deal.Target))
+            if (commonThreat)
             {
-                baseAnnual += 35000;
+                baseAnnual += 55000;
             }
             return baseAnnual * (addedMonths / 12.0);
         }
 
-        private static bool HasCommonStrongerEnemy(Faction a, Faction b)
+        public static bool HasCommonStrongerEnemy(Faction a, Faction b)
         {
+            if (a == null || b == null || a == b || a.Destroyed || b.Destroyed) return false;
+            var cfg = FactionScaleHelper.Diplomacy;
+            double threatRatio = cfg.Enabled ? Math.Max(1.1, cfg.CommonThreatPowerRatio) : 1.0;
+
             var aNeighbors = a.GetAdjecentFactions();
             var bNeighbors = b.GetAdjecentFactions();
             foreach (var n in bNeighbors)
             {
                 if (n != a && n.Power > b.Power && !b.IsFriendly(n) && !a.IsFriendly(n) && aNeighbors.Contains(n))
+                {
+                    return true;
+                }
+            }
+
+            if (!cfg.Enabled) return false;
+
+            // 扩展至 2 跳预警范围：两家非霸主势力若都在同一强权（>= 5城且战力碾压双方）的 2 跳势力圈内，即可提前合纵
+            var scenario = Session.Current?.Scenario;
+            if (scenario == null) return false;
+
+            var aTwoHop = new HashSet<Faction>(aNeighbors);
+            foreach (var mid in aNeighbors)
+            {
+                if (mid == null || mid.Destroyed) continue;
+                foreach (var f2 in mid.GetAdjecentFactions()) aTwoHop.Add(f2);
+            }
+            var bTwoHop = new HashSet<Faction>(bNeighbors);
+            foreach (var mid in bNeighbors)
+            {
+                if (mid == null || mid.Destroyed) continue;
+                foreach (var f2 in mid.GetAdjecentFactions()) bTwoHop.Add(f2);
+            }
+
+            foreach (var hegemon in aTwoHop)
+            {
+                if (hegemon == null || hegemon == a || hegemon == b || hegemon.Destroyed || hegemon.IsAlien) continue;
+                if (hegemon.ArchitectureCount < 5 || !bTwoHop.Contains(hegemon)) continue;
+                if (a.IsFriendly(hegemon) || b.IsFriendly(hegemon)) continue;
+                if (hegemon.Power >= a.Power * threatRatio && hegemon.Power >= b.Power * threatRatio)
                 {
                     return true;
                 }
@@ -595,16 +646,29 @@ namespace GameObjects.FactionDetail
             }
             if (deal.TargetBecomesVassal)
             {
-                // 要求对方称臣：除非实力碾压或生死存亡，否则坚决拒绝
+                // 要求对方称臣：小势力面对压倒性强敌时愿权衡称臣求活，中大势力仍坚决拒绝
                 double ratio = (double)deal.Source.Power / Math.Max(1, deal.Target.Power);
                 double prideCost = 280000 + deal.Target.ArchitectureCount * 60000 + (deal.Target.Leader?.Ambition ?? 2) * 40000;
                 if (ratio >= 2.5)
                 {
-                    prideCost /= Math.Min(4.0, ratio / 1.5);
+                    prideCost /= Math.Min(5.0, ratio / 1.35);
                 }
                 if (deal.Target.IsAttackedBy(deal.Source) && ratio >= 2.0)
                 {
-                    prideCost *= 0.45;
+                    prideCost *= 0.35;
+                }
+                if (FactionScaleHelper.Diplomacy.Enabled && deal.Target.ArchitectureCount <= 2 && ratio >= 2.6)
+                {
+                    int targetAmb = deal.Target.Leader?.Ambition ?? 2;
+                    bool attacked = deal.Target.IsAttackedBy(deal.Source);
+                    int targetAllies = Session.Current.Scenario.GetDiplomaticRelationListByFactionID(deal.Target.ID).Count(r => r.IsAlliance);
+                    // 孤弱小势力（非高野心枭雄且非强盟成员，或正遭强敌压境）更愿称臣自保
+                    if (attacked || (targetAmb <= 2 && targetAllies == 0))
+                    {
+                        double survivalScale = attacked ? 0.14 : 0.30;
+                        if (targetAmb <= 2) survivalScale *= 0.65;
+                        prideCost *= survivalScale;
+                    }
                 }
                 return -prideCost;
             }

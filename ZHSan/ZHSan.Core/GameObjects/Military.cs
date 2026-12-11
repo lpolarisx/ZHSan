@@ -250,9 +250,12 @@ namespace GameObjects
 
         public void IncreaseExperience(int increment)
         {
+            float expRate = Session.Current.Scenario.IsPlayer(this.BelongedFaction)
+                ? 1f
+                : GameObjects.FactionDetail.FactionScaleHelper.GetEffectiveAIArmyExpRate(this.BelongedFaction);
             if (this.ShelledMilitary == null)
             {
-                this.experience += increment * (Session.Current.Scenario.IsPlayer(this.BelongedFaction) ? 1 : Session.Parameters.AIArmyExperienceRate);
+                this.experience += increment * expRate;
                 if (this.experience > Session.GlobalVariables.MaxMilitaryExperience)
                 {
                     this.experience = Session.GlobalVariables.MaxMilitaryExperience;
@@ -260,7 +263,7 @@ namespace GameObjects
             }
             else
             {
-                this.ShelledMilitary.experience += increment * (Session.Current.Scenario.IsPlayer(this.BelongedFaction) ? 1 : Session.Parameters.AIArmyExperienceRate);
+                this.ShelledMilitary.experience += increment * expRate;
                 if (this.ShelledMilitary.experience > Session.GlobalVariables.MaxMilitaryExperience)
                 {
                     this.ShelledMilitary.experience = Session.GlobalVariables.MaxMilitaryExperience;

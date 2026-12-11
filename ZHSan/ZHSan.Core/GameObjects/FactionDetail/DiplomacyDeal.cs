@@ -622,6 +622,11 @@ namespace GameObjects.FactionDetail
                 {
                     return "双方已存在藩属关系。";
                 }
+                Faction sub = this.SourceBecomesVassal ? this.Source : this.Target;
+                if (sub != null && sub.IsVassalOfAny())
+                {
+                    return $"{sub.Name}已向其他势力称臣，不能重复归附。";
+                }
             }
 
             // 物产通商检查
@@ -961,6 +966,8 @@ namespace GameObjects.FactionDetail
                 {
                     relation.VassalFactionID = this.Source.ID;
                     relation.VassalMonths = this.VassalMonths > 0 ? this.VassalMonths : DefaultVassalMonths;
+                    relation.Relation = Math.Max(relation.Relation, 10);
+                    relation.Truce = Math.Max(relation.Truce, 90);
                     this.Target.Reputation += 250;
                     parts.Add($"{this.Source.Name}向{this.Target.Name}称臣归附（{MonthsText(relation.VassalMonths)}）");
                     primaryRecordKind = "Vassal";
@@ -969,6 +976,8 @@ namespace GameObjects.FactionDetail
                 {
                     relation.VassalFactionID = this.Target.ID;
                     relation.VassalMonths = this.VassalMonths > 0 ? this.VassalMonths : DefaultVassalMonths;
+                    relation.Relation = Math.Max(relation.Relation, 10);
+                    relation.Truce = Math.Max(relation.Truce, 90);
                     this.Source.Reputation += 250;
                     parts.Add($"{this.Target.Name}向{this.Source.Name}称臣归附（{MonthsText(relation.VassalMonths)}）");
                     primaryRecordKind = "Vassal";

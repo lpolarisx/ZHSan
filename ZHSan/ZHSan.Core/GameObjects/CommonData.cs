@@ -235,6 +235,11 @@ namespace GameObjects
         /// </summary>
         public CityOfficeConfig CityOfficeConfig { get; set; } = CityOfficeConfig.CreateDefault();
 
+        /// <summary>
+        /// 势力体量平衡、外交求生与内部反叛配置（CommonData.dat 内 FactionBalance.json，缺失时使用内置默认）
+        /// </summary>
+        public FactionBalanceConfig FactionBalanceConfig { get; set; } = FactionBalanceConfig.CreateDefault();
+
         public CommonData Clone()
         {
             var commonData = this.MemberwiseClone() as CommonData;
@@ -330,6 +335,13 @@ namespace GameObjects
                     cityOfficeConfig = baseArchive.Load<CityOfficeConfig>("CityOffices.json");
                 }
                 cityOfficeConfig ??= CityOfficeConfig.CreateDefault();
+                var factionBalanceConfig = archive.Load<FactionBalanceConfig>("FactionBalance.json");
+                if (factionBalanceConfig == null && path != "Content/Data/Common/CommonData.dat" && Platform.Current.FileExists("Content/Data/Common/CommonData.dat"))
+                {
+                    using var baseArchive = GameDataArchive.OpenRead("Content/Data/Common/CommonData.dat");
+                    factionBalanceConfig = baseArchive.Load<FactionBalanceConfig>("FactionBalance.json");
+                }
+                factionBalanceConfig ??= FactionBalanceConfig.CreateDefault();
 
                 Current.AllTerrainDetails = terrainDetails.Select(x => new TerrainDetail(x)).ToDictionary(x => x.ID);
                 Current.AllCombatMethods = combatMethods.Select(x => new CombatMethod(x)).ToDictionary(x => x.ID);
@@ -374,6 +386,7 @@ namespace GameObjects
                 Current.AllResourceKinds = resourceKinds.Select(x => new ResourceKind(x)).ToDictionary(x => x.ID);
                 Current.ProvinceMapConfig = provinceMapConfig;
                 Current.CityOfficeConfig = cityOfficeConfig;
+                Current.FactionBalanceConfig = factionBalanceConfig;
 
                 GameScenario.ProcessCommonData(Current);
 

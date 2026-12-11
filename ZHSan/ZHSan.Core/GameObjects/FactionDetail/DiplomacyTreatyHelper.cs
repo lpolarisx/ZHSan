@@ -238,6 +238,50 @@ namespace GameObjects.FactionDetail
             }
 
             scenario.RefreshDiplomaticHostageCache();
+            ApplyMonthlyHegemonThreat(scenario);
+        }
+
+        /// <summary>
+        /// 霸权戒心：超大势力（达到 HegemonMinArchs）会对周边 2 跳内非友好、非藩属、非通商势力产生持续戒心，
+        /// 促使周遭诸侯自然疏离并转向合纵制衡，避免霸主四面通吃毫无外患。
+        /// </summary>
+        private static void ApplyMonthlyHegemonThreat(GameScenario scenario)
+        {
+            var cfg = FactionScaleHelper.Diplomacy;
+            if (!cfg.Enabled || scenario == null) return;
+
+            var hegemons = scenario.Factions.Values
+                .Where(f => f != null && !f.Destroyed && !f.IsAlien && f.ArchitectureCount >= cfg.HegemonMinArchs)
+                .ToList();
+            if (hegemons.Count == 0) return;
+
+            foreach (var hegemon in hegemons)
+            {
+                int excess = hegemon.ArchitectureCount - cfg.HegemonMinArchs;
+                int decay = 1 + Math.Min(3, excess / 4);
+                if (hegemon.guanjue >= 12) decay += 1;
+                if ((hegemon.Leader?.Karma ?? 0) < 0) decay += 1;
+                decay = Math.Clamp(decay, 1, 5);
+
+                var hop1 = new HashSet<Faction>(hegemon.GetAdjecentFactions());
+                var hop2 = new HashSet<Faction>(hop1);
+                foreach (var n in hop1)
+                {
+                    if (n == null || n.Destroyed) continue;
+                    foreach (var n2 in n.GetAdjecentFactions()) hop2.Add(n2);
+                }
+
+                foreach (var other in hop2)
+                {
+                    if (other == null || other == hegemon || other.Destroyed || other.IsAlien) continue;
+                    if (!scenario.TryGetDiplomaticRelation(hegemon.ID, other.ID, out var rel)) continue;
+                    if (rel.IsAlliance || rel.HasVassal || rel.HasMarriage || rel.IsTrading || rel.IsNonAggression) continue;
+                    if (rel.Relation <= cfg.HegemonThreatFloorRelation) continue;
+
+                    int step = hop1.Contains(other) ? decay : Math.Max(1, decay / 2);
+                    rel.Relation = Math.Max(cfg.HegemonThreatFloorRelation, rel.Relation - step);
+                }
+            }
         }
 
         /// <summary>

@@ -301,7 +301,16 @@ namespace GameObjects
                 if (HasJointCampaignAgainst(enemy)) score += 2500;
                 if (st.holdsNearbyCore) score += 1800;
                 if (Session.Current.Scenario.IsPlayer(enemy) && enemy.Power >= this.Power * 0.5) score += 1500;
-                if (!attackedByMajor && enemy.ArchitectureCount <= 4 && enemy.Power < this.Power * 0.4) score += 1200;
+                if (FactionScaleHelper.ScaleBrake.Enabled && FactionScaleHelper.ScaleBrake.RemoveWeakNeighborFocusBonus)
+                {
+                    // 大势力优先警惕同级争霸对手，不再专门把小势力当首要清理目标
+                    if (this.ArchitectureCount >= 6 && enemy.Power >= this.Power * 0.55) score += 1100;
+                    if (this.ArchitectureCount >= 6 && enemy.ArchitectureCount <= 2 && !st.attackedUs && !IsAttackedBy(enemy)) score -= 900;
+                }
+                else
+                {
+                    if (!attackedByMajor && enemy.ArchitectureCount <= 4 && enemy.Power < this.Power * 0.4) score += 1200;
+                }
                 if (enemy == MainEnemyFaction) score += 800; // 保持战略连续性，避免频繁摇摆
 
                 if (score > bestScore)
@@ -444,6 +453,7 @@ namespace GameObjects
             ThirdTierXResidue = config.ThirdTierXResidue;
             ThirdTierYResidue = config.ThirdTierYResidue;
             AutoAppointCityOffices = config.AutoAppointCityOffices;
+            RebellionCooldownMonths = config.RebellionCooldownMonths;
         }
         
         public FactionConfig ToConfig()
@@ -488,6 +498,7 @@ namespace GameObjects
                 ThirdTierXResidue = ThirdTierXResidue,
                 ThirdTierYResidue = ThirdTierYResidue,
                 AutoAppointCityOffices = AutoAppointCityOffices,
+                RebellionCooldownMonths = RebellionCooldownMonths,
             };
         }
 
@@ -1888,7 +1899,11 @@ namespace GameObjects
                 }
             }
 
-            if (GameObject.Random(180 * Math.Max(1, 5 - this.Leader.Ambition)) == 0 && GameObject.GetChance(100 - Session.Parameters.AIEncirclePlayerRate))
+            var dipCfg = FactionScaleHelper.Diplomacy;
+            int encircleRoll = (dipCfg.Enabled && this.ArchitectureCount <= 4)
+                ? 90 * Math.Max(1, 5 - this.Leader.Ambition)
+                : 180 * Math.Max(1, 5 - this.Leader.Ambition);
+            if (GameObject.Random(encircleRoll) == 0 && GameObject.GetChance(100 - Session.Parameters.AIEncirclePlayerRate))
             {
                 var factions = GetAdjecentHostileFactions();
 
@@ -1904,11 +1919,17 @@ namespace GameObjects
                 int rel = Session.Current.Scenario.GetDiplomaticRelation(this.ID, target.ID);
                 if (target != this && rel < 0 && GetEncircleFactionList(target, true) != null)
                 {
-                    if (GameObject.GetChance(Math.Abs(rel) / 10))
+                    bool againstHegemon = dipCfg.Enabled && target.ArchitectureCount >= dipCfg.HegemonMinArchs && this.ArchitectureCount < dipCfg.HegemonMinArchs;
+                    int minChance = againstHegemon ? Math.Max(30, Math.Abs(rel) / 5) : Math.Abs(rel) / 10;
+                    if (GameObject.GetChance(minChance))
                     {
+                        int requiredFee = againstHegemon
+                            ? Math.Min(DiplomacyEvaluator.DenounceFee, Math.Max(15000, dipCfg.SmallEncircleMinFund))
+                            : DiplomacyEvaluator.DenounceFee;
                         foreach (var a in Architectures)
                         {
-                            if (a.Fund > 120000 + a.AbundantFund)
+                            int reserve = againstHegemon ? a.EnoughFund : a.AbundantFund;
+                            if (a.Fund > requiredFee + reserve)
                             {
                                 Encircle(a, target);
                                 return;
@@ -2012,18 +2033,30 @@ namespace GameObjects
                 bool nearPlayer = Session.Current.Scenario.PlayerFactions.Any(x => this.adjacentTo(x) || deal.Target.adjacentTo(x));
                 if (nearPlayer)
                 {
-                    Session.MainGame.mainGameScreen.xianshishijiantupian(this.Leader, this.Leader.Name, TextMessageKind.CreateAlly, "AllyDiplomaticRelation", "AllyDiplomaticRelation.jpg", "AllyDiplomaticRelation", deal.Target.Name, true);
+                    Session.MainGame?.mainGameScreen?.xianshishijiantupian(this.Leader, this.Leader.Name, TextMessageKind.CreateAlly, "AllyDiplomaticRelation", "AllyDiplomaticRelation.jpg", "AllyDiplomaticRelation", deal.Target.Name, true);
                 }
                 else
                 {
                     this.TextDestinationString = deal.Target.Name;
-                    Session.MainGame.mainGameScreen.Plugins.GameRecordPlugin.AddBranch(this, "FactionAlly", this.Capital.Position);
+                    Session.MainGame?.mainGameScreen?.Plugins?.GameRecordPlugin?.AddBranch(this, "FactionAlly", this.Capital.Position);
+                }
+            }
+            else if (deal.SourceBecomesVassal || deal.TargetBecomesVassal)
+            {
+                Faction vassal = deal.SourceBecomesVassal ? this : deal.Target;
+                Faction overlord = deal.SourceBecomesVassal ? deal.Target : this;
+                string summary = $"{vassal.Name}迫于局势，遣使向{overlord.Name}称臣归附，岁贡纳币以求自保。";
+                Session.Current.Scenario.YearTable.addTableEntry(Session.Current.Scenario.Date, new List<Faction> { vassal, overlord }, summary, true);
+                bool nearPlayer = Session.Current.Scenario.PlayerFactions.Any(x => vassal.adjacentTo(x) || overlord.adjacentTo(x));
+                if (nearPlayer && vassal.Leader != null)
+                {
+                    Session.MainGame?.mainGameScreen?.xianshishijiantupian(vassal.Leader, "", summary, "", "", false);
                 }
             }
             else if (deal.GiveArchitectures.Count > 0)
             {
                 string names = string.Join("、", deal.GiveArchitectures.Select(x => x.Name));
-                Session.MainGame.mainGameScreen.xianshishijiantupian(this.Leader, names, TextMessageKind.Cede, "CedeDiplomaticRelation", "TruceDiplomaticRelation.jpg", "TruceDiplomaticRelation", deal.Target.Name, true);
+                Session.MainGame?.mainGameScreen?.xianshishijiantupian(this.Leader, names, TextMessageKind.Cede, "CedeDiplomaticRelation", "TruceDiplomaticRelation.jpg", "TruceDiplomaticRelation", deal.Target.Name, true);
             }
         }
 
@@ -2042,6 +2075,42 @@ namespace GameObjects
             int spareFund = Math.Max(0, this.Capital.Fund - this.Capital.EnoughFund);
             var deal = new DiplomacyDeal(this, other, this.Capital);
 
+            var dipCfg = FactionScaleHelper.Diplomacy;
+            bool isAlreadyVassal = this.IsVassalOfAny();
+
+            // 0. 孤弱小势力面临压倒性强邻威胁/进攻时，主动请求称臣纳贡（藩属）换取生存空间
+            if (dipCfg.Enabled && !peaceful && !relation.HasVassal && !isAlreadyVassal
+                && !this.IsAlien && !other.IsAlien
+                && this.ArchitectureCount <= dipCfg.VassalProposalMaxArchs
+                && other.ArchitectureCount >= this.ArchitectureCount + 3
+                && this.adjacentTo(other)
+                && ratio >= dipCfg.VassalPowerRatioThreshold
+                && !(this.Leader != null && other.Leader != null && this.Leader.Hates(other.Leader)))
+            {
+                bool underDirectAttack = this.IsAttackedBy(other);
+                int leaderAmbition = this.Leader?.Ambition ?? 2;
+                int activeAllies = Session.Current.Scenario.GetDiplomaticRelationListByFactionID(this.ID).Count(r => r.IsAlliance);
+                int totalArmyQty = this.Militaries.Sum(m => m.Quantity);
+                bool brinkOfDestruction = this.ArchitectureCount == 1 && totalArmyQty < 3000;
+                // 高野心枭雄、死敌或身处多方同盟阵营时，不会轻易向仇敌称臣；仅孤立弱势或面临覆灭危机时称臣保命
+                bool willingToSubmit = underDirectAttack
+                    ? (brinkOfDestruction || (relation.Relation > -200 && (leaderAmbition < 4 || ratio >= 3.5)))
+                    : (leaderAmbition <= 2 && activeAllies == 0 && relation.Relation > -100 && other.ArchitectureCount >= dipCfg.HegemonMinArchs && GameObject.GetChance(35));
+                if (willingToSubmit)
+                {
+                    deal.SourceBecomesVassal = true;
+                    deal.VassalMonths = DiplomacyDeal.DefaultVassalMonths;
+                    if (DiplomacyEvaluator.TryBalanceProposal(deal))
+                    {
+                        priority = 5;
+                        return deal;
+                    }
+                    deal.SourceBecomesVassal = false;
+                    deal.GiveFund = 0;
+                    deal.GiveFood = 0;
+                }
+            }
+
             // 1. 被打得吃紧时求和（停战，危急时可割地）
             if (hostileNeighbor && ratio > 1.5 && this.IsAttackedBy(other))
             {
@@ -2055,6 +2124,28 @@ namespace GameObjects
                 return deal;
             }
 
+            // 1.5 大势力对相邻孤弱小势力主动劝降收藩（换取岁贡与名望，避免把小国全数推平）
+            if (dipCfg.Enabled && !peaceful && !relation.HasVassal
+                && !this.IsAlien && !other.IsAlien
+                && this.ArchitectureCount >= dipCfg.OverlordDemandVassalMinArchs
+                && other.ArchitectureCount <= 2
+                && this.adjacentTo(other)
+                && ratio <= (1.0 / Math.Max(2.0, dipCfg.VassalPowerRatioThreshold))
+                && !other.IsVassalOfAny()
+                && GameObject.GetChance(40))
+            {
+                deal.TargetBecomesVassal = true;
+                deal.VassalMonths = DiplomacyDeal.DefaultVassalMonths;
+                if (DiplomacyEvaluator.TryBalanceProposal(deal))
+                {
+                    priority = 3;
+                    return deal;
+                }
+                deal.TargetBecomesVassal = false;
+                deal.GiveFund = 0;
+                deal.GiveFood = 0;
+            }
+
             // 2. 强邻向弱邻索贡换停战
             if (hostileNeighbor && ratio < 0.5 && this.Leader.Ambition >= 3)
             {
@@ -2066,6 +2157,7 @@ namespace GameObjects
 
             // 3. 主动缔结时效性军事同盟，或在现有同盟即将到期（≤3个月）时主动续约
             int minAllyRel = DiplomacyEvaluator.GetRequiredAllianceRelation(relation);
+            bool commonThreat = DiplomacyEvaluator.HasCommonStrongerEnemy(this, other);
             bool needNewAlliance = !allied && relation.AllianceCooldown == 0 && relation.Relation >= minAllyRel;
             bool needRenewAlliance = allied && relation.AllianceMonths <= 3;
             if ((needNewAlliance || needRenewAlliance) && this.NeedsAllianceWith(other)
@@ -2074,12 +2166,41 @@ namespace GameObjects
                 deal.AllianceMonths = relation.Relation >= 180 ? 24 : 12;
                 if (DiplomacyEvaluator.TryBalanceProposal(deal))
                 {
-                    priority = 2;
+                    priority = commonThreat ? 3 : 2;
                     return deal;
                 }
                 deal.AllianceMonths = 0;
                 deal.GiveFund = 0;
                 deal.GiveFood = 0;
+            }
+
+            // 3.5 共面霸权威胁但关系尚不足结盟时，中小势力主动缔结宗室联姻或互不侵犯以快速升温合纵
+            if (dipCfg.Enabled && commonThreat && !peaceful && !this.IsAlien && !other.IsAlien)
+            {
+                if (!relation.HasMarriage && relation.Relation >= 20 && relation.Relation < minAllyRel && GameObject.GetChance(55))
+                {
+                    deal.Marriage = true;
+                    if (DiplomacyEvaluator.TryBalanceProposal(deal))
+                    {
+                        priority = 2;
+                        return deal;
+                    }
+                    deal.Marriage = false;
+                    deal.GiveFund = 0;
+                    deal.GiveFood = 0;
+                }
+                if (!relation.IsNonAggression && relation.Relation >= -20 && relation.Relation < minAllyRel)
+                {
+                    deal.NonAggressionMonths = 12;
+                    if (DiplomacyEvaluator.TryBalanceProposal(deal))
+                    {
+                        priority = 2;
+                        return deal;
+                    }
+                    deal.NonAggressionMonths = 0;
+                    deal.GiveFund = 0;
+                    deal.GiveFood = 0;
+                }
             }
 
             // 4. 盟友或友好方共抗强敌时，提议共同讨伐主敌/共同强敌（战时外交联动）
@@ -2214,12 +2335,31 @@ namespace GameObjects
         }
 
         /// <summary>
-        /// 有结盟的必要：双方都与同一个比自己强的非友好势力接壤（共同的敌人），或者自己正受攻击、对方又与自己接壤能来支援
+        /// 本势力当前是否已向任意其他势力称臣归附（藩属状态）
+        /// </summary>
+        public bool IsVassalOfAny()
+        {
+            var scenario = Session.Current?.Scenario;
+            if (scenario == null) return false;
+            foreach (var rel in scenario.GetDiplomaticRelationListByFactionID(this.ID))
+            {
+                if (rel.HasVassal && rel.VassalFactionID == this.ID)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 有结盟的必要：双方处于同一强权/霸主威胁圈内（含 2 跳预警），或者自己正受攻击、对方又与自己接壤能来支援
         /// </summary>
         private bool NeedsAllianceWith(Faction other)
         {
             var neighbors = this.GetAdjecentFactions();
             if (neighbors.Contains(other) && this.IsUnderAttack()) return true;
+
+            if (DiplomacyEvaluator.HasCommonStrongerEnemy(this, other)) return true;
 
             var otherNeighbors = other.GetAdjecentFactions();
             foreach (var f in neighbors)
@@ -6493,7 +6633,10 @@ namespace GameObjects
                     }
                 }
             }
-            if (encircleList.Count >= 3 && (!simulate || encircleList.Count >= 6))
+            var dipCfg = FactionScaleHelper.Diplomacy;
+            bool isHegemonTarget = dipCfg.Enabled && target != null && target.ArchitectureCount >= dipCfg.HegemonMinArchs;
+            int minSimulate = isHegemonTarget ? Math.Max(3, dipCfg.HegemonEncircleMinFactions) : 6;
+            if (encircleList.Count >= 3 && (!simulate || encircleList.Count >= minSimulate))
             {
                 return encircleList;
             }
@@ -6509,7 +6652,7 @@ namespace GameObjects
 
             if (encircleList == null || encircleList.Count == 0) return;
 
-            Session.MainGame.mainGameScreen.xianshishijiantupian(this.Leader, this.Leader.Name, TextMessageKind.EncircleDiplomaticRelation, "EncircleDiplomaticRelation", "EncircleDiplomaticRelation.jpg", "EncircleDiplomaticRelation", target.Name, true);
+            Session.MainGame?.mainGameScreen?.xianshishijiantupian(this.Leader, this.Leader.Name, TextMessageKind.EncircleDiplomaticRelation, "EncircleDiplomaticRelation", "EncircleDiplomaticRelation.jpg", "EncircleDiplomaticRelation", target.Name, true);
             foreach (var i in encircleList)
             {
                 foreach (var j in encircleList)
@@ -6529,10 +6672,17 @@ namespace GameObjects
 
         public void Encircle(Architecture encircler, Faction toEncircle)
         {
-            Session.MainGame.mainGameScreen.xianshishijiantupian(Session.Current.Scenario.NeutralPerson, encircler.BelongedFaction.Leader.Name, "DenounceDiplomaticRelation", "DenounceDiplomaticRelation.jpg", "DenounceDiplomaticRelation", toEncircle.Name, true);
+            var dipCfg = FactionScaleHelper.Diplomacy;
+            bool againstHegemon = dipCfg.Enabled && toEncircle != null && toEncircle.ArchitectureCount >= dipCfg.HegemonMinArchs
+                && encircler?.BelongedFaction != null && encircler.BelongedFaction.ArchitectureCount < dipCfg.HegemonMinArchs;
+            int fee = againstHegemon
+                ? Math.Min(DiplomacyEvaluator.DenounceFee, Math.Max(15000, dipCfg.SmallEncircleMinFund))
+                : DiplomacyEvaluator.DenounceFee;
 
-            if (encircler.Fund < DiplomacyEvaluator.DenounceFee) return;
-            encircler.Fund -= DiplomacyEvaluator.DenounceFee;
+            if (encircler == null || encircler.Fund < fee) return;
+            encircler.Fund -= fee;
+
+            Session.MainGame?.mainGameScreen?.xianshishijiantupian(Session.Current.Scenario.NeutralPerson, encircler.BelongedFaction.Leader.Name, "DenounceDiplomaticRelation", "DenounceDiplomaticRelation.jpg", "DenounceDiplomaticRelation", toEncircle.Name, true);
 
             int relation = Session.Current.Scenario.GetDiplomaticRelation(ID, toEncircle.ID);
 
@@ -8403,6 +8553,9 @@ namespace GameObjects
 
         [DataMember]
         public int guanjue { get; set; }
+
+        [DataMember]
+        public int RebellionCooldownMonths { get; set; }
 
         [DataMember]
         public bool IsAlien { get; set; }

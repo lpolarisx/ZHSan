@@ -4646,6 +4646,7 @@ namespace GameObjects
 
             DiplomacyTreatyHelper.SettleMonthlyTreaties(this);
             ResourceTradeHelper.SettleMonthlyTrade(this);
+            FactionRebellionHelper.ProcessMonthlyRebellions(this);
 
             foreach (var faction in StaticMethods.GetRandomList(Factions.Values.ToList()))
             {
@@ -6779,7 +6780,7 @@ namespace GameObjects
             }
         }
 
-        private long GetDiplomaticRelationKey(int factionId1, int factionId2)
+        internal long GetDiplomaticRelationKey(int factionId1, int factionId2)
         {
             int x = Math.Max(factionId1, factionId2);
             int y = Math.Min(factionId1, factionId2);

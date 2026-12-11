@@ -172,4 +172,9 @@ public class FactionConfig : BaseConfig
     /// 玩家可选开关：是否按月/年自动推举并补任空缺大城主官（不覆盖手动已任命人选）
     /// </summary>
     public bool AutoAppointCityOffices { get; set; }
+
+    /// <summary>
+    /// 势力发生内部反叛后的整肃冷却月数（避免同一势力短期连续碎裂）
+    /// </summary>
+    public int RebellionCooldownMonths { get; set; }
 }
