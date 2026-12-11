@@ -834,7 +834,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 }
             }
 
-            // 建造条件（逐条检查当前城池是否满足）
+            // 建造条件（逐条检查当前城池是否满足，完全由 CommonData 条件配置驱动）
             AddConditions(this.detailPanel, "建造条件", this.EvaluateConditions(level.Conditions), textWidth);
 
             // 底部提示与按钮状态

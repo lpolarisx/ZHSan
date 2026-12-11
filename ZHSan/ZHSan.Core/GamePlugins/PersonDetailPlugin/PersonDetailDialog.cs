@@ -340,6 +340,10 @@ namespace PersonDetailPlugin
             row.Widgets.Add(CreateInfoRow("工作", p.WorkKindString, TextPrimary, cellWidth));
             row.Widgets.Add(CreateInfoRow("忠诚", p.BelongedFaction == null ? "----" : p.Loyalty.ToString(), TextPrimary, cellWidth));
             info.Widgets.Add(row);
+            if (!string.IsNullOrEmpty(p.LocalOfficeTitle))
+            {
+                info.Widgets.Add(CreateInfoRow("实权地官", p.LocalOfficeTitle, Gold, LeftInnerWidth));
+            }
             info.Widgets.Add(this.CreateStatusRow());
             column.Widgets.Add(info);
             column.Widgets.Add(CreateSpacer(LeftGap));

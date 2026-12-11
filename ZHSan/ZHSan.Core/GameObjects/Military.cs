@@ -564,7 +564,7 @@ namespace GameObjects
         }
 
         /// <summary>
-        /// 驻城常态月耗粮（标准野外月耗粮的 25%，不随每回合天数波动；运输兵与无耗粮兵种不计）
+        /// 驻城常态月耗粮（统一按野外月耗粮 25% 计算，完全由 CommonData 的 FoodPerSoldier 自然拉开精锐与常规兵差距）
         /// </summary>
         public int GarrisonFoodCostPerMonth
         {
@@ -577,7 +577,7 @@ namespace GameObjects
         }
 
         /// <summary>
-        /// 驻城常态月军饷（基础兵员饷 + 高阶兵种装备维持，运输兵与无耗兵种不计）
+        /// 驻城常态月军饷（连续平滑公式：完全由兵种配置的兵力、造价 CreateCost 与耗粮 FoodPerSoldier 驱动，无 Merit 硬编码分档）
         /// </summary>
         public int GarrisonFundCostPerMonth
         {
@@ -586,7 +586,11 @@ namespace GameObjects
                 if (IsTransport || Kind == null || TotalQuantity <= 0) return 0;
                 if (Kind.FoodPerSoldier <= 0 && Kind.CreateCost <= 0) return 0;
                 double fillRatio = (double)TotalQuantity / Math.Max(1, Kind.MaxScale);
-                return Math.Max(1, (int)Math.Round(TotalQuantity * 0.10 + Kind.CreateCost * 0.06 * fillRatio));
+                double basePay = TotalQuantity * 0.08;
+                double equipCost = (Math.Min(Kind.CreateCost, 20000) * 0.12 + Math.Max(0, Kind.CreateCost - 20000) * 0.04) * fillRatio;
+                double rationWeight = Math.Clamp(Kind.FoodPerSoldier - 2.0, 0.0, 18.0);
+                double eliteRationPay = rationWeight * TotalQuantity * 0.03;
+                return Math.Max(1, (int)Math.Round(basePay + equipCost + eliteRationPay));
             }
         }
 

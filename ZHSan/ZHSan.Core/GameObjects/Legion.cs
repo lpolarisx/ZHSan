@@ -49,6 +49,11 @@ namespace GameObjects
 
         public Architecture WillArchitecture;
 
+        // 军团集结同步进军运行态（不序列化）
+        public int RallyWaitTurns;
+        public bool AssaultCommitted;
+        private bool rallyWaitingThisTurn;
+
         public Legion() {}
 
         public Legion(LegionConfig config)
@@ -116,7 +121,74 @@ namespace GameObjects
         {
             this.CallRouteway();
             this.ResetCoreTroop();
+            this.rallyWaitingThisTurn = false;
             this.TroopAI();
+            if (this.rallyWaitingThisTurn)
+            {
+                this.RallyWaitTurns++;
+            }
+            else if (this.AssaultCommitted)
+            {
+                this.RallyWaitTurns = 0;
+            }
+        }
+
+        /// <summary>
+        /// 判断进攻军团的先头部队是否应在敌城外围短暂集结，等待后续步兵/器械/邻城援军靠拢后再同步压境
+        /// </summary>
+        public bool ShouldTroopWaitForRally(Troop troop)
+        {
+            if (troop == null || troop.Destroyed || troop.IsTransport) return false;
+            if (this.Kind != LegionKind.Offensive || this.WillArchitecture == null || this.BelongedFaction == null) return false;
+            if (this.WillArchitecture.BelongedFaction == this.BelongedFaction) return false;
+            if (this.AssaultCommitted || this.RallyWaitTurns >= 8) return false;
+            if (this.WillArchitecture.Endurance <= 50)
+            {
+                this.AssaultCommitted = true;
+                return false;
+            }
+
+            var combatTroops = new List<Troop>();
+            foreach (var t in this.Troops)
+            {
+                if (t == null || t.Destroyed || t.IsTransport) continue;
+                // 只要军团中已有部队进入交战状态，立即全军投入进攻，避免先头部队干挨打
+                if (t.RecentlyFighting > 0 || t.HasHostileTroopInView())
+                {
+                    this.AssaultCommitted = true;
+                    return false;
+                }
+                combatTroops.Add(t);
+            }
+            if (combatTroops.Count < 2) return false;
+
+            double myDist = Session.Current.Scenario.GetDistance(troop.Position, this.WillArchitecture.ArchitectureArea);
+            // 仅在刚逼近目标城池外围（3.5~7.5 格）时考虑集结；已经贴城或还远在路上的继续行军
+            if (myDist < 3.5 || myDist > 7.5) return false;
+
+            long readyForce = 0;
+            long approachingForce = 0;
+            foreach (var t in combatTroops)
+            {
+                double d = Session.Current.Scenario.GetDistance(t.Position, this.WillArchitecture.ArchitectureArea);
+                if (d <= 8.5)
+                {
+                    readyForce += Math.Max(1, t.FightingForce);
+                }
+                else if (d <= 22.0)
+                {
+                    approachingForce += Math.Max(1, t.FightingForce);
+                }
+            }
+
+            if (approachingForce > 0 && readyForce < (readyForce + approachingForce) * 0.65)
+            {
+                this.rallyWaitingThisTurn = true;
+                return true;
+            }
+
+            this.AssaultCommitted = true;
+            return false;
         }
 
         public void AIWithAuto()

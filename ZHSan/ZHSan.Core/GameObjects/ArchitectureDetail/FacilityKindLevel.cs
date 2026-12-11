@@ -44,7 +44,7 @@ public class FacilityKindLevel : GameObject
     public int FundCost { get; set; }
 
     /// <summary>
-    /// 维持费用
+    /// 维持费用（完全由 CommonData 的 FacilityKindLevels.json 配置驱动）
     /// </summary>
     public int MaintenanceCost { get; set; }
 
@@ -261,6 +261,18 @@ public class FacilityKindLevel : GameObject
     /// </summary>
     public bool IsEconomic => IsProfitable || IsFoodProducing;
 
+    public bool HasInfluenceKind(int kindId)
+    {
+        for (int i = 0; i < Influences.Count; i++)
+        {
+            if (Influences[i]?.Kind != null && Influences[i].Kind.ID == kindId)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>
     /// 是否可增筑
     /// </summary>
@@ -327,7 +339,7 @@ public class FacilityKindLevel : GameObject
         }
         else
         {
-            // 已达建筑上限
+            // 已达建筑上限（完全遵循 CommonData 配置）
             if (facilityKind.ArchitectureLimit < noLimit && facilityKind.ArchitectureLimit <= architecture.GetFacilityKindCount(KindId))
                 return false;
         }

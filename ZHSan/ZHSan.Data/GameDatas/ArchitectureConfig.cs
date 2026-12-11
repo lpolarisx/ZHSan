@@ -157,6 +157,31 @@ public class ArchitectureConfig : BaseConfig
     public int MayorId { get; set; }
 
     /// <summary>
+    /// 文佐Id（固定文职佐官，-1 表示空缺）
+    /// </summary>
+    public int CivilDeputyId { get; set; } = -1;
+
+    /// <summary>
+    /// 文佐在任天数
+    /// </summary>
+    public int CivilDeputyOnDutyDays { get; set; }
+
+    /// <summary>
+    /// 武佐Id（固定武职佐官，-1 表示空缺）
+    /// </summary>
+    public int MilitaryDeputyId { get; set; } = -1;
+
+    /// <summary>
+    /// 武佐在任天数
+    /// </summary>
+    public int MilitaryDeputyOnDutyDays { get; set; }
+
+    /// <summary>
+    /// 上次 AI 官职考评累计天数（用于按季/年慢频评估）
+    /// </summary>
+    public int LastOfficeReviewDay { get; set; }
+
+    /// <summary>
     /// 战时犒赏冷却剩余天数
     /// </summary>
     public int FeastCooldownDays { get; set; }

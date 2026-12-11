@@ -512,9 +512,15 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 string rateText = $"{Math.Round(finalRate * 100, 1):0.#}%";
                 panel.Widgets.Add(CreatePopoverRow($"远疆治政（距都{(int)Math.Round(dist)}格·{rateText}）", FormatExpense(adminCost) + "/月", MyraSkin.TextSecondary, MyraSkin.TextWarning, width));
                 var discounts = new List<string>();
-                if (stateAdmin) discounts.Add("州治-35%");
+                if (stateAdmin)
+                {
+                    a.GetStateControlInfo(a.LocationState?.StateAdmin?.BelongedFaction ?? a.BelongedFaction, out int stOwned, out int stTotal, out float stCtrl);
+                    float stQ = a.LocationState?.StateAdmin?.GetStateGovernorQualityFactor() ?? 1f;
+                    int stPct = (int)Math.Round(Architecture.CityOfficeSettings.StateControl.BaseStateAdminDiscount * stCtrl * stQ * 100);
+                    discounts.Add(stOwned >= stTotal && stTotal > 0 ? $"全州治-{stPct}%" : $"州治-{stPct}%({stOwned}/{stTotal}城)");
+                }
                 if (sameRegion) discounts.Add("同区-20%");
-                if (mayorDiscount > 0.005f) discounts.Add($"县令-{(int)Math.Round(mayorDiscount * 100)}%");
+                if (mayorDiscount > 0.005f) discounts.Add($"地方官-{Math.Round(mayorDiscount * 100):0}%");
                 if (discounts.Count > 0)
                 {
                     panel.Widgets.Add(CreateWrappedLabel("  治政减免：" + string.Join("，", discounts), 12, MyraSkin.TextSecondary, width));
@@ -611,7 +617,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (garrisonFood > 0)
             {
                 AddGarrisonCostBreakdown(panel, foodMilitaries, m => m.GarrisonFoodCostPerMonth, width, maxGroups: 5);
-                panel.Widgets.Add(CreateWrappedLabel("注：驻城耗粮按标准野外月耗粮的 25% 计算（与每回合天数无关）。", 12, MyraSkin.TextSecondary, width));
+                panel.Widgets.Add(CreateWrappedLabel("注：驻城耗粮按野外月耗粮 25% 计（高阶精锐随兵种基础耗粮配置自然递增）。", 12, MyraSkin.TextSecondary, width));
             }
 
             panel.Widgets.Add(CreatePopoverDivider(width));
@@ -657,7 +663,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (Math.Abs(a.RateIncrementOfPopulationDevelop) > 1e-9)
             {
-                AddPdrRow(panel, "设施与特性", a.RateIncrementOfPopulationDevelop, width);
+                double eff = a.EffectiveFacilityPopulationDevelopRate;
+                string label = a.RateIncrementOfPopulationDevelop > eff + 1e-9 ? "设施与特性(边际收敛)" : "设施与特性";
+                AddPdrRow(panel, label, eff, width);
             }
             if (a.RecentlyHit > 0 && !a.DayAvoidInfluenceByBattle)
             {
@@ -675,6 +683,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 panel.Widgets.Add(CreateWrappedLabel("已达人口上限，当前不再增长。", 12, MyraSkin.TextWarning, width));
             }
+            else if (a.PopulationCeiling > 0 && a.Population > a.PopulationCeiling * 0.75)
+            {
+                panel.Widgets.Add(CreateWrappedLabel("人口接近上限（>75%），已触发自然拥挤减速。", 12, MyraSkin.TextWarning, width));
+            }
+            panel.Widgets.Add(CreateWrappedLabel("注：每日增幅以实际人口为主体，避免仅靠扩建上限虚增人口。", 12, MyraSkin.TextSecondary, width));
         }
 
         private void AddIncomeFactorNotes(VerticalStackPanel panel, int width, bool isFood)
@@ -696,14 +709,33 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 panel.Widgets.Add(CreatePopoverRow($"  季节系数（{seasonName}）", $"{(int)Math.Round(seasonRate * 100)}%", MyraSkin.TextSecondary, seasonColor, width, 12));
             }
 
-            string stateEffect = a.StateEffectString;
-            if (stateEffect == "正面")
+            float officeBonus = a.GetCityOfficeOutputBonus(isFood);
+            if (officeBonus > 0.005f)
             {
-                panel.Widgets.Add(CreatePopoverRow("  州治所加成", "+20%", MyraSkin.TextSecondary, MyraSkin.TextFriendly, width, 12));
+                int pct = (int)Math.Round(officeBonus * 100f);
+                panel.Widgets.Add(CreatePopoverRow("  地方官治政产出", $"+{pct}%", MyraSkin.TextSecondary, MyraSkin.TextFriendly, width, 12));
             }
-            else if (stateEffect == "负面")
+
+            float stateDelta = a.GetEffectiveStateIncomeDelta(out int stOwned, out int stTotal, out _, out _, out bool stHostile);
+            if (Math.Abs(stateDelta) > 0.005f)
             {
-                panel.Widgets.Add(CreatePopoverRow("  州治所影响", "-20%", MyraSkin.TextSecondary, MyraSkin.TextHostile, width, 12));
+                int pct = (int)Math.Round(stateDelta * 100f);
+                string label = !stHostile
+                    ? (stOwned >= stTotal && stTotal > 0 ? "  州域一统加成" : $"  州治加成（占{stOwned}/{stTotal}城）")
+                    : $"  敌占州治干扰（敌占{stOwned}/{stTotal}城）";
+                Color c = !stHostile ? MyraSkin.TextFriendly : MyraSkin.TextHostile;
+                panel.Widgets.Add(CreatePopoverRow(label, (pct > 0 ? "+" : "") + pct + "%", MyraSkin.TextSecondary, c, width, 12));
+            }
+
+            a.GetCommanderyControlInfo(a.BelongedFaction, out string cmdName, out int cmdOwned, out int cmdTotal, out float cmdCtrl);
+            if (cmdCtrl > 0.005f)
+            {
+                int pct = (int)Math.Round(Architecture.CityOfficeSettings.StateControl.CommanderyFullIncomeBonus * cmdCtrl * 100f);
+                if (pct > 0)
+                {
+                    string cLabel = cmdOwned >= cmdTotal ? $"  全郡协治（{cmdName}）" : $"  郡域协治（{cmdName}{cmdOwned}/{cmdTotal}）";
+                    panel.Widgets.Add(CreatePopoverRow(cLabel, $"+{pct}%", MyraSkin.TextSecondary, MyraSkin.TextFriendly, width, 12));
+                }
             }
 
             if (a.BelongedFaction != null && a.BelongedFaction.InternalSurplusRate < 0.999f)
@@ -888,6 +920,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 }
             }
 
+            var specTags = this.architecture.GetCitySpecializationTags();
+            if (specTags.Count > 0)
+            {
+                list.Widgets.Add(CreateWrappedLabel("定位：" + string.Join(" · ", specTags), 14, MyraSkin.TextHighlight, textWidth));
+            }
             foreach (var influence in this.architecture.Characteristics.Values)
             {
                 list.Widgets.Add(CreateWrappedLabel("• " + influence.Description, 15, MyraSkin.TextPrimary, textWidth));
@@ -1118,21 +1155,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             int contentWidth = RightInnerWidth - ScrollBarWidth;
             Architecture a = this.architecture;
 
-            AddSectionHeader(content, "政务与人事", contentWidth);
-            var mayorCell = a.Mayor != null
-                ? CreateClickableSummaryCell("县令", a.Mayor.Name + " ›", () =>
-                {
-                    if (this.dragDistance <= DragThreshold)
-                    {
-                        PersonDetailDialog.Show(a.Mayor, false);
-                    }
-                }, contentWidth / SummaryColumns)
-                : CreateSummaryCell("县令", a.MayorName, MyraSkin.TextPrimary, contentWidth / SummaryColumns);
+            AddSectionHeader(content, "地方实权官制", contentWidth);
+            this.BuildCityOfficeSection(content, contentWidth);
 
+            AddSectionHeader(content, "政务与人事", contentWidth);
             AddSummaryGrid(content, contentWidth, new Widget[]
             {
                 CreateSummaryCell("所属军区", a.SectionString, MyraSkin.TextPrimary, contentWidth / SummaryColumns),
-                mayorCell,
+                CreateSummaryCell("内政效率", $"{Math.Round(a.CurrentRateOfInternal * 100):0}%", a.IsMissingRequiredGovernor ? MyraSkin.TextWarning : MyraSkin.TextPrimary, contentWidth / SummaryColumns),
                 CreateSummaryCell("武将数量", a.PersonCount.ToString(), MyraSkin.TextPrimary, contentWidth / SummaryColumns),
                 CreateSummaryCell("待命中", a.IdlingPersonCount.ToString(), MyraSkin.TextPrimary, contentWidth / SummaryColumns),
                 CreateSummaryCell("移动中", a.MovingPersonCount.ToString(), MyraSkin.TextPrimary, contentWidth / SummaryColumns),
@@ -1926,6 +1956,333 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         internal static void ShowEmergencyRepairConfirm(Architecture arch, Action onDone, bool standalone = false)
         {
             ArchitectureActionConfirmDialog.ShowEmergencyRepair(arch, onDone, standalone);
+        }
+
+        private void BuildCityOfficeSection(VerticalStackPanel content, int contentWidth)
+        {
+            Architecture a = this.architecture;
+            if (a.OfficeTier < 0)
+            {
+                content.Widgets.Add(CreateWrappedLabel("军营据点不设地方实权官。", 13, MyraSkin.TextSecondary, contentWidth));
+                return;
+            }
+
+            bool canManage = this.CanOperateFacility && a.BelongedFaction != null && a.BelongedFaction.Leader?.BelongedCaptive == null;
+
+            // 主官行
+            string govRole = $"{a.GovernorOfficeTitle}（主官）";
+            string govHolderText = a.Mayor != null
+                ? $"{a.Mayor.Name}（在任{a.MayorOnDutyDays}天）"
+                : (a.IsMonarchInCity ? $"{a.BelongedFaction.Leader.Name}（君主亲政）" : (a.RequiresGovernor ? "空缺（大城需主官）" : "空缺（小城可选）"));
+            Color govColor = a.Mayor != null
+                ? MyraSkin.TextHighlight
+                : (a.IsMonarchInCity ? MyraSkin.TextFriendly : (a.IsMissingRequiredGovernor ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
+
+            content.Widgets.Add(CreateOfficeSlotRow(
+                govRole,
+                govHolderText,
+                govColor,
+                a.Mayor ?? (a.IsMonarchInCity ? a.BelongedFaction.Leader : null),
+                canManage,
+                canAppoint: canManage && a.GetMayorCandicates().Count > 0,
+                canRecall: canManage && a.Mayor != null,
+                onAppoint: () => ShowCityOfficePicker(
+                    title: $"任命{a.Name}{a.GovernorOfficeTitle}",
+                    subtitle: "按岗位适配度排序（主官可享内政/治政/主场与每月五维培养成长）",
+                    candidates: a.GetAIMayorCandicates(),
+                    onSelect: p =>
+                    {
+                        a.Mayor = p;
+                        a.AppointMayor(p);
+                        a.LastOfficeReviewDay = Session.Current.Scenario.Date.DayIndex;
+                        this.RebuildContent();
+                    }),
+                onRecall: () =>
+                {
+                    a.RecallMayor();
+                    this.RebuildContent();
+                },
+                contentWidth));
+
+            // 固定文佐槽位
+            if (a.HasCivilDeputySlot)
+            {
+                string cRole = $"文佐 · {a.CivilDeputyOfficeTitle}";
+                string cText = a.CivilDeputy != null
+                    ? $"{a.CivilDeputy.Name}（在任{a.CivilDeputyOnDutyDays}天）"
+                    : "空缺（可选 · 管内政财粮）";
+                Color cColor = a.CivilDeputy != null ? MyraSkin.TextFriendly : MyraSkin.TextSecondary;
+                content.Widgets.Add(CreateOfficeSlotRow(
+                    cRole,
+                    cText,
+                    cColor,
+                    a.CivilDeputy,
+                    canManage,
+                    canAppoint: canManage && a.GetCivilDeputyCandidates().Count > 0,
+                    canRecall: canManage && a.CivilDeputy != null,
+                    onAppoint: () => ShowCityOfficePicker(
+                        title: $"任命{a.Name}{cRole}",
+                        subtitle: "固定文佐：加成内政开发、粮钱产出、远疆治政并培养政/智/魅",
+                        candidates: a.GetCivilDeputyCandidates(),
+                        onSelect: p =>
+                        {
+                            a.AppointCivilDeputy(p);
+                            this.RebuildContent();
+                        }),
+                    onRecall: () =>
+                    {
+                        a.RecallCivilDeputy();
+                        this.RebuildContent();
+                    },
+                    contentWidth));
+            }
+
+            // 固定武佐槽位
+            if (a.HasMilitaryDeputySlot)
+            {
+                string mRole = $"武佐 · {a.MilitaryDeputyOfficeTitle}";
+                string mText = a.MilitaryDeputy != null
+                    ? $"{a.MilitaryDeputy.Name}（在任{a.MilitaryDeputyOnDutyDays}天）"
+                    : "空缺（可选 · 管练兵城防）";
+                Color mColor = a.MilitaryDeputy != null ? MyraSkin.TextFriendly : MyraSkin.TextSecondary;
+                content.Widgets.Add(CreateOfficeSlotRow(
+                    mRole,
+                    mText,
+                    mColor,
+                    a.MilitaryDeputy,
+                    canManage,
+                    canAppoint: canManage && a.GetMilitaryDeputyCandidates().Count > 0,
+                    canRecall: canManage && a.MilitaryDeputy != null,
+                    onAppoint: () => ShowCityOfficePicker(
+                        title: $"任命{a.Name}{mRole}",
+                        subtitle: "固定武佐：加成练兵速度、城防修筑、主场守城光环并培养统/武",
+                        candidates: a.GetMilitaryDeputyCandidates(),
+                        onSelect: p =>
+                        {
+                            a.AppointMilitaryDeputy(p);
+                            this.RebuildContent();
+                        }),
+                    onRecall: () =>
+                    {
+                        a.RecallMilitaryDeputy();
+                        this.RebuildContent();
+                    },
+                    contentWidth));
+            }
+
+            // 官制与州郡掌控状态说明
+            Color statusColor = a.IsMissingRequiredGovernor ? MyraSkin.TextHostile : MyraSkin.TextSecondary;
+            content.Widgets.Add(CreateWrappedLabel(a.GetOfficeStatusSummary(), 13, statusColor, contentWidth));
+
+            if (a.BelongedFaction != null && a.LocationState != null)
+            {
+                a.GetStateControlInfo(a.BelongedFaction, out int stOwned, out int stTotal, out float stCtrl);
+                if (stTotal > 0)
+                {
+                    int stEffPct = (int)Math.Round(stCtrl * 100);
+                    string stLine = stOwned >= stTotal
+                        ? $"{a.LocationState.Name}掌控：{stOwned}/{stTotal}城（全州一统，州治与州牧光环100%生效）"
+                        : $"{a.LocationState.Name}掌控：{stOwned}/{stTotal}城（分裂折扣，州加成仅生效{stEffPct}%；平定全州解锁100%）";
+                    a.GetCommanderyControlInfo(a.BelongedFaction, out string cmdName, out int cmdOwned, out int cmdTotal, out float cmdCtrl);
+                    if (cmdTotal >= 2)
+                    {
+                        stLine += $"；{cmdName}{cmdOwned}/{cmdTotal}城" + (cmdOwned >= cmdTotal ? "（全郡协治满效）" : $"（协治{(int)Math.Round(cmdCtrl * 100)}%）");
+                    }
+                    content.Widgets.Add(CreateWrappedLabel(stLine, 12, stOwned >= stTotal ? MyraSkin.TextFriendly : MyraSkin.TextSecondary, contentWidth));
+                }
+            }
+
+            // 玩家一键减负工具条
+            if (canManage && a.BelongedFaction != null)
+            {
+                var actionRow = new HorizontalStackPanel
+                {
+                    Spacing = 10,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Button fillAllBtn = MyraSkin.CreateButton("一键补任大城主官", 148, out Label fillLbl);
+                fillLbl.TextColor = MyraSkin.TextHighlight;
+                fillAllBtn.Click += (sender, args) =>
+                {
+                    a.BelongedFaction.AutoFillVacantLargeCityGovernors();
+                    this.RebuildContent();
+                };
+                actionRow.Widgets.Add(fillAllBtn);
+
+                bool autoOn = a.BelongedFaction.AutoAppointCityOffices;
+                Button autoBtn = MyraSkin.CreateButton(autoOn ? "自动补任大城：开" : "自动补任大城：关", 148, out Label autoLbl);
+                autoLbl.TextColor = autoOn ? MyraSkin.TextFriendly : MyraSkin.TextSecondary;
+                autoBtn.Click += (sender, args) =>
+                {
+                    a.BelongedFaction.AutoAppointCityOffices = !a.BelongedFaction.AutoAppointCityOffices;
+                    if (a.BelongedFaction.AutoAppointCityOffices)
+                    {
+                        a.BelongedFaction.AutoFillVacantLargeCityGovernors();
+                    }
+                    this.RebuildContent();
+                };
+                actionRow.Widgets.Add(autoBtn);
+                content.Widgets.Add(actionRow);
+            }
+        }
+
+        private Widget CreateOfficeSlotRow(
+            string roleTitle,
+            string holderText,
+            Color holderColor,
+            Person incumbent,
+            bool showButtons,
+            bool canAppoint,
+            bool canRecall,
+            Action onAppoint,
+            Action onRecall,
+            int width)
+        {
+            var row = new Panel
+            {
+                Width = width,
+                Height = 36,
+                Padding = new Thickness(10, 4, 10, 4),
+                Background = new SolidBrush(MyraSkin.ListRowColor)
+            };
+
+            var left = new HorizontalStackPanel
+            {
+                Spacing = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            Label roleLbl = CreateLabel(roleTitle, 14, MyraSkin.TextTitle, HorizontalAlignment.Left);
+            roleLbl.Width = 138;
+            roleLbl.VerticalAlignment = VerticalAlignment.Center;
+            left.Widgets.Add(roleLbl);
+
+            Label holderLbl = CreateLabel(incumbent != null ? holderText + " ›" : holderText, 14, holderColor, HorizontalAlignment.Left);
+            holderLbl.VerticalAlignment = VerticalAlignment.Center;
+            if (incumbent != null)
+            {
+                holderLbl.TouchUp += (s, e) =>
+                {
+                    if (this.dragDistance <= DragThreshold)
+                    {
+                        PersonDetailDialog.Show(incumbent, false);
+                    }
+                };
+            }
+            left.Widgets.Add(holderLbl);
+            row.Widgets.Add(left);
+
+            if (showButtons)
+            {
+                var right = new HorizontalStackPanel
+                {
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Right
+                };
+                Button appBtn = MyraSkin.CreateButton(incumbent != null ? "更换" : "任命", 64, out Label appLbl);
+                appBtn.Enabled = canAppoint;
+                appLbl.TextColor = canAppoint ? MyraSkin.TextHighlight : MyraSkin.TextSecondary;
+                appBtn.Click += (s, e) => onAppoint?.Invoke();
+                right.Widgets.Add(appBtn);
+
+                if (canRecall)
+                {
+                    Button recBtn = MyraSkin.CreateButton("罢免", 64, out Label recLbl);
+                    recLbl.TextColor = MyraSkin.TextWarning;
+                    recBtn.Click += (s, e) => onRecall?.Invoke();
+                    right.Widgets.Add(recBtn);
+                }
+                row.Widgets.Add(right);
+            }
+
+            return row;
+        }
+
+        private static void ShowCityOfficePicker(string title, string subtitle, List<Person> candidates, Action<Person> onSelect)
+        {
+            if (candidates == null || candidates.Count == 0) return;
+
+            bool closed = false;
+            Action<Action> closeWith = afterClose =>
+            {
+                if (closed) return;
+                closed = true;
+                MyraUI.Close(() => afterClose?.Invoke());
+            };
+
+            const int dialogWidth = 560;
+            const int innerWidth = dialogWidth - 48;
+
+            var dialog = new VerticalStackPanel
+            {
+                Width = dialogWidth,
+                Padding = new Thickness(24, 12, 24, 20),
+                Spacing = 10,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = MyraSkin.PanelBackground
+            };
+
+            dialog.Widgets.Add(CreateLabel(title, 20, MyraSkin.TextTitle, HorizontalAlignment.Center));
+            dialog.Widgets.Add(CreateWrappedLabel(subtitle, 13, MyraSkin.TextSecondary, innerWidth));
+
+            var listStack = new VerticalStackPanel
+            {
+                Spacing = 6,
+                Width = innerWidth - 16
+            };
+
+            foreach (var p in candidates)
+            {
+                Person captured = p;
+                var itemPanel = new Panel
+                {
+                    Width = innerWidth - 16,
+                    Height = 40,
+                    Padding = new Thickness(10, 4, 10, 4),
+                    Background = new SolidBrush(MyraSkin.ListRowColor)
+                };
+
+                int rankLv = Architecture.GetPersonOfficialRankLevel(captured);
+                string rankText = rankLv > 0 ? $"{rankLv}阶" : "白身";
+                string localNow = string.IsNullOrEmpty(captured.LocalOfficeTitle) ? "" : $" [{captured.LocalOfficeTitle}]";
+                string info = $"{captured.Name}（{rankText}{localNow}）  政{captured.Politics} 智{captured.Intelligence} 魅{captured.Glamour} 统{captured.Command} 武{captured.Strength}";
+
+                Label infoLbl = CreateLabel(info, 13, MyraSkin.TextPrimary, HorizontalAlignment.Left);
+                infoLbl.VerticalAlignment = VerticalAlignment.Center;
+                itemPanel.Widgets.Add(infoLbl);
+
+                Button pickBtn = MyraSkin.CreateButton("任用", 62, out Label pickLbl);
+                pickLbl.TextColor = MyraSkin.TextHighlight;
+                pickBtn.HorizontalAlignment = HorizontalAlignment.Right;
+                pickBtn.VerticalAlignment = VerticalAlignment.Center;
+                pickBtn.Click += (s, e) => closeWith(() => onSelect?.Invoke(captured));
+                itemPanel.Widgets.Add(pickBtn);
+
+                listStack.Widgets.Add(itemPanel);
+            }
+
+            var scroll = new ScrollViewer
+            {
+                Width = innerWidth,
+                Height = Math.Min(360, Math.Max(140, candidates.Count * 46 + 8)),
+                ShowHorizontalScrollBar = false,
+                Content = listStack
+            };
+            dialog.Widgets.Add(scroll);
+
+            Button cancelBtn = MyraSkin.CreateButton("取消", 120, out _);
+            cancelBtn.HorizontalAlignment = HorizontalAlignment.Center;
+            cancelBtn.Click += (s, e) => closeWith(null);
+            dialog.Widgets.Add(cancelBtn);
+
+            var overlay = new Panel
+            {
+                Background = new SolidBrush(new Color(0, 0, 0, 145))
+            };
+            overlay.Widgets.Add(dialog);
+            MyraUI.Show(overlay, () => closeWith(null));
         }
 
         internal static string GetTypeName(FacilityType type)

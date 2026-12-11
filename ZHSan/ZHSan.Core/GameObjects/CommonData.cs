@@ -230,6 +230,11 @@ namespace GameObjects
         /// </summary>
         public ProvinceMapConfig ProvinceMapConfig { get; set; }
 
+        /// <summary>
+        /// 城池实权地方官制配置（CommonData.dat 内 CityOffices.json，缺失时使用内置默认）
+        /// </summary>
+        public CityOfficeConfig CityOfficeConfig { get; set; } = CityOfficeConfig.CreateDefault();
+
         public CommonData Clone()
         {
             var commonData = this.MemberwiseClone() as CommonData;
@@ -318,6 +323,13 @@ namespace GameObjects
                     provinceMapConfig = baseArchive.Load<ProvinceMapConfig>("Provinces.json");
                 }
                 provinceMapConfig ??= LoadDefaultProvinceMapConfig();
+                var cityOfficeConfig = archive.Load<CityOfficeConfig>("CityOffices.json");
+                if (cityOfficeConfig == null && path != "Content/Data/Common/CommonData.dat" && Platform.Current.FileExists("Content/Data/Common/CommonData.dat"))
+                {
+                    using var baseArchive = GameDataArchive.OpenRead("Content/Data/Common/CommonData.dat");
+                    cityOfficeConfig = baseArchive.Load<CityOfficeConfig>("CityOffices.json");
+                }
+                cityOfficeConfig ??= CityOfficeConfig.CreateDefault();
 
                 Current.AllTerrainDetails = terrainDetails.Select(x => new TerrainDetail(x)).ToDictionary(x => x.ID);
                 Current.AllCombatMethods = combatMethods.Select(x => new CombatMethod(x)).ToDictionary(x => x.ID);
@@ -361,6 +373,7 @@ namespace GameObjects
                 Current.AllStatusEffects = statusEffects.Select(x => new StatusEffect(x)).ToDictionary(x => x.ID);
                 Current.AllResourceKinds = resourceKinds.Select(x => new ResourceKind(x)).ToDictionary(x => x.ID);
                 Current.ProvinceMapConfig = provinceMapConfig;
+                Current.CityOfficeConfig = cityOfficeConfig;
 
                 GameScenario.ProcessCommonData(Current);
 

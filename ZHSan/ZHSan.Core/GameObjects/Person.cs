@@ -6220,9 +6220,13 @@ namespace GameObjects
                 {
                     this.WorkKind = ArchitectureWorkKind.无;
 
-                    if (this.BelongedArchitecture != null && this.BelongedArchitecture.Mayor == this)
+                    if (this.BelongedArchitecture != null)
                     {
-                        this.BelongedArchitecture.Mayor = null;
+                        if (this.BelongedArchitecture.Mayor == this)
+                        {
+                            this.BelongedArchitecture.Mayor = null;
+                        }
+                        this.BelongedArchitecture.ClearOfficerFromDeputies(this);
                     }
 
                     if (this.BelongedFaction != null)
@@ -7878,28 +7882,44 @@ namespace GameObjects
                         }
                         v += Person.GetIdealAttraction(this.BelongedFaction.Leader, this, 0.5f);
                     }
-                    if (this.BelongedArchitecture != null && this.BelongedArchitecture.Mayor != null)
+                    if (this.BelongedArchitecture != null)
                     {
-                        if (this.BelongedArchitecture.Mayor.Status == PersonStatus.Captive)
+                        if (this.BelongedArchitecture.Mayor != null)
                         {
-                            v -= 5 + (4 - this.PersonalLoyalty) / 2;
+                            if (this.BelongedArchitecture.Mayor.Status == PersonStatus.Captive)
+                            {
+                                v -= 5 + (4 - this.PersonalLoyalty) / 2;
+                            }
+                            else
+                            {
+                                v += (int)((this.BelongedArchitecture.Mayor.Glamour - 50) / 50.0f * 5 * this.BelongedArchitecture.GovernorOnDutyFactor);
+                            }
                         }
-                        else
+                        else if (this.BelongedArchitecture.IsMissingRequiredGovernor)
                         {
-                            v += (int)((this.BelongedArchitecture.Mayor.Glamour - 50) / 50 * 5 * Math.Min(1, this.BelongedArchitecture.MayorOnDutyDays / 90.0f));
+                            v -= this.BelongedArchitecture.OfficeTierConfig.NoGovernorLoyaltyPenalty;
                         }
 
-                    }
-                    else
-                    {
-                        v -= 3;
+                        this.BelongedArchitecture.GetStateGovernorAura(out _, out _, out int stateLoyaltyAura, out _);
+                        v += stateLoyaltyAura;
                     }
 
                     v += this.MaxTreasureValue / 4.0f;
 
-                    if (this.BelongedArchitecture.Mayor == this)
+                    if (this.BelongedArchitecture != null)
                     {
-                        v += this.Ambition * 3;
+                        if (this.BelongedArchitecture.Mayor == this)
+                        {
+                            v += this.Ambition * 3;
+                        }
+                        else if (this.BelongedArchitecture.CivilDeputy == this)
+                        {
+                            v += (int)Math.Round(this.Ambition * Architecture.CityOfficeSettings.CivilDeputy.AmbitionLoyaltyMultiplier);
+                        }
+                        else if (this.BelongedArchitecture.MilitaryDeputy == this)
+                        {
+                            v += (int)Math.Round(this.Ambition * Architecture.CityOfficeSettings.MilitaryDeputy.AmbitionLoyaltyMultiplier);
+                        }
                     }
 
                     if (this.PersonalLoyalty >= 2 && this.BelongedFaction.IsAlien)
@@ -11139,6 +11159,11 @@ namespace GameObjects
         
         public string TrainPolicyString => (Trainable ? TrainPolicy?.Name : null) ?? "----";
 
+        /// <summary>
+        /// 当前担任的地方实权官职头衔（如“长安都尹”“许昌太守”“洛阳别驾”；未任地方官则为空串）
+        /// </summary>
+        public string LocalOfficeTitle => (LocationArchitecture ?? BelongedArchitecture)?.GetLocalOfficeTitleForPerson(this) ?? "";
+
         public int Salary
         {
             get
@@ -11151,10 +11176,10 @@ namespace GameObjects
                 // 白身基础俸禄（生活津贴）
                 int salary = Math.Max(20, Session.Parameters.OfficerBaseSalary * 2);
 
-                // 担任城池太守的职务津贴
-                if (LocationArchitecture?.Mayor == this)
+                // 担任城池实权地方官（主官/文武佐官）的职务津贴（按城池级别配置）
+                if (LocationArchitecture != null)
                 {
-                    salary += 30;
+                    salary += LocationArchitecture.GetOfficeSalaryAllowance(this);
                 }
 
                 // 俸禄严格与所任官职/爵位/女官匹配，个人称号与合称不计月俸

@@ -1762,13 +1762,30 @@ namespace GameObjects
 
         private static int GetOfficialCandidateScore(Person person, Title title)
         {
+            int kinTier = Architecture.GetMonarchKinshipTier(person, person?.BelongedFaction);
+            var rot = Architecture.CityOfficeSettings.AIRotation;
+
             if (title.KindId == Title.MilitaryOfficialKindId)
             {
-                return person.OfficerMerit + person.Command * 40 + person.Strength * 30 + person.Intelligence * 10;
+                // 朝廷武官实职以核心能力与功绩为主，确保能力优秀的大将稳居高位
+                int meritPart = Math.Min(person.OfficerMerit, 60000);
+                int kinNudge = kinTier >= 2 ? 1500 : (kinTier == 1 ? 600 : 0);
+                return meritPart + person.Command * 130 + person.Strength * 95 + person.Intelligence * 40 + kinNudge;
             }
             if (title.KindId == Title.CivilOfficialKindId)
             {
-                return person.OfficerMerit + person.Politics * 40 + person.Intelligence * 30 + person.Glamour * 15;
+                // 朝廷文官实职以核心能力与功绩为主，确保能臣干吏长期居高阶实权
+                int meritPart = Math.Min(person.OfficerMerit, 60000);
+                int kinNudge = kinTier >= 2 ? 1500 : (kinTier == 1 ? 600 : 0);
+                return meritPart + person.Politics * 130 + person.Intelligence * 95 + person.Glamour * 50 + kinNudge;
+            }
+            if (title.IsPeerage)
+            {
+                // 爵位封赏（侯/公/王）兼顾功勋能力与宗室亲信，使皇室宗亲/结义故旧亦多享显爵
+                int peerageKinBonus = kinTier >= 2
+                    ? rot.PeerageDirectKinScoreBonus
+                    : (kinTier == 1 ? rot.PeerageClanOrCloseScoreBonus : 0);
+                return person.OfficerMerit + person.Reputation / 2 + person.AbilitySum * 25 + peerageKinBonus;
             }
             return person.OfficerMerit + person.Reputation / 2 + person.AbilitySum * 15;
         }
@@ -2841,6 +2858,13 @@ namespace GameObjects
                     architecture.CheckIsFrontLine();
                 }
                 architecture.GenerateAllAILinkNodes(2);
+            }
+            foreach (var architecture in architectures)
+            {
+                if (architecture.BelongedFaction != null)
+                {
+                    architecture.CheckIsPotentialFrontLine();
+                }
             }
 
             /*foreach (Architecture a in this.Architectures)

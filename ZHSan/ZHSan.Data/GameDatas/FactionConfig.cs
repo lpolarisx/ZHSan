@@ -167,4 +167,9 @@ public class FactionConfig : BaseConfig
     public int ThirdTierXResidue { get; set; }
 
     public int ThirdTierYResidue { get; set; }
+
+    /// <summary>
+    /// 玩家可选开关：是否按月/年自动推举并补任空缺大城主官（不覆盖手动已任命人选）
+    /// </summary>
+    public bool AutoAppointCityOffices { get; set; }
 }

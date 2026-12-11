@@ -332,7 +332,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<Architecture, int>("武将", 44, x => x.PersonCount, 3),
                     Col<Architecture, int>("移动中", 56, x => x.MovingPersonCount, 3),
                     Col<Architecture, int>("在野", 44, x => x.NoFactionPersonCount, 4),
-                    Col<Architecture, string>("县令", 80, x => x.MayorName, 5)),
+                    Col<Architecture, string>("主官", 110, x => x.Mayor != null ? $"{x.GovernorOfficeTitle}·{x.MayorName}" : (x.IsMonarchInCity ? "君主亲政" : "----"), 5)),
                 View("资源", name, nameWidth,
                     Col<Architecture, string>("势力", 80, x => x.FactionString),
                     Col<Architecture, int>("人口", 80, x => x.Population, 2),

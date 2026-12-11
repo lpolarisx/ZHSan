@@ -1702,15 +1702,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
         }
 
-        private void FrameFunction_Architecture_AppointMayor()  //太守
+        private void FrameFunction_Architecture_AppointMayor()  //地方主官
         {
             this.CurrentPerson = Session.MainGame.mainGameScreen.Plugins.TabListPlugin.SelectedItem as Person;
             if (this.CurrentPerson != null)
             {
-                this.CurrentArchitecture.MayorID = this.CurrentPerson.ID;
-                this.CurrentArchitecture.MayorOnDutyDays = 0;
+                this.CurrentArchitecture.Mayor = this.CurrentPerson;
                 this.CurrentArchitecture.AppointMayor(this.CurrentPerson);
-               
+                this.CurrentArchitecture.LastOfficeReviewDay = Session.Current.Scenario.Date.DayIndex;
             }
         }
 

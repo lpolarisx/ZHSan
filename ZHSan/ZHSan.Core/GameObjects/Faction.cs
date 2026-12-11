@@ -228,6 +228,114 @@ namespace GameObjects
 
         public Technique PlanTechnique;
         public Architecture PlanTechniqueArchitecture;
+        public Architecture PlanExpandArchitecture;
+
+        /// <summary>
+        /// 当前战略主攻/重点交战敌对势力（不序列化，每回合刷新）
+        /// </summary>
+        public Faction MainEnemyFaction;
+
+        public void RefreshMainEnemyFaction()
+        {
+            if (IsAlien || Session.Current.Scenario.IsPlayer(this) || ArchitectureCount == 0)
+            {
+                MainEnemyFaction = null;
+                return;
+            }
+
+            var borderStats = new Dictionary<Faction, (int frontCount, int enemyScale, bool attackedUs, bool holdsNearbyCore)>();
+            foreach (var arch in Architectures)
+            {
+                if (arch == null || arch.Abandoned) continue;
+                foreach (var node in arch.AIAllLinkNodes.Values)
+                {
+                    if (node.Level > 2) break;
+                    var enemyArch = node.A;
+                    var enemyFac = enemyArch?.BelongedFaction;
+                    if (enemyFac == null || enemyFac == this || enemyFac.Destroyed || this.IsFriendly(enemyFac)) continue;
+
+                    borderStats.TryGetValue(enemyFac, out var stat);
+                    if (node.Level == 1)
+                    {
+                        stat.frontCount++;
+                        stat.enemyScale += enemyArch.ArmyScale;
+                        if (arch.RecentlyAttacked > 0 || arch.HasHostileTroopsInView())
+                        {
+                            stat.attackedUs = true;
+                        }
+                    }
+                    if (enemyArch.IsRegionCore)
+                    {
+                        stat.holdsNearbyCore = true;
+                    }
+                    borderStats[enemyFac] = stat;
+                }
+            }
+
+            if (borderStats.Count == 0)
+            {
+                MainEnemyFaction = null;
+                return;
+            }
+
+            bool attackedByMajor = false;
+            foreach (var kv in borderStats)
+            {
+                if ((kv.Value.attackedUs || IsAttackedBy(kv.Key)) && (kv.Key.Power >= this.Power * 0.5 || Session.Current.Scenario.IsPlayer(kv.Key)))
+                {
+                    attackedByMajor = true;
+                    break;
+                }
+            }
+
+            Faction bestEnemy = null;
+            long bestScore = long.MinValue;
+            foreach (var kv in borderStats)
+            {
+                var enemy = kv.Key;
+                var st = kv.Value;
+                if (st.frontCount <= 0) continue;
+
+                long score = Math.Min(3200, st.frontCount * 400L) + st.enemyScale * 3L;
+                if (st.attackedUs || IsAttackedBy(enemy)) score += 4000;
+                if (HasJointCampaignAgainst(enemy)) score += 2500;
+                if (st.holdsNearbyCore) score += 1800;
+                if (Session.Current.Scenario.IsPlayer(enemy) && enemy.Power >= this.Power * 0.5) score += 1500;
+                if (!attackedByMajor && enemy.ArchitectureCount <= 4 && enemy.Power < this.Power * 0.4) score += 1200;
+                if (enemy == MainEnemyFaction) score += 800; // 保持战略连续性，避免频繁摇摆
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestEnemy = enemy;
+                }
+            }
+
+            MainEnemyFaction = bestEnemy;
+        }
+
+        public bool BordersFaction(Architecture arch, Faction target)
+        {
+            if (arch == null || target == null) return false;
+            foreach (var node in arch.AIAllLinkNodes.Values)
+            {
+                if (node.Level > 1) break;
+                if (node.A?.BelongedFaction == target) return true;
+            }
+            return false;
+        }
+
+        public bool HasActiveWarFrontline()
+        {
+            foreach (var arch in Architectures)
+            {
+                if (arch != null && (arch.IsActiveFrontLine || arch.HasHostileTroopsInView()))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         [DataMember]
         public List<int> PreferredTechniqueKinds = new List<int>();
@@ -335,6 +443,7 @@ namespace GameObjects
             SecondTierYResidue = config.SecondTierYResidue;
             ThirdTierXResidue = config.ThirdTierXResidue;
             ThirdTierYResidue = config.ThirdTierYResidue;
+            AutoAppointCityOffices = config.AutoAppointCityOffices;
         }
         
         public FactionConfig ToConfig()
@@ -378,6 +487,7 @@ namespace GameObjects
                 SecondTierYResidue = SecondTierYResidue,
                 ThirdTierXResidue = ThirdTierXResidue,
                 ThirdTierYResidue = ThirdTierYResidue,
+                AutoAppointCityOffices = AutoAppointCityOffices,
             };
         }
 
@@ -420,6 +530,8 @@ namespace GameObjects
             }
         }
 
+        public bool AutoAppointCityOffices { get; set; }
+
         public List<Person> GetMayors()
         {
             var result = new List<Person>();
@@ -432,6 +544,18 @@ namespace GameObjects
                 }
             }
             
+            return result;
+        }
+
+        public HashSet<Person> GetProtectedCityOfficers()
+        {
+            var result = new HashSet<Person>();
+            foreach (var architecture in Architectures)
+            {
+                if (architecture.Mayor != null) result.Add(architecture.Mayor);
+                if (architecture.CivilDeputy != null) result.Add(architecture.CivilDeputy);
+                if (architecture.MilitaryDeputy != null) result.Add(architecture.MilitaryDeputy);
+            }
             return result;
         }
 
@@ -1958,12 +2082,21 @@ namespace GameObjects
                 deal.GiveFood = 0;
             }
 
-            // 4. 盟友或强友好方共抗强敌时，提议共同讨伐共同敌人
-            if ((allied || relation.Relation >= 80) && !relation.HasJointCampaign && GameObject.GetChance(35))
+            // 4. 盟友或友好方共抗强敌时，提议共同讨伐主敌/共同强敌（战时外交联动）
+            bool facingSeriousMainEnemy = MainEnemyFaction != null
+                && !MainEnemyFaction.Destroyed
+                && (IsAttackedBy(MainEnemyFaction) || MainEnemyFaction.Power >= this.Power * 0.65 || Session.Current.Scenario.IsPlayer(MainEnemyFaction));
+            if ((allied || relation.Relation >= (facingSeriousMainEnemy ? 40 : 80))
+                && !relation.HasJointCampaign
+                && GameObject.GetChance(facingSeriousMainEnemy ? 55 : 35))
             {
-                var commonEnemy = DiplomacyTreatyHelper.GetJointCampaignTargets(this, other)
-                    .FirstOrDefault(e => this.adjacentTo(e) && other.adjacentTo(e)
-                        && e.Power > this.Power * 0.9
+                var jointTargets = DiplomacyTreatyHelper.GetJointCampaignTargets(this, other);
+                var commonEnemy = (MainEnemyFaction != null && jointTargets.Contains(MainEnemyFaction)
+                        && this.adjacentTo(MainEnemyFaction) && other.adjacentTo(MainEnemyFaction)
+                        && Session.Current.Scenario.GetDiplomaticRelation(other.ID, MainEnemyFaction.ID) < 40)
+                    ? MainEnemyFaction
+                    : jointTargets.FirstOrDefault(e => this.adjacentTo(e) && other.adjacentTo(e)
+                        && (e.Power > this.Power * 0.75 || Session.Current.Scenario.IsPlayer(e))
                         && Session.Current.Scenario.GetDiplomaticRelation(this.ID, e.ID) < 0
                         && Session.Current.Scenario.GetDiplomaticRelation(other.ID, e.ID) < 20);
                 if (commonEnemy != null)
@@ -1971,7 +2104,7 @@ namespace GameObjects
                     deal.JointCampaignTarget = commonEnemy;
                     if (DiplomacyEvaluator.TryBalanceProposal(deal))
                     {
-                        priority = 2;
+                        priority = commonEnemy == MainEnemyFaction ? 3 : 2;
                         return deal;
                     }
                     deal.JointCampaignTarget = null;
@@ -1980,16 +2113,34 @@ namespace GameObjects
                 }
             }
 
-            // 5. 与非敌对邻国约定互不侵犯（专注他线作战时稳固侧翼）
-            if (!peaceful && relation.Relation >= -20 && this.adjacentTo(other) && this.IsUnderAttack() && !this.IsAttackedBy(other))
+            // 5. 主战区吃紧时主动与次要方向邻国签互不侵犯或停战，腾出侧翼兵力集中打主敌
+            bool secondaryFlank = MainEnemyFaction != null
+                && other != MainEnemyFaction
+                && this.adjacentTo(other)
+                && !this.IsAttackedBy(other)
+                && (facingSeriousMainEnemy || this.IsUnderAttack());
+            if (!peaceful && this.adjacentTo(other) && !this.IsAttackedBy(other)
+                && ((relation.Relation >= -20 && this.IsUnderAttack()) || (secondaryFlank && relation.Relation >= -40)))
             {
                 deal.NonAggressionMonths = 12;
                 if (DiplomacyEvaluator.TryBalanceProposal(deal))
                 {
-                    priority = 2;
+                    priority = secondaryFlank ? 3 : 2;
                     return deal;
                 }
                 deal.NonAggressionMonths = 0;
+                deal.GiveFund = 0;
+                deal.GiveFood = 0;
+            }
+            if (secondaryFlank && hostileNeighbor && other.Power >= this.Power * 0.25 && relation.Relation > -350 && GameObject.GetChance(40))
+            {
+                deal.TruceDays = 180;
+                if (DiplomacyEvaluator.TryBalanceProposal(deal))
+                {
+                    priority = 3;
+                    return deal;
+                }
+                deal.TruceDays = 0;
                 deal.GiveFund = 0;
                 deal.GiveFood = 0;
             }
@@ -2199,7 +2350,7 @@ namespace GameObjects
                     return candidates;
                 }
 
-                if (a.Fund >= a.FundCeiling * 0.9 && resource && a.IsFundAbundant)
+                if (a != PlanExpandArchitecture && a.Fund >= a.FundCeiling * 0.9 && resource && a.IsFundAbundant)
                 {
                     foreach (var b in GetCandidates())
                     {
@@ -2282,6 +2433,168 @@ namespace GameObjects
             }
         }
 
+        private void RefreshPlanExpandArchitecture(List<Architecture> scope, Dictionary<Architecture, int> minFund)
+        {
+            if (IsAlien || Session.Current.Scenario.IsPlayer(this))
+            {
+                PlanExpandArchitecture = null;
+                return;
+            }
+
+            bool IsValidExpandPlan(Architecture arch)
+            {
+                if (arch == null || arch.Abandoned || !scope.Contains(arch)) return false;
+                if (arch.HasHostileTroopsInView() || arch.RecentlyAttacked > 0) return false;
+                if (arch.ExpandFund() <= 0 || arch.Kind.Expandable < arch.JianzhuGuimo) return false;
+                if (arch.JianzhuGuimo != 1 && arch.JianzhuGuimo != 4 && arch.JianzhuGuimo != 5) return false;
+                return arch.CanExpandExceptFund()
+                    || (arch.IsCandidateForLv2Development() && arch.GetInternalDevelopmentMinRatio() >= 0.70);
+            }
+
+            if (PlanExpandArchitecture != null && !IsValidExpandPlan(PlanExpandArchitecture))
+            {
+                PlanExpandArchitecture = null;
+            }
+
+            long totalSurplus = 0;
+            foreach (var arch in scope)
+            {
+                if (arch.Abandoned) continue;
+                int mf = minFund.TryGetValue(arch, out int v) ? v : arch.EnoughFund;
+                if (arch.Fund > mf)
+                {
+                    totalSurplus += arch.Fund - mf;
+                }
+            }
+
+            if (PlanExpandArchitecture != null)
+            {
+                if (totalSurplus + PlanExpandArchitecture.Fund < PlanExpandArchitecture.ExpandFund() * 0.5)
+                {
+                    PlanExpandArchitecture = null;
+                }
+                else
+                {
+                    return;
+                }
+            }
+
+            Architecture best = null;
+            long bestScore = long.MinValue;
+            foreach (var arch in scope)
+            {
+                if (!IsValidExpandPlan(arch)) continue;
+
+                int expandCost = arch.ExpandFund();
+                if (totalSurplus < expandCost * 0.6 && arch.Fund < expandCost * 0.5) continue;
+
+                long score = arch.Population + arch.Fund * 2L;
+                if (arch.CanExpandExceptFund()) score += 1_000_000;
+                if (arch.GetInternalDevelopmentMinRatio() >= 0.85) score += 200_000;
+                if (arch.JianzhuGuimo == 1) score += 300_000;
+                if (!arch.IsActiveFrontLine) score += 400_000;
+                if (arch.PotentialFrontLine) score += 80_000;
+                if (arch.IsStateAdmin || arch.IsRegionCore || arch.IsStrategicCenter) score += 80_000;
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = arch;
+                }
+            }
+
+            PlanExpandArchitecture = best;
+        }
+
+        /// <summary>
+        /// 定期把藏在后方的名将与滞留在前线的纯文官对调，让前线拥有更多带兵猛将、后方大城由内政官负责发展与征兵
+        /// </summary>
+        private void SwapCombatAndCivilOfficers(List<Architecture> archs)
+        {
+            if (IsAlien || Session.Current.Scenario.IsPlayer(this) || archs.Count <= 1) return;
+            if (GameObject.Random(Math.Max(1, 5 / Math.Max(1, Session.Current.Scenario.Parameters.DayInTurn))) != 0) return;
+
+            var protectedOfficers = GetProtectedCityOfficers();
+            var rearStars = new List<(Architecture arch, Person person)>();
+            var frontCivils = new List<(Architecture arch, Person person)>();
+
+            foreach (var arch in archs)
+            {
+                if (arch.Abandoned) continue;
+                bool isActiveFront = arch.withoutTruceFrontline || arch.orientationFrontLine || arch.HasHostileTroopsInView();
+                var movable = arch.MovablePersons;
+                if (movable.Count == 0) continue;
+
+                if (isActiveFront)
+                {
+                    foreach (var p in movable)
+                    {
+                        if (p == null || p.DontMoveMeUnlessIMust || p.HasFollowingArmy || p.HasLeadingArmy) continue;
+                        if (protectedOfficers.Contains(p)) continue;
+                        // 保护适合在前线带兵或随军用计的高智军师/智将，不把所有高智高政一刀切调往后方
+                        if (Architecture.IsFrontlineCombatOrStrategist(p)) continue;
+                        if (p.Command < 58 && p.Strength < 58 && p.FightingForce < 18000 && p.SubFightingForce < 24000)
+                        {
+                            frontCivils.Add((arch, p));
+                        }
+                    }
+                }
+                else if (arch.RecentlyAttacked <= 0 && !arch.HasHostileTroopsInView())
+                {
+                    foreach (var p in movable)
+                    {
+                        if (p == null || p.DontMoveMeUnlessIMust || p.HasFollowingArmy || p.HasLeadingArmy) continue;
+                        if (protectedOfficers.Contains(p)) continue;
+                        if (Architecture.IsFrontlineCombatOrStrategist(p) || p.FightingForce >= 32000)
+                        {
+                            rearStars.Add((arch, p));
+                        }
+                    }
+                }
+            }
+
+            if (rearStars.Count == 0 || frontCivils.Count == 0) return;
+
+            rearStars.Sort((a, b) => b.person.FightingForce.CompareTo(a.person.FightingForce));
+            frontCivils.Sort((a, b) =>
+            {
+                int threatA = (a.arch.HasBorderWithPlayerHostile() ? 300 : 0) + a.arch.ActiveTotalEnemyScale;
+                int threatB = (b.arch.HasBorderWithPlayerHostile() ? 300 : 0) + b.arch.ActiveTotalEnemyScale;
+                int cmp = threatB.CompareTo(threatA);
+                return cmp != 0 ? cmp : a.person.FightingForce.CompareTo(b.person.FightingForce);
+            });
+
+            int maxSwaps = Math.Min(3, Math.Min(rearStars.Count, frontCivils.Count));
+            var usedStars = new HashSet<Person>();
+            var usedCivils = new HashSet<Person>();
+            int swapped = 0;
+
+            foreach (var fc in frontCivils)
+            {
+                if (swapped >= maxSwaps) break;
+                if (usedCivils.Contains(fc.person)) continue;
+
+                (Architecture arch, Person person) bestStar = default;
+                bool found = false;
+                foreach (var rs in rearStars)
+                {
+                    if (usedStars.Contains(rs.person)) continue;
+                    if (rs.arch == fc.arch) continue;
+                    bestStar = rs;
+                    found = true;
+                    break;
+                }
+
+                if (!found) break;
+
+                bestStar.person.MoveToArchitecture(fc.arch);
+                fc.person.MoveToArchitecture(bestStar.arch);
+                usedStars.Add(bestStar.person);
+                usedCivils.Add(fc.person);
+                swapped++;
+            }
+        }
+
         public void AllocationTransfer(List<Architecture> srcArch, List<Architecture> destArch, bool resource, bool person, bool military)
         {
             Dictionary<Architecture, int> minPerson = new Dictionary<Architecture, int>();
@@ -2292,6 +2605,7 @@ namespace GameObjects
             Dictionary<Architecture, int> goodFund = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> goodFood = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> goodTroop = new Dictionary<Architecture, int>();
+            Dictionary<Architecture, int> tier = new Dictionary<Architecture, int>();
             Dictionary<Architecture, bool> hostileInViewCache = new Dictionary<Architecture, bool>();
             Dictionary<Architecture, List<Architecture>> sortedSrcCache = null;
 
@@ -2304,6 +2618,8 @@ namespace GameObjects
                 }
                 return hasHostile;
             }
+
+            int EffectiveArmyScale(Architecture arch) => arch.ArmyScale + arch.TransferingMilitariesScale;
 
             List<Architecture> GetSortedSrc(Architecture dest)
             {
@@ -2318,386 +2634,374 @@ namespace GameObjects
             }
 
             bool urgent = false;
+            bool isAiNormalFaction = !IsAlien && !Session.Current.Scenario.IsPlayer(this);
 
-            int totalPerson = 0;
-            int totalFrontline = 0;
+            int totalCombatPerson = 0;
+            int totalActiveFrontline = 0;
+            var allScope = srcArch.Union(destArch).ToList();
+
             foreach (var a in srcArch)
             {
                 foreach (var p in a.GetPersonsExcludeNvGuan())
                 {
-                    if (p.Command > 50)
+                    if (p.Command > 50 || p.Strength > 50)
                     {
-                        totalPerson++;
+                        totalCombatPerson++;
                     }
                 }
-                if (a.FrontLine)
+                if (a.withoutTruceFrontline || a.orientationFrontLine || IsHostileInView(a) || a.RecentlyAttacked > 0)
                 {
-                    totalFrontline++;
+                    totalActiveFrontline++;
                 }
             }
-            int avgFrontlinePerson;
-            if (totalFrontline == 0)
-            {
-                avgFrontlinePerson = 0;
-            }
-            else
-            {
-                avgFrontlinePerson = totalPerson / totalFrontline;
-            }
+            int avgFrontlinePerson = totalActiveFrontline == 0
+                ? 0
+                : Math.Max(3, totalCombatPerson / totalActiveFrontline);
 
-            foreach (var a in srcArch.Union(destArch))
-            {
-                if (!a.Abandoned)
-                {
-                    if (IsHostileInView(a) || a.RecentlyAttacked > 0)
-                    {
-                        minPerson.Add(a, a.EnoughPeople + a.JianzhuGuimo);
-                        minTroop.Add(a, a.TroopReserveScale); // defensiveCampaign will deal with this
-                        urgent = true;
-                    }
-                    else if (a.PlanArchitecture != null)
-                    {
-                        minPerson.Add(a, Math.Min(avgFrontlinePerson, a.EnoughPeople));
-                        minTroop.Add(a, a.TroopReserveScale);
-                    }
-                    else if (a.FrontLine)
-                    {
-                        minPerson.Add(a, Math.Min(3, a.EnoughPeople));
-                        minTroop.Add(a, a.TroopReserveScale);
-                    }
-                    else if (a.IsNetLosingPopulation)
-                    {
-                        minPerson.Add(a, a.EnoughPeople);
-                        minTroop.Add(a, 0);
-                    }
-                    else
-                    {
-                        minPerson.Add(a, 0);
-                        minTroop.Add(a, 0);
-                    }
-                    int foodCap = (int)(a.FoodCeiling * 9L / 10L);
-                    int enoughFund = a.EnoughFund;
-                    minFund.Add(a, enoughFund);
-                    minFood.Add(a, Math.Min(foodCap, a.EnoughFood));
-
-                    if (a.HostileLine || a.orientationFrontLine)
-                    {
-                        int troop = Math.Max(a.HostileScale, a.OrientationScale);
-                        if (a.IsVeryGood())
-                        {
-                            goodPerson.Add(a, Math.Max(avgFrontlinePerson, minPerson[a]));
-                        }
-                        else
-                        {
-                            goodPerson.Add(a, Math.Max(Math.Max(avgFrontlinePerson, a.EnoughPeople), minPerson[a]));
-                        }
-                        goodTroop.Add(a, Math.Max(troop, minTroop[a]));
-                        goodFood.Add(a, Math.Min(foodCap, Math.Max(a.AbundantFood * 2, minFood[a])));
-                        goodFund.Add(a, Math.Max(a.AbundantFund, minFund[a]));
-                    }
-                    else if (a.FrontLine)
-                    {
-                        goodPerson.Add(a, Math.Max(avgFrontlinePerson, minPerson[a]));
-                        goodTroop.Add(a, Math.Max(a.TroopReserveScale, minTroop[a]));
-                        goodFood.Add(a, Math.Min(foodCap, Math.Max(a.AbundantFood * 2, minFood[a])));
-                        goodFund.Add(a, Math.Max(a.AbundantFund, minFund[a]));
-                    }
-                    else if (!a.IsVeryGood())
-                    {
-                        goodPerson.Add(a, Math.Max(a.EnoughPeople, minPerson[a]));
-                        goodTroop.Add(a, Math.Max(a.TroopReserveScale, minTroop[a]));
-                        goodFund.Add(a, Math.Max(a.AbundantFund, minFund[a]));
-                        goodFood.Add(a, Math.Min(foodCap, Math.Max(a.AbundantFood * 2, minFood[a])));
-                    }
-                    else
-                    {
-                        goodPerson.Add(a, Math.Max(1, minPerson[a]));
-                        goodTroop.Add(a, Math.Max(a.TroopReserveScale, minTroop[a]));
-                        goodFund.Add(a, Math.Max(a.AbundantFund, minFund[a]));
-                        goodFood.Add(a, Math.Min(foodCap, Math.Max(a.AbundantFood * 2, minFood[a])));
-                    }
-
-                    // 有可新编地域特产/精英兵种的城池：保底驻将并定向调入建队资金
-                    if (!IsAlien && !Session.Current.Scenario.IsPlayer(this))
-                    {
-                        int eliteFundNeed = a.GetDesiredPrivateEliteFund();
-                        if (eliteFundNeed > 0)
-                        {
-                            minPerson[a] = Math.Max(minPerson[a], 2);
-                            goodPerson[a] = Math.Max(goodPerson[a], 3);
-
-                            int desiredGoodFund = enoughFund + eliteFundNeed;
-                            int desiredMinFund = (enoughFund + eliteFundNeed + 1) / 2;
-                            minFund[a] = Math.Max(minFund[a], desiredMinFund);
-                            goodFund[a] = Math.Max(goodFund[a], desiredGoodFund);
-                        }
-
-                        // 前线兵力薄弱的可征兵城池：提高保底调拨资金与启动粮草目标，避免前线空城无钱无粮招兵
-                        if ((a.FrontLine || a.HostileLine) && a.Kind.HasPopulation && a.ArmyScale < minTroop[a])
-                        {
-                            int frontlineMinFund = enoughFund + 5000;
-                            minFund[a] = Math.Max(minFund[a], frontlineMinFund);
-                            goodFund[a] = Math.Max(goodFund[a], minFund[a] + 3000);
-
-                            int frontlineMinFood = Math.Min(foodCap, 200000);
-                            minFood[a] = Math.Max(minFood[a], frontlineMinFood);
-                            goodFood[a] = Math.Max(goodFood[a], Math.Min(foodCap, Math.Max(goodFood[a], frontlineMinFood * 2)));
-                        }
-                    }
-                    else if (IsAlien && a == Capital && PersonCount >= 2)
-                    {
-                        // 异族首都至少保留1名武将负责练兵与调度，避免被前线抽空
-                        minPerson[a] = Math.Max(minPerson[a], 1);
-                        goodPerson[a] = Math.Max(goodPerson[a], 2);
-                    }
-                }
-            }
-
-            for (int priority = 0; priority < 3; ++priority)
-            {
-                foreach (var a in destArch)
-                {
-                    if (a.Abandoned) continue;
-
-                    bool hostileInView = IsHostileInView(a);
-                    if (!hostileInView && priority < 1) continue;
-                    if (hostileInView && priority >= 1) continue;
-
-                    if (!a.FrontLine && priority < 2) continue;
-                    if (a.FrontLine && priority >= 2) continue;
-
-                    if (a.ArmyScale < minTroop[a] && military && (a.SuspendTroopTransfer <= 0 || urgent))
-                    {
-                        int deficit = minTroop[a] * 2 - a.ArmyScale;
-
-                        var candidates = GetSortedSrc(a);
-
-                        foreach (Architecture b in candidates)
-                        {
-                            if (b.Abandoned || b == a) continue;
-                            if (b.ArmyScale > goodTroop[b])
-                            {
-                                int send = Math.Min(deficit, b.ArmyScale - goodTroop[b]);
-                                send = a.CallMilitary(b, send);
-                                if (send > 0)
-                                {
-                                    deficit -= send;
-                                    if (deficit <= 0)
-                                    {
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        if (deficit > 0)
-                        {
-                            foreach (var b in candidates)
-                            {
-                                if (b.Abandoned || b == a) continue;
-                                int send = Math.Min(deficit, b.ArmyScale - minTroop[b]);
-                                send = a.CallMilitary(b, send);
-                                if (send > 0)
-                                {
-                                    deficit -= send;
-                                    if (deficit <= 0)
-                                    {
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (a.PersonCount + a.MovingPersonCount < minPerson[a] && person)
-                    {
-                        int deficit = minPerson[a] - a.PersonCount - a.MovingPersonCount;
-
-                        var candidates = GetSortedSrc(a);
-
-                        foreach (var b in candidates)
-                        {
-                            if (b.Abandoned || b == a) continue;
-                            if (b.PersonCount + b.MovingPersonCount > goodPerson[b])
-                            {
-                                int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - goodPerson[b]);
-                                send = a.CallPeople(b, send);
-                                if (send > 0)
-                                {
-                                    deficit -= send;
-                                    if (deficit <= 0)
-                                    {
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        if (deficit > 0)
-                        {
-                            foreach (var b in candidates)
-                            {
-                                if (b.Abandoned || b == a) continue;
-                                if (b.PersonCount + b.MovingPersonCount > minPerson[b])
-                                {
-                                    int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - minPerson[b]);
-                                    send = a.CallPeople(b, send);
-                                    if (send > 0)
-                                    {
-                                        deficit -= send;
-                                        if (deficit <= 0)
-                                        {
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (deficit > 0 && urgent)
-                        {
-                            foreach (var b in candidates)
-                            {
-                                if (b.Abandoned || b == a) continue;
-                                if (b.PersonCount + b.MovingPersonCount > 1 && !IsHostileInView(b) && b.RecentlyAttacked == 0)
-                                {
-                                    int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - minPerson[b]);
-                                    send = a.CallPeople(b, send);
-                                    if (send > 0)
-                                    {
-                                        deficit -= send;
-                                        if (deficit <= 0)
-                                        {
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                    }
-
-                    if ((a.Fund + a.FundInPack < minFund[a] || a.Food + a.FoodInPack < minFood[a]) && resource)
-                    {
-                        int deficitFund = Math.Max(0, minFund[a] * 2 - a.Fund - a.FundInPack);
-                        int deficitFood = Math.Max(0, minFood[a] * 2 - a.Food - a.FoodInPack);
-                        deficitFood = Math.Max(0, Math.Min(deficitFood, (int)(a.FoodCeiling * 9L / 10L) - a.FoodInPack - a.Food));
-
-                        if (deficitFund > 0 || deficitFood > 0)
-                        {
-                            var candidates = GetSortedSrc(a);
-
-                            foreach (var b in candidates)
-                            {
-                                if (b.Abandoned || b == a) continue;
-                                if (!b.withoutTruceFrontline && !IsHostileInView(b))
-                                {
-                                    if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
-                                    {
-                                        int transferFund = Math.Max(0, Math.Min(deficitFund, b.Fund - goodFund[b] * 2));
-                                        int transferFood = Math.Max(0, Math.Min(deficitFood, b.Food - goodFood[b] * 2));
-                                        if (a.CallResource(b, transferFund, transferFood))
-                                        {
-                                            deficitFund -= transferFund;
-                                            deficitFood -= transferFood;
-                                            if (deficitFood <= 0 && deficitFund <= 0)
-                                            {
-                                                break;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if (deficitFood > 0 || deficitFund > 0)
-                            {
-                                foreach (var b in candidates)
-                                {
-                                    if (b.Abandoned || b == a) continue;
-                                    if (!IsHostileInView(b))
-                                    {
-                                        if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
-                                        {
-                                            int transferFund = Math.Max(0, Math.Min(deficitFund, b.Fund - goodFund[b] * 2));
-                                            int transferFood = Math.Max(0, Math.Min(deficitFood, b.Food - goodFood[b] * 2));
-                                            if (a.CallResource(b, transferFund, transferFood))
-                                            {
-                                                deficitFund -= transferFund;
-                                                deficitFood -= transferFood;
-                                                if (deficitFood <= 0 && deficitFund <= 0)
-                                                {
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if (deficitFood > 0 || deficitFund > 0)
-                            {
-                                foreach (var b in candidates)
-                                {
-                                    if (b.Abandoned || b == a) continue;
-                                    if (!IsHostileInView(b))
-                                    {
-                                        if (b.Fund >= goodFund[b] || b.Food >= goodFood[b])
-                                        {
-                                            int transferFund = Math.Max(0, Math.Min(deficitFund, b.Fund - goodFund[b]));
-                                            int transferFood = Math.Max(0, Math.Min(deficitFood, b.Food - goodFood[b]));
-                                            if (a.CallResource(b, transferFund, transferFood))
-                                            {
-                                                deficitFund -= transferFund;
-                                                deficitFood -= transferFood;
-                                                if (deficitFood <= 0 && deficitFund <= 0)
-                                                {
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            foreach (var a in destArch)
+            foreach (var a in allScope)
             {
                 if (a.Abandoned) continue;
 
-                if (a.ArmyScale < goodTroop[a] && military && a.SuspendTroopTransfer <= 0)
+                bool hostileInView = IsHostileInView(a);
+                int archTier;
+                if (hostileInView || a.RecentlyAttacked > 0)
                 {
-                    int deficit = goodTroop[a] * 2 - a.ArmyScale;
+                    archTier = 0;
+                    urgent = true;
+                }
+                else if (a.withoutTruceFrontline || a.orientationFrontLine)
+                {
+                    archTier = 1;
+                }
+                else if (a.PotentialFrontLine || a.noFactionFrontline || a.FrontLine)
+                {
+                    archTier = 2;
+                }
+                else
+                {
+                    archTier = 3;
+                }
+                tier[a] = archTier;
 
+                int maxEnemy = a.ActiveMaxEnemyScale;
+                int totalEnemy = a.ActiveTotalEnemyScale;
+                int activeThreat = Math.Max(a.HostileScale, a.OrientationScale);
+                int playerBonus = a.HasBorderWithPlayerHostile() ? 35 : 0;
+
+                // 1. 兵力目标（按战区紧急度、敌我兵力悬殊程度与二线分层设定）
+                if (archTier == 0)
+                {
+                    int enemyScale = Math.Max(activeThreat, maxEnemy * 2);
+                    int mt = Math.Clamp(Math.Max(a.TroopReserveScale, enemyScale / 2 + 50), 50, 260);
+                    int gt = Math.Clamp(Math.Max(enemyScale + 80, mt + 80), mt, 480);
+                    minTroop[a] = mt;
+                    goodTroop[a] = gt;
+                }
+                else if (archTier == 1)
+                {
+                    bool facesMainEnemy = isAiNormalFaction && BordersFaction(a, MainEnemyFaction);
+                    int mainTheaterBonus = facesMainEnemy ? 45 : 0;
+                    int mt = Math.Clamp(Math.Max(a.TroopReserveScale, maxEnemy / 2 + 20 + playerBonus / 2), 35, 120);
+                    int offensiveBonus = a.PlanArchitecture != null ? 50 : 0;
+                    int rawGood = Math.Max(Math.Max(activeThreat, maxEnemy * 2 + 50), totalEnemy * 3 / 2) + offensiveBonus + playerBonus + mainTheaterBonus;
+                    // 非主攻战区且不接壤玩家时适当收敛囤兵，把富余大部队集中倾斜到主攻战区
+                    if (isAiNormalFaction && MainEnemyFaction != null && !facesMainEnemy && playerBonus == 0)
+                    {
+                        rawGood = Math.Max(mt + 35, (int)(rawGood * 0.82));
+                    }
+                    int capGood = Math.Max(380, maxEnemy * 2 + 100);
+                    int gt = Math.Clamp(Math.Max(rawGood, mt + 50), mt, capGood);
+                    minTroop[a] = mt;
+                    goodTroop[a] = gt;
+                }
+                else if (archTier == 2)
+                {
+                    if (a.FrontLine && !a.withoutTruceFrontline)
+                    {
+                        // 停战/和平条约边界：仅留轻度警戒，长停战期允许把大部队调去真前线救急
+                        int shortestTruce = a.GetShortestHostileTruceDays();
+                        if (shortestTruce <= 90)
+                        {
+                            minTroop[a] = 25;
+                            goodTroop[a] = 45;
+                        }
+                        else
+                        {
+                            minTroop[a] = 0;
+                            goodTroop[a] = 25;
+                        }
+                    }
+                    else if (a.PotentialFrontLine)
+                    {
+                        // 二线潜在前线：绝不抢真前线的兵，但在真前线达标后可从大后方前推预备队，且随时供真前线抽调
+                        minTroop[a] = 0;
+                        goodTroop[a] = 50;
+                    }
+                    else
+                    {
+                        // 空城边界
+                        minTroop[a] = 0;
+                        goodTroop[a] = 35;
+                    }
+                }
+                else
+                {
+                    // 深后方安全城池：不再扣留 35 规模守军，成军即向前线输送
+                    minTroop[a] = 0;
+                    goodTroop[a] = 0;
+                }
+
+                // 2. 武将目标（前线保障带兵主力，后方大城与待升二级城池保障募兵/练兵/内政班底）
+                if (archTier == 0)
+                {
+                    int mp = Math.Max(4, Math.Max(a.EffectiveMilitaryCount + 2, a.EnoughPeople + a.JianzhuGuimo));
+                    minPerson[a] = Math.Min(10, mp);
+                    goodPerson[a] = Math.Max(minPerson[a] + 2, Math.Min(14, Math.Max(avgFrontlinePerson + 3, a.EffectiveMilitaryCount + 3)));
+                }
+                else if (archTier == 1)
+                {
+                    int threatExtra = maxEnemy >= 120 ? 2 : (maxEnemy >= 60 ? 1 : 0);
+                    int mp = Math.Max(3 + threatExtra, Math.Min(Math.Max(avgFrontlinePerson, 4 + threatExtra), Math.Max(a.EffectiveMilitaryCount + 1, 3 + threatExtra)));
+                    if (a.PlanArchitecture != null)
+                    {
+                        mp = Math.Max(mp, Math.Min(avgFrontlinePerson + 1, Math.Max(5, a.EffectiveMilitaryCount + 1)));
+                    }
+                    minPerson[a] = Math.Min(9, mp);
+                    int gp = Math.Max(minPerson[a], Math.Max(avgFrontlinePerson + threatExtra + 1, Math.Max(a.EffectiveMilitaryCount + 2, a.EnoughPeople)));
+                    goodPerson[a] = Math.Max(minPerson[a], Math.Min(12, gp));
+                }
+                else
+                {
+                    int hubMin = 0;
+                    int hubGood = 0;
+                    if (a.IsMegaRecruitmentHub)
+                    {
+                        bool superCity = a.Population >= 500000 || a.JianzhuGuimo >= 9;
+                        hubMin = superCity ? 4 : 3;
+                        hubGood = superCity ? 6 : 5;
+                    }
+                    else if (a.IsBigRecruitmentHub)
+                    {
+                        hubMin = 2;
+                        hubGood = 4;
+                    }
+                    else if (a.IsCandidateForLv2Development() && !a.IsVeryGood())
+                    {
+                        hubMin = 2;
+                        hubGood = 3;
+                    }
+                    else if (a.HasUntrainedMilitary)
+                    {
+                        hubMin = 1;
+                        hubGood = 2;
+                    }
+                    else if (a.Kind.HasPopulation && a.Population >= 20000 && (!a.IsVeryGood() || a.PotentialFrontLine))
+                    {
+                        hubMin = 1;
+                        hubGood = 2;
+                    }
+                    else if (a.IsNetLosingPopulation)
+                    {
+                        hubMin = Math.Max(1, Math.Min(2, a.EnoughPeople));
+                        hubGood = Math.Max(hubMin, Math.Min(3, a.EnoughPeople));
+                    }
+
+                    if (a.PotentialFrontLine && a.Kind.HasPopulation && a.Population >= 20000)
+                    {
+                        hubGood = Math.Max(hubGood, 3);
+                    }
+
+                    minPerson[a] = hubMin;
+                    goodPerson[a] = Math.Max(hubMin, Math.Max(hubGood, !a.IsVeryGood() ? Math.Min(4, a.EnoughPeople) : hubGood));
+                }
+
+                // 3. 钱粮目标
+                int foodCap = (int)(a.FoodCeiling * 9L / 10L);
+                int enoughFund = a.EnoughFund;
+                int baseFoodFloor = a.IsMegaRecruitmentHub
+                    ? 120000
+                    : (a.IsBigRecruitmentHub ? 60000 : (a.Kind.HasPopulation && a.Population >= 20000 ? 15000 : 5000));
+                minFund[a] = enoughFund;
+                minFood[a] = Math.Min(foodCap, Math.Max(a.EnoughFood, baseFoodFloor));
+                goodFood[a] = Math.Min(foodCap, Math.Max(a.AbundantFood, Math.Max(minFood[a], baseFoodFloor * 2)));
+                goodFund[a] = Math.Max(a.AbundantFund, minFund[a]);
+
+                // 精锐重兵驻防导致月净收支为负的城池，提前拉高调拨保底线，由后方粮仓重镇/商贸重镇持续供血
+                if (a.ExpectedNetFund < 0)
+                {
+                    int deficitBufferFund = Math.Min(120000, (-a.ExpectedNetFund) * 3);
+                    minFund[a] = Math.Max(minFund[a], enoughFund + deficitBufferFund);
+                    goodFund[a] = Math.Max(goodFund[a], minFund[a] + deficitBufferFund);
+                }
+                if (a.ExpectedNetFood < 0)
+                {
+                    int deficitBufferFood = Math.Min(foodCap, (-a.ExpectedNetFood) * 3);
+                    minFood[a] = Math.Min(foodCap, Math.Max(minFood[a], deficitBufferFood));
+                    goodFood[a] = Math.Min(foodCap, Math.Max(goodFood[a], Math.Min(foodCap, minFood[a] * 2)));
+                }
+                // 安全后方高顺差粮仓/商贸重镇压低留存余粮余款门槛，更积极向前线与募兵枢纽输血
+                if (archTier >= 2 && a != PlanExpandArchitecture)
+                {
+                    if (a.ExpectedNetFood > 80000)
+                    {
+                        goodFood[a] = Math.Min(goodFood[a], Math.Max(minFood[a], baseFoodFloor + 60000));
+                    }
+                    if (a.ExpectedNetFund > 3000)
+                    {
+                        goodFund[a] = Math.Min(goodFund[a], Math.Max(minFund[a], enoughFund + 15000));
+                    }
+                }
+
+                // 活跃前线根据目标兵力提前配足军粮与军费，防止大军调入后断粮或停薪
+                if (archTier <= 1)
+                {
+                    int targetScaleFood = Math.Min(foodCap, Math.Max(goodFood[a], goodTroop[a] * 3500));
+                    goodFood[a] = Math.Max(goodFood[a], targetScaleFood);
+                    if (EffectiveArmyScale(a) < goodTroop[a])
+                    {
+                        int frontlineMinFood = Math.Min(foodCap, Math.Max(200000, minTroop[a] * 2500));
+                        minFood[a] = Math.Max(minFood[a], frontlineMinFood);
+                        goodFood[a] = Math.Max(goodFood[a], Math.Min(foodCap, Math.Max(goodFood[a], frontlineMinFood * 2)));
+                    }
+                }
+
+                if (isAiNormalFaction)
+                {
+                    int eliteFundNeed = a.GetDesiredPrivateEliteFund();
+                    if (eliteFundNeed > 0)
+                    {
+                        minPerson[a] = Math.Max(minPerson[a], 2);
+                        goodPerson[a] = Math.Max(goodPerson[a], 3);
+
+                        int desiredGoodFund = enoughFund + eliteFundNeed;
+                        int desiredMinFund = (enoughFund + eliteFundNeed + 1) / 2;
+                        minFund[a] = Math.Max(minFund[a], desiredMinFund);
+                        goodFund[a] = Math.Max(goodFund[a], desiredGoodFund);
+                    }
+
+                    if (archTier <= 1 && a.Kind.HasPopulation && EffectiveArmyScale(a) < goodTroop[a])
+                    {
+                        int frontlineMinFund = enoughFund + (EffectiveArmyScale(a) < minTroop[a] ? 6000 : 3000);
+                        minFund[a] = Math.Max(minFund[a], frontlineMinFund);
+                        goodFund[a] = Math.Max(goodFund[a], minFund[a] + 4000);
+                    }
+                }
+                else if (IsAlien && a == Capital && PersonCount >= 2)
+                {
+                    minPerson[a] = Math.Max(minPerson[a], 1);
+                    goodPerson[a] = Math.Max(goodPerson[a], 2);
+                }
+            }
+
+            // 规划二级/高级扩建目标城池（在不影响前线保底钱粮的前提下定向攒够扩建资金）
+            if (isAiNormalFaction && resource)
+            {
+                RefreshPlanExpandArchitecture(allScope, minFund);
+                if (PlanExpandArchitecture != null && goodFund.ContainsKey(PlanExpandArchitecture))
+                {
+                    int expandTarget = PlanExpandArchitecture.ExpandFund() + minFund[PlanExpandArchitecture];
+                    goodFund[PlanExpandArchitecture] = Math.Max(goodFund[PlanExpandArchitecture], expandTarget);
+                    if (!PlanExpandArchitecture.IsVeryGood())
+                    {
+                        minPerson[PlanExpandArchitecture] = Math.Max(minPerson[PlanExpandArchitecture], 2);
+                        goodPerson[PlanExpandArchitecture] = Math.Max(goodPerson[PlanExpandArchitecture], 4);
+                    }
+                }
+            }
+
+            // 按战略优先级 + 敌我悬殊缺口排序，确保高危前线（如面对强敌的官渡/许县/平舆/寿春）最先获得增援
+            var destOrdered = new List<Architecture>();
+            foreach (var a in destArch)
+            {
+                if (!a.Abandoned && tier.ContainsKey(a))
+                {
+                    destOrdered.Add(a);
+                }
+            }
+            destOrdered.Sort((x, y) =>
+            {
+                int cmp = tier[x].CompareTo(tier[y]);
+                if (cmp != 0) return cmp;
+                int scoreX = (x.HasBorderWithPlayerHostile() ? 250 : 0)
+                    + (BordersFaction(x, MainEnemyFaction) ? 180 : 0)
+                    + (x.CriticalHostile ? 100 : 0)
+                    + Math.Max(0, goodTroop[x] - EffectiveArmyScale(x));
+                int scoreY = (y.HasBorderWithPlayerHostile() ? 250 : 0)
+                    + (BordersFaction(y, MainEnemyFaction) ? 180 : 0)
+                    + (y.CriticalHostile ? 100 : 0)
+                    + Math.Max(0, goodTroop[y] - EffectiveArmyScale(y));
+                return scoreY.CompareTo(scoreX);
+            });
+
+            // ========== 阶段一：保底调拨（Tier 0 -> Tier 1 -> Tier 2 -> Tier 3） ==========
+            foreach (var a in destOrdered)
+            {
+                int aTier = tier[a];
+                bool hostileInView = IsHostileInView(a);
+
+                // 1) 保底调兵
+                if (minTroop[a] > 0 && EffectiveArmyScale(a) < minTroop[a] && military && (a.SuspendTroopTransfer <= 0 || aTier == 0 || urgent))
+                {
+                    int deficit = minTroop[a] - EffectiveArmyScale(a);
+                    int totalSent = 0;
                     var candidates = GetSortedSrc(a);
+                    bool urgentCall = aTier == 0;
 
+                    // 1A: 优先从深后方（Tier 3）与潜在前线/长停战边界（Tier 2）抽调
                     foreach (var b in candidates)
                     {
-                        if (b.Abandoned || b == a) continue;
-                        if (b.ArmyScale > goodTroop[b])
+                        if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                        int bTier = tier[b];
+                        if (bTier < 2) continue;
+
+                        int keep = (bTier == 2 && b.FrontLine && !b.withoutTruceFrontline) ? minTroop[b] : 0;
+                        if (b.ArmyScale <= keep) continue;
+
+                        int send = a.CallMilitary(b, deficit, keep, urgentCall);
+                        if (send > 0)
                         {
-                            int send = Math.Min(deficit, b.ArmyScale - goodTroop[b]);
-                            send = a.CallMilitary(b, send);
+                            totalSent += send;
+                            deficit -= send;
+                            if (deficit <= 0) break;
+                        }
+                    }
+
+                    // 1B: 仍不足时，只从“安全且盈余”的 Tier 1 前线借调，绝不倒抽正在挨打或自身吃紧的前线
+                    if (deficit > 0 && aTier <= 1)
+                    {
+                        foreach (var b in candidates)
+                        {
+                            if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                            if (tier[b] != 1 || IsHostileInView(b) || b.RecentlyAttacked > 0) continue;
+
+                            int keep = aTier == 0 ? Math.Max(minTroop[b], b.ActiveMaxEnemyScale) : goodTroop[b];
+                            if (b.ArmyScale <= keep + 20) continue;
+
+                            int send = a.CallMilitary(b, deficit, keep, urgentCall);
                             if (send > 0)
                             {
+                                totalSent += send;
                                 deficit -= send;
-                                if (deficit <= 0)
-                                {
-                                    break;
-                                }
+                                if (deficit <= 0) break;
                             }
                         }
                     }
 
+                    if (totalSent == 0 && aTier > 0)
+                    {
+                        a.SuspendTroopTransfer = 5;
+                    }
                 }
 
-                if (a.PersonCount + a.MovingPersonCount < goodPerson[a] && person)
+                // 2) 保底调人
+                if (a.PersonCount + a.MovingPersonCount < minPerson[a] && person)
                 {
-                    int deficit = goodPerson[a] - a.PersonCount - a.MovingPersonCount;
-
+                    int deficit = minPerson[a] - a.PersonCount - a.MovingPersonCount;
                     var candidates = GetSortedSrc(a);
 
                     foreach (var b in candidates)
                     {
-                        if (b.Abandoned || b == a) continue;
+                        if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
                         if (b.PersonCount + b.MovingPersonCount > goodPerson[b])
                         {
                             int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - goodPerson[b]);
@@ -2705,19 +3009,54 @@ namespace GameObjects
                             if (send > 0)
                             {
                                 deficit -= send;
-                                if (deficit <= 0)
+                                if (deficit <= 0) break;
+                            }
+                        }
+                    }
+                    if (deficit > 0)
+                    {
+                        foreach (var b in candidates)
+                        {
+                            if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                            // 低优先级后方城不要把活跃前线的武将抽到 goodPerson 以下
+                            if (aTier >= 2 && tier[b] <= 1) continue;
+                            if (b.PersonCount + b.MovingPersonCount > minPerson[b])
+                            {
+                                int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - minPerson[b]);
+                                send = a.CallPeople(b, send);
+                                if (send > 0)
                                 {
-                                    break;
+                                    deficit -= send;
+                                    if (deficit <= 0) break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (deficit > 0 && aTier == 0)
+                    {
+                        foreach (var b in candidates)
+                        {
+                            if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                            if (b.PersonCount + b.MovingPersonCount > 1 && !IsHostileInView(b) && b.RecentlyAttacked == 0)
+                            {
+                                int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - 1);
+                                send = a.CallPeople(b, send);
+                                if (send > 0)
+                                {
+                                    deficit -= send;
+                                    if (deficit <= 0) break;
                                 }
                             }
                         }
                     }
                 }
 
-                if ((a.Fund + a.FundInPack < goodFund[a] || a.Food + a.FoodInPack < goodFood[a]) && resource)
+                // 3) 保底钱粮调拨（来源城高于自身充裕线即可外援，不再要求 2 倍充裕线）
+                if ((a.Fund + a.FundInPack < minFund[a] || a.Food + a.FoodInPack < minFood[a]) && resource)
                 {
-                    int deficitFund = Math.Max(0, goodFund[a] * 2 - a.Fund - a.FundInPack);
-                    int deficitFood = Math.Max(0, goodFood[a] * 2 - a.Food - a.FoodInPack);
+                    int deficitFund = Math.Max(0, minFund[a] * 2 - a.Fund - a.FundInPack);
+                    int deficitFood = Math.Max(0, minFood[a] * 2 - a.Food - a.FoodInPack);
                     deficitFood = Math.Max(0, Math.Min(deficitFood, (int)(a.FoodCeiling * 9L / 10L) - a.FoodInPack - a.Food));
 
                     if (deficitFund > 0 || deficitFood > 0)
@@ -2726,22 +3065,18 @@ namespace GameObjects
 
                         foreach (var b in candidates)
                         {
-                            if (b.Abandoned || b == a) continue;
+                            if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
                             if (!b.withoutTruceFrontline && !IsHostileInView(b))
                             {
-                                if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
+                                int availFund = b == PlanExpandArchitecture ? 0 : Math.Max(0, b.Fund - goodFund[b]);
+                                int availFood = Math.Max(0, b.Food - goodFood[b]);
+                                int transferFund = Math.Min(deficitFund, availFund);
+                                int transferFood = Math.Min(deficitFood, availFood);
+                                if ((transferFund > 100 || transferFood > 100) && a.CallResource(b, transferFund, transferFood))
                                 {
-                                    int transferFund = Math.Max(0, Math.Min(deficitFund, b.Fund - goodFund[b] * 2));
-                                    int transferFood = Math.Max(0, Math.Min(deficitFood, b.Food - goodFood[b] * 2));
-                                    if (a.CallResource(b, transferFund, transferFood))
-                                    {
-                                        deficitFund -= transferFund;
-                                        deficitFood -= transferFood;
-                                        if (deficitFood <= 0 && deficitFund <= 0)
-                                        {
-                                            break;
-                                        }
-                                    }
+                                    deficitFund -= transferFund;
+                                    deficitFood -= transferFood;
+                                    if (deficitFood <= 0 && deficitFund <= 0) break;
                                 }
                             }
                         }
@@ -2749,29 +3084,233 @@ namespace GameObjects
                         {
                             foreach (var b in candidates)
                             {
-                                if (b.Abandoned || b == a) continue;
+                                if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
                                 if (!IsHostileInView(b))
                                 {
-                                    if (b.Fund >= goodFund[b] * 2 || b.Food >= goodFood[b] * 2)
+                                    int availFund = b == PlanExpandArchitecture ? 0 : Math.Max(0, b.Fund - goodFund[b]);
+                                    int availFood = Math.Max(0, b.Food - goodFood[b]);
+                                    int transferFund = Math.Min(deficitFund, availFund);
+                                    int transferFood = Math.Min(deficitFood, availFood);
+                                    if ((transferFund > 100 || transferFood > 100) && a.CallResource(b, transferFund, transferFood))
                                     {
-                                        int transferFund = Math.Max(0, Math.Min(deficitFund, b.Fund - goodFund[b] * 2));
-                                        int transferFood = Math.Max(0, Math.Min(deficitFood, b.Food - goodFood[b] * 2));
-                                        if (a.CallResource(b, transferFund, transferFood))
-                                        {
-                                            deficitFund -= transferFund;
-                                            deficitFood -= transferFood;
-                                            if (deficitFood <= 0 && deficitFund <= 0)
-                                            {
-                                                break;
-                                            }
-                                        }
+                                        deficitFund -= transferFund;
+                                        deficitFood -= transferFood;
+                                        if (deficitFood <= 0 && deficitFund <= 0) break;
+                                    }
+                                }
+                            }
+                        }
+                        if ((deficitFood > 0 || deficitFund > 0) && aTier <= 1)
+                        {
+                            // 活跃前线紧缺时，可从安全后方抽调高于 minFund/minFood 的富余钱粮应急，但保留后方基本运转粮草底线
+                            foreach (var b in candidates)
+                            {
+                                if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                                if (tier[b] >= 2 && !IsHostileInView(b))
+                                {
+                                    int keepFood = Math.Max(minFood[b] * 2, b.IsBigRecruitmentHub ? 100000 : 15000);
+                                    int availFund = b == PlanExpandArchitecture ? 0 : Math.Max(0, b.Fund - minFund[b] * 2);
+                                    int availFood = Math.Max(0, b.Food - keepFood);
+                                    int transferFund = Math.Min(deficitFund, availFund);
+                                    int transferFood = Math.Min(deficitFood, availFood);
+                                    if ((transferFund > 100 || transferFood > 100) && a.CallResource(b, transferFund, transferFood))
+                                    {
+                                        deficitFund -= transferFund;
+                                        deficitFood -= transferFood;
+                                        if (deficitFood <= 0 && deficitFund <= 0) break;
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
 
+            // ========== 阶段二：增兵集结（按优先级填满 goodTroop / goodPerson / goodFund / goodFood） ==========
+            bool anyActiveFrontBelowMin = false;
+            foreach (var x in destOrdered)
+            {
+                if (tier[x] <= 1 && EffectiveArmyScale(x) < minTroop[x])
+                {
+                    anyActiveFrontBelowMin = true;
+                    break;
+                }
+            }
+
+            foreach (var a in destOrdered)
+            {
+                int aTier = tier[a];
+
+                // 1) 增兵集结：只向 Tier 0/1 活跃前线与 Tier 2 潜在前线输送；深后方 Tier 3 绝不抢兵
+                if (aTier <= 2
+                    && goodTroop[a] > 0
+                    && EffectiveArmyScale(a) < goodTroop[a]
+                    && military
+                    && (a.SuspendTroopTransfer <= 0 || aTier == 0)
+                    && (aTier <= 1 || !anyActiveFrontBelowMin))
+                {
+                    int deficit = goodTroop[a] - EffectiveArmyScale(a);
+                    int totalSent = 0;
+                    var candidates = GetSortedSrc(a);
+                    bool urgentCall = aTier == 0;
+
+                    if (aTier <= 1)
+                    {
+                        // 向活跃前线积极集结兵力：先抽深后方（留 0）和二线/长停战边界，再抽其他前线的真正盈余
+                        foreach (var b in candidates)
+                        {
+                            if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                            int bTier = tier[b];
+                            if (bTier < 2) continue;
+
+                            int keep = (bTier == 2 && b.FrontLine && !b.withoutTruceFrontline) ? minTroop[b] : 0;
+                            if (b.ArmyScale <= keep) continue;
+
+                            int send = a.CallMilitary(b, deficit, keep, urgentCall);
+                            if (send > 0)
+                            {
+                                totalSent += send;
+                                deficit -= send;
+                                if (deficit <= 0) break;
+                            }
+                        }
+
+                        if (deficit > 0)
+                        {
+                            foreach (var b in candidates)
+                            {
+                                if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                                if (tier[b] != 1 || IsHostileInView(b) || b.RecentlyAttacked > 0) continue;
+                                if (b.ArmyScale <= goodTroop[b] + 25) continue;
+
+                                int send = a.CallMilitary(b, deficit, goodTroop[b], urgentCall);
+                                if (send > 0)
+                                {
+                                    totalSent += send;
+                                    deficit -= send;
+                                    if (deficit <= 0) break;
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // 二线潜在前线只从深后方（Tier 3）前推预备队
+                        foreach (var b in candidates)
+                        {
+                            if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                            if (tier[b] != 3 || b.ArmyScale <= 0) continue;
+
+                            int send = a.CallMilitary(b, deficit, 0, false);
+                            if (send > 0)
+                            {
+                                totalSent += send;
+                                deficit -= send;
+                                if (deficit <= 0) break;
+                            }
+                        }
+                    }
+
+                    if (totalSent == 0 && aTier > 0)
+                    {
+                        a.SuspendTroopTransfer = 5;
+                    }
+                }
+
+                // 2) 充裕配人
+                if (a.PersonCount + a.MovingPersonCount < goodPerson[a] && person)
+                {
+                    int deficit = goodPerson[a] - a.PersonCount - a.MovingPersonCount;
+                    var candidates = GetSortedSrc(a);
+
+                    foreach (var b in candidates)
+                    {
+                        if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                        if (aTier >= 2 && tier[b] <= 1) continue;
+                        if (b.PersonCount + b.MovingPersonCount > goodPerson[b])
+                        {
+                            int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - goodPerson[b]);
+                            send = a.CallPeople(b, send);
+                            if (send > 0)
+                            {
+                                deficit -= send;
+                                if (deficit <= 0) break;
+                            }
+                        }
+                    }
+                }
+
+                // 3) 充裕钱粮调拨（含二级扩建资金定向汇聚）
+                if ((a.Fund + a.FundInPack < goodFund[a] || a.Food + a.FoodInPack < goodFood[a]) && resource)
+                {
+                    bool isExpandTarget = a == PlanExpandArchitecture;
+                    int targetFund = isExpandTarget ? goodFund[a] : goodFund[a] * 3 / 2;
+                    int targetFood = goodFood[a] * 3 / 2;
+                    int deficitFund = Math.Max(0, targetFund - a.Fund - a.FundInPack);
+                    int deficitFood = Math.Max(0, targetFood - a.Food - a.FoodInPack);
+                    deficitFood = Math.Max(0, Math.Min(deficitFood, (int)(a.FoodCeiling * 9L / 10L) - a.FoodInPack - a.Food));
+
+                    if (deficitFund > 0 || deficitFood > 0)
+                    {
+                        var candidates = GetSortedSrc(a);
+
+                        foreach (var b in candidates)
+                        {
+                            if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                            if (!b.withoutTruceFrontline && !IsHostileInView(b))
+                            {
+                                int availFund = b == PlanExpandArchitecture ? 0 : Math.Max(0, b.Fund - goodFund[b]);
+                                int availFood = Math.Max(0, b.Food - goodFood[b]);
+                                int transferFund = Math.Min(deficitFund, availFund);
+                                int transferFood = Math.Min(deficitFood, availFood);
+                                if ((transferFund > 200 || transferFood > 200) && a.CallResource(b, transferFund, transferFood))
+                                {
+                                    deficitFund -= transferFund;
+                                    deficitFood -= transferFood;
+                                    if (deficitFood <= 0 && deficitFund <= 0) break;
+                                }
+                            }
+                        }
+                        if ((deficitFood > 0 || deficitFund > 0) && (aTier <= 1 || isExpandTarget))
+                        {
+                            foreach (var b in candidates)
+                            {
+                                if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                                if (!IsHostileInView(b))
+                                {
+                                    int availFund = b == PlanExpandArchitecture ? 0 : Math.Max(0, b.Fund - goodFund[b]);
+                                    int availFood = Math.Max(0, b.Food - goodFood[b]);
+                                    int transferFund = Math.Min(deficitFund, availFund);
+                                    int transferFood = Math.Min(deficitFood, availFood);
+                                    if ((transferFund > 200 || transferFood > 200) && a.CallResource(b, transferFund, transferFood))
+                                    {
+                                        deficitFund -= transferFund;
+                                        deficitFood -= transferFood;
+                                        if (deficitFood <= 0 && deficitFund <= 0) break;
+                                    }
+                                }
+                            }
+                        }
+                        if (isExpandTarget && deficitFund > 0 && a.CanExpandExceptFund())
+                        {
+                            // 目标城内政已达标只差扩建资金时，允许从安全后方保留 minFund 后定向补足余款
+                            foreach (var b in candidates)
+                            {
+                                if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
+                                if (tier[b] >= 2 && !IsHostileInView(b))
+                                {
+                                    int availFund = Math.Max(0, b.Fund - Math.Max(minFund[b], 3000));
+                                    int transferFund = Math.Min(deficitFund, availFund);
+                                    if (transferFund > 500 && a.CallResource(b, transferFund, 0))
+                                    {
+                                        deficitFund -= transferFund;
+                                        if (deficitFund <= 0) break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -2779,6 +3318,7 @@ namespace GameObjects
         {
             WithdrwalTransfer(architectures);
             AllocationTransfer(architectures, architectures, true, true, true);
+            SwapCombatAndCivilOfficers(architectures);
             PersonRegroupTransfer(architectures);
             if (GameObject.GetChance(10))
             {
@@ -3179,15 +3719,15 @@ namespace GameObjects
 
         private void AIPrepare()
         {
-            var scenario = Session.Current.Scenario;
-
-            if (scenario.Date.Day <= scenario.Parameters.DayInTurn && scenario.Date.Month % 3 == 1)
+            foreach (var architecture in Architectures)
             {
-                foreach (var architecture in Architectures)
-                {
-                    architecture.CheckIsFrontLine();
-                }
+                architecture.CheckIsFrontLine();
             }
+            foreach (var architecture in Architectures)
+            {
+                architecture.CheckIsPotentialFrontLine();
+            }
+            this.RefreshMainEnemyFaction();
         }
 
         private void AIRedeemCaptives()
@@ -3367,11 +3907,15 @@ namespace GameObjects
                 {
                     if (((this.TechniquePoint + this.TechniquePointForTechnique) >= this.getTechniqueActualPointCost(this.PlanTechnique)) && (this.Reputation >= this.getTechniqueActualReputation(this.PlanTechnique)))
                     {
-                        var a = Architectures.OrderByDescending(x => x.Fund).FirstOrDefault();
-                        if (a.IsFundEnough)
+                        int techFundCost = this.getTechniqueActualFundCost(this.PlanTechnique);
+                        var a = Architectures
+                            .Where(x => x != PlanExpandArchitecture || !x.CanExpandExceptFund() || x.Fund - techFundCost >= x.ExpandFund())
+                            .OrderByDescending(x => x.Fund)
+                            .FirstOrDefault();
+                        if (a != null && a.IsFundEnough)
                         {
                             this.PlanTechniqueArchitecture = a;
-                            if (this.PlanTechniqueArchitecture.Fund >= this.getTechniqueActualFundCost(this.PlanTechnique))
+                            if (this.PlanTechniqueArchitecture.Fund >= techFundCost)
                             {
                                 this.DepositTechniquePointForTechnique(this.TechniquePointForTechnique);
                                 this.UpgradeTechnique(this.PlanTechnique, this.PlanTechniqueArchitecture);
@@ -3576,6 +4120,10 @@ namespace GameObjects
             foreach (var architecture in architectures)
             {
                 architecture.CheckIsFrontLine();
+            }
+            foreach (var architecture in architectures)
+            {
+                architecture.CheckIsPotentialFrontLine();
             }
             foreach (var troop in Troops.ToList())
             {
@@ -4230,20 +4778,190 @@ namespace GameObjects
             }
         }
 
+        /// <summary>
+        /// 玩家一键补任所有空缺大城/重镇主官（不覆盖已手动任命人选）
+        /// </summary>
+        public int AutoFillVacantLargeCityGovernors()
+        {
+            if (Leader == null || Leader.BelongedCaptive != null) return 0;
+            int filled = 0;
+            foreach (var arch in Architectures)
+            {
+                if (arch == null || !arch.RequiresGovernor || arch.Mayor != null || arch.IsMonarchInCity) continue;
+                if (!arch.AppointMayorAvail()) continue;
+                var candidates = arch.GetAIMayorCandicates();
+                if (candidates.Count == 0) continue;
+                var target = candidates[0];
+                arch.Mayor = target;
+                arch.AppointMayor(target);
+                arch.LastOfficeReviewDay = Session.Current.Scenario.Date.DayIndex;
+                filled++;
+            }
+            return filled;
+        }
+
         private void AIAppointMayor()
         {
-            var isPlayer = Session.Current.Scenario.IsPlayer(this);
+            var scenario = Session.Current?.Scenario;
+            if (scenario == null || Leader == null || Leader.BelongedCaptive != null) return;
+
+            bool isPlayer = scenario.IsPlayer(this);
+            var rot = Architecture.CityOfficeSettings.AIRotation;
+            int today = scenario.Date.DayIndex;
+            int dayInTurn = Math.Max(1, Session.Parameters.DayInTurn);
+
+            // 使用按城池 ID 错峰的周期判断，避免所有城池集中在同一天抖动，且保证按月/半年/年慢频评估
+            bool IsDue(int intervalDays, int offset) =>
+                intervalDays <= 1 || ((today + offset) % intervalDays) < dayInTurn;
 
             foreach (var architecture in Architectures)
             {
-                if ((!isPlayer || architecture.BelongedSection.AIDetail.AutoRun) && architecture.AppointMayorAvail())
-                {
-                    var persons = architecture.GetAIMayorCandicates();
-                    var targetPerson = persons[0];
+                if (architecture == null || architecture.OfficeTier < 0) continue;
 
-                    architecture.MayorID = targetPerson.ID;
-                    architecture.AppointMayor(targetPerson);
-                    architecture.MayorOnDutyDays = 0;
+                bool isAutoSection = architecture.BelongedSection != null && architecture.BelongedSection.AIDetail.AutoRun;
+                bool aiControlled = !isPlayer || isAutoSection;
+                bool playerAutoFill = isPlayer && !isAutoSection && AutoAppointCityOffices;
+                if (!aiControlled && !playerAutoFill) continue;
+
+                int offset = Math.Abs(architecture.ID * 7);
+                int tier = architecture.OfficeTier;
+                bool isLargeCity = architecture.RequiresGovernor;
+
+                // 1. 主官空缺补任
+                if (architecture.Mayor == null && !architecture.IsMonarchInCity)
+                {
+                    bool shouldCheckVacancy = false;
+                    if (isLargeCity)
+                    {
+                        // 大城/重镇/州治所空缺：首次或每 30 天检查补任
+                        shouldCheckVacancy = architecture.LastOfficeReviewDay <= 0
+                            || IsDue(Math.Max(1, rot.LargeCityVacancyCheckDays), offset);
+                    }
+                    else if (aiControlled)
+                    {
+                        // 小城/关港空缺：不强制，每半年且人手充裕时顺手补任（玩家自动补任不干涉小城）
+                        shouldCheckVacancy = IsDue(Math.Max(30, rot.SmallCityAndDeputyCheckDays), offset)
+                            && architecture.MovablePersons.Count >= rot.MinSmallCityPersonsForGovernor;
+                    }
+
+                    if (shouldCheckVacancy && architecture.AppointMayorAvail())
+                    {
+                        var persons = architecture.GetAIMayorCandicates();
+                        if (persons.Count > 0)
+                        {
+                            var targetPerson = persons[0];
+                            architecture.Mayor = targetPerson;
+                            architecture.AppointMayor(targetPerson);
+                            architecture.LastOfficeReviewDay = today;
+                        }
+                    }
+                }
+                // 2. 在任主官的年度慢频考评（仅 AI / 托管军团，绝不擅自替换玩家手动指定的主官）
+                else if (aiControlled && architecture.Mayor != null)
+                {
+                    bool reviewDue = architecture.LastOfficeReviewDay <= 0
+                        ? architecture.MayorOnDutyDays >= rot.GovernorTenureProtectionDays
+                        : (today - architecture.LastOfficeReviewDay) >= Math.Max(90, rot.ReviewIntervalDays);
+
+                    // 紧急例外：后方突变为前线受攻且现任主官极度缺乏统武能力，允许提前换防
+                    bool frontlineEmergency = isLargeCity
+                        && (architecture.FrontLine || architecture.HasHostileTroopsInView())
+                        && architecture.Mayor.Command < 58
+                        && architecture.Mayor.Strength < 58
+                        && architecture.MayorOnDutyDays >= 60
+                        && IsDue(30, offset);
+
+                    if ((reviewDue && architecture.MayorOnDutyDays >= rot.GovernorTenureProtectionDays) || frontlineEmergency)
+                    {
+                        architecture.LastOfficeReviewDay = today;
+                        var candidates = architecture.GetAIMayorCandicates();
+                        if (candidates.Count > 0)
+                        {
+                            var best = candidates[0];
+                            if (best != architecture.Mayor)
+                            {
+                                float curScore = Math.Max(1f, architecture.ScoreGovernorCandidate(architecture.Mayor));
+                                float bestScore = architecture.ScoreGovernorCandidate(best);
+                                float reqRatio = frontlineEmergency ? 1.20f : Math.Max(1.10f, rot.ReplacementScoreRatio);
+                                if (bestScore >= curScore * reqRatio)
+                                {
+                                    architecture.Mayor = best;
+                                    architecture.AppointMayor(best);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. 大城固定文/武佐官管理（仅 AI / 托管军团；半年按需补位 + 年度考评，不与前线抢将）
+                if (aiControlled && tier >= 2 && (architecture.HasCivilDeputySlot || architecture.HasMilitaryDeputySlot))
+                {
+                    int totalOfficers = architecture.GetPersonsExcludeNvGuan().Count;
+                    int currentDeputies = (architecture.CivilDeputy != null ? 1 : 0) + (architecture.MilitaryDeputy != null ? 1 : 0);
+                    bool deputyDue = IsDue(Math.Max(60, rot.SmallCityAndDeputyCheckDays), offset + 13);
+
+                    if (deputyDue)
+                    {
+                        // 文佐槽位
+                        if (architecture.HasCivilDeputySlot)
+                        {
+                            int minNeeded = currentDeputies == 0
+                                ? rot.MinLargeCityPersonsForFirstDeputy
+                                : rot.MinLargeCityPersonsForSecondDeputy;
+                            if (architecture.CivilDeputy == null && totalOfficers >= minNeeded)
+                            {
+                                var cands = architecture.GetCivilDeputyCandidates();
+                                if (cands.Count > 0)
+                                {
+                                    architecture.AppointCivilDeputy(cands[0]);
+                                    currentDeputies++;
+                                }
+                            }
+                            else if (architecture.CivilDeputy != null && architecture.CivilDeputyOnDutyDays >= rot.DeputyTenureProtectionDays)
+                            {
+                                var cands = architecture.GetCivilDeputyCandidates();
+                                if (cands.Count > 0 && cands[0] != architecture.CivilDeputy)
+                                {
+                                    float curScore = Math.Max(1f, architecture.ScoreCivilDeputyCandidate(architecture.CivilDeputy));
+                                    float bestScore = architecture.ScoreCivilDeputyCandidate(cands[0]);
+                                    if (bestScore >= curScore * Math.Max(1.10f, rot.ReplacementScoreRatio))
+                                    {
+                                        architecture.AppointCivilDeputy(cands[0]);
+                                    }
+                                }
+                            }
+                        }
+
+                        // 武佐槽位
+                        if (architecture.HasMilitaryDeputySlot)
+                        {
+                            int minNeeded = currentDeputies == 0
+                                ? rot.MinLargeCityPersonsForFirstDeputy
+                                : rot.MinLargeCityPersonsForSecondDeputy;
+                            if (architecture.MilitaryDeputy == null && totalOfficers >= minNeeded)
+                            {
+                                var cands = architecture.GetMilitaryDeputyCandidates();
+                                if (cands.Count > 0)
+                                {
+                                    architecture.AppointMilitaryDeputy(cands[0]);
+                                    currentDeputies++;
+                                }
+                            }
+                            else if (architecture.MilitaryDeputy != null && architecture.MilitaryDeputyOnDutyDays >= rot.DeputyTenureProtectionDays)
+                            {
+                                var cands = architecture.GetMilitaryDeputyCandidates();
+                                if (cands.Count > 0 && cands[0] != architecture.MilitaryDeputy)
+                                {
+                                    float curScore = Math.Max(1f, architecture.ScoreMilitaryDeputyCandidate(architecture.MilitaryDeputy));
+                                    float bestScore = architecture.ScoreMilitaryDeputyCandidate(cands[0]);
+                                    if (bestScore >= curScore * Math.Max(1.10f, rot.ReplacementScoreRatio))
+                                    {
+                                        architecture.AppointMilitaryDeputy(cands[0]);
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -553,11 +553,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.CurrentArchitecture.AutoHiring = !this.CurrentArchitecture.AutoHiring;
                     break;
 
-                case ContextMenuResult.Person_Appointment_AppointMayor: //任命县令
-                    this.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.AppointMayor, false, true, true, false, CurrentArchitecture.GetMayorCandicates(), null, "任命县令", "");
+                case ContextMenuResult.Person_Appointment_AppointMayor: //任命地方主官
+                    this.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.AppointMayor, false, true, true, false, CurrentArchitecture.GetAIMayorCandicates(), null, $"任命{CurrentArchitecture.GovernorOfficeTitle}", "");
                     break;
 
-                case ContextMenuResult.Person_Appointment_RecallMayor: //罢免县令
+                case ContextMenuResult.Person_Appointment_RecallMayor: //罢免地方主官
                     this.CurrentArchitecture.RecallMayor();
                     break;
 

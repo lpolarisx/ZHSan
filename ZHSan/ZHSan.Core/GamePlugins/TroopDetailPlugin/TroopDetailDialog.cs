@@ -374,8 +374,10 @@ namespace TroopDetailPlugin
             {
                 Spacing = CoreSpacing
             };
-            core.Widgets.Add(CreateCoreCell("攻击力", t.Offence, AttackColor, coreWidth));
-            core.Widgets.Add(CreateCoreCell("防御力", t.Defence, DefenceColor, LeftInnerWidth - CoreSpacing - coreWidth));
+            core.Widgets.Add(this.CreateCoreCell("攻击力", t.Offence, AttackColor, coreWidth,
+                (panel, textWidth) => this.ShowCombatStatBreakdown(panel, isOffence: true, textWidth)));
+            core.Widgets.Add(this.CreateCoreCell("防御力", t.Defence, DefenceColor, LeftInnerWidth - CoreSpacing - coreWidth,
+                (panel, textWidth) => this.ShowCombatStatBreakdown(panel, isOffence: false, textWidth)));
             column.Widgets.Add(core);
             column.Widgets.Add(CreateSpacer(SectionGap));
 
@@ -506,23 +508,73 @@ namespace TroopDetailPlugin
             return button;
         }
 
-        // 攻击、防御：深色底、细边框，顶上一条各自颜色的线；左上小字名称，下面大字数值
-        private static Widget CreateCoreCell(string title, int value, Color color, int width)
+        // 攻击、防御：深色底、细边框，顶上一条各自颜色的线；左上小字名称，右上提示，下面大字数值；悬浮/点击显示详细倍率拆解
+        private Widget CreateCoreCell(string title, int value, Color color, int width, Action<VerticalStackPanel, int> onPopover)
         {
-            var cell = new Panel
+            var content = new Panel
             {
-                Width = width,
-                Height = CoreHeight,
-                Padding = new Thickness(12, 7, 10, 4),
-                Background = new AccentBrush(DeepCardColor, DividerColor, color)
+                Width = width - 22,
+                Height = CoreHeight - 11
             };
             Label label = CreateLabel(title, 12, TextSecondary);
             label.VerticalAlignment = VerticalAlignment.Top;
-            cell.Widgets.Add(label);
+            content.Widgets.Add(label);
+            Label hint = CreateLabel("明细", 11, TextMuted);
+            hint.HorizontalAlignment = HorizontalAlignment.Right;
+            hint.VerticalAlignment = VerticalAlignment.Top;
+            content.Widgets.Add(hint);
             Label number = CreateLabel(value.ToString("#,0"), CoreFontSize, color);
             number.VerticalAlignment = VerticalAlignment.Bottom;
-            cell.Widgets.Add(number);
-            return cell;
+            content.Widgets.Add(number);
+
+            IBrush normal = new AccentBrush(DeepCardColor, DividerColor, color);
+            IBrush over = new AccentBrush(DeepCardColor, Gold, color);
+            var button = new Button
+            {
+                Content = content,
+                Width = width,
+                Height = CoreHeight,
+                Padding = new Thickness(12, 7, 10, 4),
+                Background = normal,
+                FocusedBackground = normal,
+                OverBackground = over,
+                PressedBackground = over
+            };
+            if (onPopover != null)
+            {
+                this.popover.Attach(button, onPopover);
+            }
+            return button;
+        }
+
+        private void ShowCombatStatBreakdown(VerticalStackPanel panel, bool isOffence, int width)
+        {
+            Troop t = this.troop;
+            string title = isOffence ? "攻击力明细" : "防御力明细";
+            int finalVal = isOffence ? t.Offence : t.Defence;
+            AddPopoverHeader(panel, title, finalVal.ToString("#,0"), width);
+
+            var items = t.GetCombatStatBreakdown(isOffence);
+            foreach (var item in items)
+            {
+                var row = new Panel
+                {
+                    Width = width
+                };
+                Label lbl = CreateLabel(item.Label, 12, TextSecondary);
+                lbl.VerticalAlignment = VerticalAlignment.Center;
+                row.Widgets.Add(lbl);
+
+                Color valColor = item.Tone > 0 ? Green : (item.Tone < 0 ? Hostile : TextPrimary);
+                Label val = CreateLabel(item.Value, 12, valColor);
+                val.HorizontalAlignment = HorizontalAlignment.Right;
+                val.VerticalAlignment = VerticalAlignment.Center;
+                row.Widgets.Add(val);
+                panel.Widgets.Add(row);
+            }
+
+            panel.Widgets.Add(CreateDivider(DividerColor));
+            panel.Widgets.Add(CreateWrappedLabel("说明：伤害按 (攻击÷防御)^0.62 计算，防御基数天然约为攻击的 10 倍。", 11, TextMuted, width));
         }
 
         private static Widget CreateStatusRow(string title, string value, int current, int max, Color barColor)

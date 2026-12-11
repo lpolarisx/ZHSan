@@ -18,6 +18,7 @@ namespace GameObjects
         public int DestinationCombativityChange;
         public int SourceCombativityChange;
         public bool Counter;
+        public bool IsAreaSplash;
         public int CounterCombativityDown;
         public int CounterDamage;
         public int CounterInjury;
