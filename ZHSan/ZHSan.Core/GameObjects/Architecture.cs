@@ -3164,6 +3164,15 @@ namespace GameObjects
             };
         }
 
+        private static bool HasAnyNeed(bool[] need)
+        {
+            for (int i = 0; i < need.Length; i++)
+            {
+                if (need[i]) return true;
+            }
+            return false;
+        }
+
         private void AIWork(bool forPlayer)
         {
             StopAllWork();
@@ -3171,149 +3180,260 @@ namespace GameObjects
 
             var trainingMilitaryList = GetTrainingMilitaryList();
             bool needTrain = (trainingMilitaryList.Count > 0);
+            bool fundInsufficient = (!this.IsFundEnough && this.RecentlyAttacked <= 0) || this.Fund < this.InternalFundCost;
 
-            if ((!this.IsFundEnough && this.RecentlyAttacked <= 0) || this.Fund < Session.Current.Scenario.Parameters.InternalFundCost) // 资金不足时全武将训练
+            List<Person> workPersons;
+            if (fundInsufficient) // 资金不足时普通武将仅训练，“内政不需资金”武将仍可执行免费内政
             {
-                if (needTrain)
+                workPersons = new List<Person>();
+                foreach (Person p in this.Persons)
                 {
-                    foreach (Person p in this.Persons)
+                    if (p.InternalNoFundNeeded)
+                    {
+                        workPersons.Add(p);
+                    }
+                    else if (needTrain)
                     {
                         p.WorkKind = ArchitectureWorkKind.训练;
                     }
                 }
+                if (workPersons.Count == 0)
+                {
+                    return;
+                }
             }
-            else                                                                                                       // 资金足够
+            else
             {
-                bool[] need = {_architectureKind.HasAgriculture && this.Agriculture < this.AgricultureCeiling * 0.8,
-                               _architectureKind.HasCommerce && this.Commerce < this.CommerceCeiling * 0.8,
-                               _architectureKind.HasTechnology && this.Technology < this.TechnologyCeiling * 0.8,
-                               _architectureKind.HasDomination && this.Domination < this.DominationCeiling * 0.8,
-                               _architectureKind.HasMorale && this.Morale < this.MoraleCeiling * 0.8,
-                               _architectureKind.HasEndurance && this.Endurance < this.EnduranceCeiling * 0.8,
-                               needTrain};
-                bool needOnlyOneDomination = false;
-                bool needOnlyOneMorale = false;
-                bool needOnlyOneTrain = false;
+                workPersons = this.Persons;
+            }
 
-                if (this.RecentlyAttacked > 0 && this.Endurance < this.EnduranceCeiling)
+            bool canDevelopEndurance = _architectureKind.HasEndurance
+                && this.Endurance < this.EnduranceCeiling
+                && (this.Endurance > 0 || !this.HasContactHostileTroop(this.BelongedFaction));
+
+            bool[] fullNeed =
+            {
+                _architectureKind.HasAgriculture && this.Agriculture < this.AgricultureCeiling,
+                _architectureKind.HasCommerce && this.Commerce < this.CommerceCeiling,
+                _architectureKind.HasTechnology && this.Technology < this.TechnologyCeiling,
+                _architectureKind.HasDomination && this.Domination < this.DominationCeiling,
+                _architectureKind.HasMorale && this.Morale < this.MoraleCeiling,
+                canDevelopEndurance,
+                needTrain
+            };
+
+            bool[] need =
+            {
+                _architectureKind.HasAgriculture && this.Agriculture < this.AgricultureCeiling * 0.8,
+                _architectureKind.HasCommerce && this.Commerce < this.CommerceCeiling * 0.8,
+                _architectureKind.HasTechnology && this.Technology < this.TechnologyCeiling * 0.8,
+                _architectureKind.HasDomination && this.Domination < this.DominationCeiling * 0.8,
+                _architectureKind.HasMorale && this.Morale < this.MoraleCeiling * 0.8,
+                canDevelopEndurance && this.Endurance < this.EnduranceCeiling * 0.8,
+                needTrain
+            };
+            bool needOnlyOneDomination = false;
+            bool needOnlyOneMorale = false;
+            bool needOnlyOneTrain = false;
+
+            bool recentlyAttackedEndurancePriority = this.RecentlyAttacked > 0 && canDevelopEndurance;
+            if (recentlyAttackedEndurancePriority)
+            {
+                need[0] = need[1] = need[2] = false;
+                need[5] = true;
+            }
+            else
+            {
+                bool urgentFood = need[0] && !IsFoodIncomeEnough && !IsFoodAbundant;
+                bool urgentFund = need[1] && !IsFundIncomeEnough && !IsFundAbundant;
+                bool urgentDomination = need[3] && this.PopulationDevelopingRate <= 0 && this.Domination <= this.DominationCeiling * 0.9;
+                bool urgentMorale = need[4] && this.PopulationDevelopingRate <= 0 && this.Morale <= this.MoraleCeiling * 0.75;
+                bool urgentEndurance = canDevelopEndurance && this.Endurance < 30;
+                if (urgentFood || urgentFund || urgentDomination || urgentMorale || urgentEndurance)
+                {
+                    need[0] = urgentFood;
+                    need[1] = urgentFund;
+                    need[2] = false;
+                    need[3] = urgentDomination;
+                    need[4] = urgentMorale;
+                    need[5] = urgentEndurance;
+                }
+            }
+
+            if (!HasAnyNeed(need))
+            {
+                need = (bool[])fullNeed.Clone();
+                if (recentlyAttackedEndurancePriority)
                 {
                     need[0] = need[1] = need[2] = false;
-                    need[5] = true;
                 }
-                else if ((!IsFundIncomeEnough && !IsFundAbundant && need[1])
-                    || (!IsFoodIncomeEnough && !IsFoodAbundant && need[0])
-                    || (this.PopulationDevelopingRate <= 0 && (need[3] || need[4]))
-                    || this.Endurance < 30)
-                {
-                    need[0] &= !IsFoodIncomeEnough && !IsFoodAbundant;
-                    need[1] &= !IsFundIncomeEnough && !IsFundAbundant;
-                    need[2] = false;
-                    need[3] &= this.PopulationDevelopingRate <= 0 && this.Domination <= this.DominationCeiling * 0.9;
-                    need[4] &= this.PopulationDevelopingRate <= 0 && this.Morale <= this.MoraleCeiling * 0.75;
-                    need[5] = this.Endurance < 30;
-                }
+            }
 
-                if (!need[0] && !need[1] && !need[2] && !need[3] && !need[4] && !need[5] && !need[6])
-                {
-                     need = new bool[]{_architectureKind.HasAgriculture && this.Agriculture < this.AgricultureCeiling,
-                               _architectureKind.HasCommerce && this.Commerce < this.CommerceCeiling,
-                               _architectureKind.HasTechnology && this.Technology < this.TechnologyCeiling,
-                               _architectureKind.HasDomination && this.Domination < this.DominationCeiling,
-                               _architectureKind.HasMorale && this.Morale < this.MoraleCeiling,
-                               _architectureKind.HasEndurance && this.Endurance < this.EnduranceCeiling,
-                               needTrain};
-                }
+            if (trainingMilitaryList.Count == 1)
+            {
+                Military m = trainingMilitaryList[0] as Military; // 因为补充导致的士气和战意下降1-3点时，只需要选择1个武将进行训练就足够了
+                needOnlyOneTrain = (m.Morale >= m.MoraleCeiling - 3) && (m.Combativity >= m.CombativityCeiling - 3);
+            }
 
-                if (trainingMilitaryList.Count == 1)
+            // 若资金不足分支里已有普通武将承担训练且仅需 1 人训练，免费内政武将无需再分去训练
+            if (fundInsufficient && needOnlyOneTrain && this.Persons.Count > workPersons.Count)
+            {
+                need[6] = false;
+                fullNeed[6] = false;
+                if (!HasAnyNeed(need))
                 {
-                    Military m = trainingMilitaryList[0] as Military;                       // 因为补充导致的士气和战意下降1-3点时，只需要选择1个武将进行训练就足够了
-                    needOnlyOneTrain = (m.Morale >= m.MoraleCeiling - 3) && (m.Combativity >= m.CombativityCeiling - 3);
-                }
-
-                bool recentlyAttacked = this.RecentlyAttacked > 0;
-                int number = 0;
-                if (!recentlyAttacked) // 最近没有受到攻击
-                {
-                    var assignedCounts = new int[7];
-                    var reservedTrainers = new HashSet<Person>();
-
-                    // AI 城池只要存在士气/战意未达标（<80）的部队，强制安排 1~2 名练兵最高的武将优先训练，确保新编部队迅速成军并能调往前线
-                    if (!forPlayer && HasUntrainedMilitary)
+                    need = (bool[])fullNeed.Clone();
+                    if (recentlyAttackedEndurancePriority)
                     {
-                        var trainablePersons = GetPersonsExcludeNvGuan();
-                        trainablePersons.Sort((a, b) => b.TrainingAbility.CompareTo(a.TrainingAbility));
-                        int desiredTrainers = trainablePersons.Count >= 4 && trainingMilitaryList.Count >= 2 ? 2 : 1;
-                        for (int i = 0; i < Math.Min(desiredTrainers, trainablePersons.Count); i++)
+                        need[0] = need[1] = need[2] = false;
+                    }
+                }
+            }
+
+            bool recentlyAttacked = this.RecentlyAttacked > 0;
+            int number = 0;
+            if (!recentlyAttacked) // 最近没有受到攻击
+            {
+                var assignedCounts = new int[7];
+                var reservedTrainers = new HashSet<Person>();
+
+                // AI 城池只要存在士气/战意未达标（<80）的部队，强制安排 1~2 名练兵最高的武将优先训练，确保新编部队迅速成军并能调往前线
+                if (!forPlayer && !fundInsufficient && HasUntrainedMilitary)
+                {
+                    var trainablePersons = GetPersonsExcludeNvGuan();
+                    trainablePersons.Sort((a, b) => b.TrainingAbility.CompareTo(a.TrainingAbility));
+                    int desiredTrainers = trainablePersons.Count >= 4 && trainingMilitaryList.Count >= 2 ? 2 : 1;
+                    for (int i = 0; i < Math.Min(desiredTrainers, trainablePersons.Count); i++)
+                    {
+                        trainablePersons[i].WorkKind = ArchitectureWorkKind.训练;
+                        reservedTrainers.Add(trainablePersons[i]);
+                        assignedCounts[6]++;
+                    }
+                }
+
+                bool pushLv2Balance = !forPlayer && IsCandidateForLv2Development() && !IsVeryGood();
+
+                foreach (Person p in workPersons)
+                {
+                    if (reservedTrainers.Contains(p)) continue;
+
+                    // 若单人任务（如微缺士气时的训练）已被分配完毕导致 need 全部清空，自动切到未满 100% 的内政项
+                    if (!HasAnyNeed(need))
+                    {
+                        need = new bool[]
                         {
-                            trainablePersons[i].WorkKind = ArchitectureWorkKind.训练;
-                            reservedTrainers.Add(trainablePersons[i]);
-                            assignedCounts[6]++;
+                            fullNeed[0],
+                            fullNeed[1],
+                            fullNeed[2],
+                            fullNeed[3],
+                            fullNeed[4],
+                            fullNeed[5],
+                            false
+                        };
+                    }
+
+                    p.resetPreferredWorkkind(need);
+                    int prefIdx = WorkKindToNeedIndex(p.firstPreferred);
+
+                    // 冲击二级城池（各项内政达 80%）时，若首选项目已有人负责或偏向冗余，主动补齐最落后的民心/耐久/技术等短板
+                    if (pushLv2Balance && (prefIdx < 0 || prefIdx >= 6 || assignedCounts[prefIdx] >= 1))
+                    {
+                        var laggingKind = PickLaggingInternalWork(need, assignedCounts, p);
+                        if (laggingKind != ArchitectureWorkKind.无)
+                        {
+                            p.WorkKind = laggingKind;
+                            int lagIdx = WorkKindToNeedIndex(laggingKind);
+                            if (lagIdx >= 0) assignedCounts[lagIdx]++;
+                            continue;
                         }
                     }
 
-                    bool pushLv2Balance = !forPlayer && IsCandidateForLv2Development() && !IsVeryGood();
-
-                    foreach (Person p in this.Persons)
+                    number = StaticMethods.Random(100);
+                    if (number < 90) // 90%做第一选择
                     {
-                        if (reservedTrainers.Contains(p)) continue;
-
-                        p.resetPreferredWorkkind(need);
-                        int prefIdx = WorkKindToNeedIndex(p.firstPreferred);
-
-                        // 冲击二级城池（各项内政达 80%）时，若首选项目已有人负责或偏向冗余，主动补齐最落后的民心/耐久/技术等短板
-                        if (pushLv2Balance && (prefIdx < 0 || prefIdx >= 6 || assignedCounts[prefIdx] >= 1))
-                        {
-                            var laggingKind = PickLaggingInternalWork(need, assignedCounts, p);
-                            if (laggingKind != ArchitectureWorkKind.无)
-                            {
-                                p.WorkKind = laggingKind;
-                                int lagIdx = WorkKindToNeedIndex(laggingKind);
-                                if (lagIdx >= 0) assignedCounts[lagIdx]++;
-                                continue;
-                            }
-                        }
-
-                        number = StaticMethods.Random(100);
-                        if (number < 90) // 90%做第一选择
-                        {
-                            assignWork(p, p.firstPreferred, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
-                            if (p.WorkKind == ArchitectureWorkKind.无) // 如果不成功，随机挑一样工作
-                                assignRandomWork(p, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
-                            if (p.WorkKind == ArchitectureWorkKind.无) // keep everyone busy
-                                assignRandomWork(p, new bool[] { true, true, true, true, true, true, true }, false, false, false);
-                        }
-                        else // 10%随机
-                        {
+                        assignWork(p, p.firstPreferred, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
+                        if (p.WorkKind == ArchitectureWorkKind.无) // 如果不成功，随机挑一样工作
                             assignRandomWork(p, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
-                        }
-
-                        int idx = WorkKindToNeedIndex(p.WorkKind);
-                        if (idx >= 0) assignedCounts[idx]++;
                     }
-                }
-                else // 最近受到攻击
-                {
-                    bool[] need2 = {false, false, _architectureKind.HasTechnology && this.Technology < 200, _architectureKind.HasDomination && this.Domination < this.DominationCeiling - 5,
-                                    _architectureKind.HasMorale && this.Morale < Session.Parameters.RecruitmentMorale, _architectureKind.HasEndurance && this.Endurance < 500, needTrain};
-                    foreach (Person p in this.Persons)
+                    else // 10%随机
                     {
-                        p.resetPreferredWorkkind(need);
-                        number = StaticMethods.Random(100);
-                        if (number < 50) // 50%做第一选择
+                        assignRandomWork(p, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
+                    }
+
+                    if (p.WorkKind == ArchitectureWorkKind.无)
+                    {
+                        bool[] fallback =
                         {
-                            assignWork(p, p.firstPreferred, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
-                            if (p.WorkKind == ArchitectureWorkKind.无) // 如果不成功，随机挑一样工作
-                                assignRandomWork(p, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
-                        }
-                        else // 50%随机
+                            fullNeed[0],
+                            fullNeed[1],
+                            fullNeed[2],
+                            fullNeed[3],
+                            fullNeed[4],
+                            fullNeed[5],
+                            need[6]
+                        };
+                        assignRandomWork(p, fallback, false, false, needOnlyOneTrain);
+                        if (needOnlyOneTrain && p.WorkKind == ArchitectureWorkKind.训练)
                         {
-                            // 进入这里时不做农业商业，某些条件下做技术统治民心耐久，保证城内能新建部队反击
-                            assignRandomWork(p, need2, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
-                            if (p.WorkKind == ArchitectureWorkKind.无) // 可能城市刚受完攻击但技术统治民心耐久都相对较高，上面那句没有分配工作，这时候还需要再分配一次
-                                assignRandomWork(p, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
+                            need[6] = false;
                         }
                     }
+
+                    int idx = WorkKindToNeedIndex(p.WorkKind);
+                    if (idx >= 0) assignedCounts[idx]++;
                 }
+            }
+            else // 最近受到攻击
+            {
+                bool[] need2 =
+                {
+                    false,
+                    false,
+                    _architectureKind.HasTechnology && this.Technology < Math.Min(200, this.TechnologyCeiling),
+                    _architectureKind.HasDomination && this.Domination < this.DominationCeiling - 5,
+                    _architectureKind.HasMorale && this.Morale < Math.Min(Session.Parameters.RecruitmentMorale, this.MoraleCeiling),
+                    canDevelopEndurance && this.Endurance < 500,
+                    need[6]
+                };
+                foreach (Person p in workPersons)
+                {
+                    if (!HasAnyNeed(need))
+                    {
+                        need = new bool[]
+                        {
+                            recentlyAttackedEndurancePriority ? false : fullNeed[0],
+                            recentlyAttackedEndurancePriority ? false : fullNeed[1],
+                            recentlyAttackedEndurancePriority ? false : fullNeed[2],
+                            fullNeed[3],
+                            fullNeed[4],
+                            fullNeed[5],
+                            false
+                        };
+                    }
+                    need2[6] = need[6];
+
+                    p.resetPreferredWorkkind(need);
+                    number = StaticMethods.Random(100);
+                    if (number < 50) // 50%做第一选择
+                    {
+                        assignWork(p, p.firstPreferred, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
+                        if (p.WorkKind == ArchitectureWorkKind.无) // 如果不成功，随机挑一样工作
+                            assignRandomWork(p, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
+                    }
+                    else // 50%随机
+                    {
+                        // 进入这里时不做农业商业，某些条件下做技术统治民心耐久，保证城内能新建部队反击
+                        assignRandomWork(p, need2, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
+                        if (p.WorkKind == ArchitectureWorkKind.无) // 可能城市刚受完攻击但技术统治民心耐久都相对较高，上面那句没有分配工作，这时候还需要再分配一次
+                            assignRandomWork(p, need, needOnlyOneDomination, needOnlyOneMorale, needOnlyOneTrain);
+                        else if (needOnlyOneTrain && p.WorkKind == ArchitectureWorkKind.训练)
+                            need[6] = false;
+                    }
+                }
+            }
+
+            if (!fundInsufficient)
+            {
 
                 // 分配完工作后选择人物补充军队
                 if (!forPlayer)
@@ -7128,6 +7248,7 @@ namespace GameObjects
         public void ChangeFaction(Faction faction)
         {
             this.ResetAuto();
+            this.ClearPlanFacility();
             if ((faction != null) && Session.Current.Scenario.IsPlayer(faction))
             {
                 this.AutoHiring = true;
@@ -7630,7 +7751,7 @@ namespace GameObjects
             bool JunduiDouYijingXunlianHao = true;
             foreach (var military in Militaries)
             {
-                if (military.Morale < military.MoraleCeiling || military.Combativity < military.CombativityCeiling)
+                if (military.Quantity > 0 && (military.Morale < military.MoraleCeiling || military.Combativity < military.CombativityCeiling))
                 {
                     JunduiDouYijingXunlianHao = false;
                     break;
@@ -14351,9 +14472,10 @@ namespace GameObjects
 
         public void callReturnedOfficerToWork()
         {
-            if (this.AutoWorking || this.BelongedSection.AIDetail.AutoRun)
+            bool sectionAutoRun = this.BelongedSection?.AIDetail?.AutoRun == true;
+            if (this.AutoWorking || sectionAutoRun)
             {
-                if (this.BelongedSection.AIDetail.AutoRun)
+                if (sectionAutoRun)
                 {
                     this.AIWork(false);
                 }
@@ -15189,9 +15311,7 @@ namespace GameObjects
         {
             Faction oldFaction = this.BelongedFaction;
             this.ResetAuto();
-            this.PlanFacilityKind = null;
-            this.PlanFacilityKindID = -1;
-            this.PlanUpgradeFacilityId = -1;
+            this.ClearPlanFacility();
             this.SuspendTroopTransfer = 0;
             if ((faction != null) && Session.Current.Scenario.IsPlayer(faction))
             {
@@ -16079,8 +16199,11 @@ namespace GameObjects
                 // 避免超大势力（如 50+ 城）因称帝贡献门槛 500 万把都城百万资金彻底锁死不外调
                 num += this.BelongedFaction.Capital == this ? Math.Min(Math.Max(0, this.BelongedFaction.FundToAdvance), 80000) : 0;
                 num += this.InformationDayCost * 15;
-                num += this.PlanFacilityKind == null ? 0 : this.PlanFacilityKind.FundCost;
-                num += this.BelongedFaction != null && this.BelongedFaction.PlanTechniqueArchitecture == this ? this.BelongedFaction.getTechniqueActualFundCost(this.BelongedFaction.PlanTechnique) : 0;
+                bool reserveAIPlans = !this.IsPlayerManualArchitecture;
+                num += (!reserveAIPlans || this.PlanFacilityKind == null) ? 0 : this.PlanFacilityKind.FundCost;
+                num += (reserveAIPlans && this.BelongedFaction != null && this.BelongedFaction.PlanTechniqueArchitecture == this && this.BelongedFaction.PlanTechnique != null)
+                    ? this.BelongedFaction.getTechniqueActualFundCost(this.BelongedFaction.PlanTechnique)
+                    : 0;
                 return num;
             }
         }
@@ -16411,6 +16534,19 @@ namespace GameObjects
             }
         }
 
+        public void ClearPlanFacility()
+        {
+            this.PlanFacilityKind = null;
+            this.PlanFacilityKindID = -1;
+            this.PlanUpgradeFacilityId = -1;
+        }
+
+        private bool IsPlayerManualArchitecture =>
+            this.BelongedFaction != null
+            && Session.Current?.Scenario?.IsPlayer(this.BelongedFaction) == true
+            && this.BelongedSection?.AIDetail != null
+            && !this.BelongedSection.AIDetail.AutoRun;
+
         public int EnoughFund
         {
             get
@@ -16418,8 +16554,11 @@ namespace GameObjects
                 int num = this.FacilityMaintenanceCost * 30;
                 num += this.RoutewayActiveCost * 30;
                 num += this.InformationDayCost * 15;
-                num += this.PlanFacilityKind == null ? 0 : this.PlanFacilityKind.FundCost;
-                num += this.BelongedFaction != null && this.BelongedFaction.PlanTechniqueArchitecture == this ? this.BelongedFaction.getTechniqueActualFundCost(this.BelongedFaction.PlanTechnique) : 0;
+                bool reserveAIPlans = !this.IsPlayerManualArchitecture;
+                num += (!reserveAIPlans || this.PlanFacilityKind == null) ? 0 : this.PlanFacilityKind.FundCost;
+                num += (reserveAIPlans && this.BelongedFaction != null && this.BelongedFaction.PlanTechniqueArchitecture == this && this.BelongedFaction.PlanTechnique != null)
+                    ? this.BelongedFaction.getTechniqueActualFundCost(this.BelongedFaction.PlanTechnique)
+                    : 0;
                 num += this.PersonCount * this.InternalFundCost * 30;
                 num += this.ExpectedGarrisonFund;
                 num += this.ExpectedCampaignFund;

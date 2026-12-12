@@ -78,6 +78,10 @@ public class Section : GameObject
         if (!Architectures.Contains(architecture))
         {
             architecture.BelongedSection = this;
+            if (AIDetail != null && !AIDetail.AutoRun)
+            {
+                architecture.ClearPlanFacility();
+            }
             Architectures.Add(architecture);
         }
     }

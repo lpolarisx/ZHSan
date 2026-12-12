@@ -543,9 +543,14 @@ namespace MarshalSectionDialogPlugin
             }
 
             // 设置建筑的所属军区
+            bool isManualSection = this.EditingSection.AIDetail != null && !this.EditingSection.AIDetail.AutoRun;
             foreach (Architecture architecture in this.EditingSection.Architectures)
             {
                 architecture.BelongedSection = this.EditingSection;
+                if (isManualSection)
+                {
+                    architecture.ClearPlanFacility();
+                }
             }
 
             // 添加到势力和场景
@@ -580,8 +585,13 @@ namespace MarshalSectionDialogPlugin
 
         private void HandleAutoRunChange()
         {
+            bool isManualSection = this.EditingSection.AIDetail != null && !this.EditingSection.AIDetail.AutoRun;
             foreach (Architecture architecture in EditingSection.Architectures)
             {
+                if (isManualSection)
+                {
+                    architecture.ClearPlanFacility();
+                }
                 foreach (Routeway routeway in architecture.Routeways.ToList())
                 {
                     if (!routeway.Building || routeway.LastActivePointIndex < 0)
