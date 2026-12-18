@@ -428,7 +428,7 @@ namespace GameObjects.FactionDetail
 
                 if (mode == RebellionMode.None || score < cfg.MinDesireScore) continue;
 
-                string tag = reasons.Count > 0 ? string.Join("·", reasons.Take(2)) : "暗蓄异志";
+                string tag = reasons.Count > 0 ? reasons[0] : "暗蓄异志";
                 result.Add(new RebellionCandidate
                 {
                     Leader = p,
@@ -800,9 +800,9 @@ namespace GameObjects.FactionDetail
                 if (chance > 0 && GameObject.GetChance(Math.Clamp(chance, 5, 98)))
                 {
                     followers.Add(q);
-                    if (bondLabel != null && highlightBonds.Count < 4)
+                    if (bondLabel != null && highlightBonds.Count < 3)
                     {
-                        highlightBonds.Add($"{q.Name}({bondLabel})");
+                        highlightBonds.Add(q.Name);
                     }
                 }
             }
@@ -864,13 +864,15 @@ namespace GameObjects.FactionDetail
                 }
             }
 
+            var extraOfficers = defectOfficerNames.Skip(1).Take(2).ToList();
             string extra = defectingTroops.Count > 1
-                ? $"，连同[{string.Join("、", defectOfficerNames.Skip(1))}]共[{defectingTroops.Count}支大军·{totalSoldiers:N0}兵马]"
-                : $"，率麾下[{totalSoldiers:N0}兵马]";
-            string msg = $"【阵前倒戈】[{oldFaction.Name}]前线统帅[{cand.Leader.Name}][{cand.ReasonTag}]临阵反水{extra}，倒戈归附[{enemy.Name}]！";
-            string bannerMsg = msg.Length >= 48 ? msg.Replace("，倒戈归附[", "，\n倒戈归附[") : msg;
+                ? (extraOfficers.Count > 0
+                    ? $"，连同{string.Join("、", extraOfficers)}等{defectingTroops.Count}部（{totalSoldiers:N0}兵）"
+                    : $"，率{defectingTroops.Count}部（{totalSoldiers:N0}兵）")
+                : $"，率{totalSoldiers:N0}兵马";
+            string msg = $"【阵前倒戈】{oldFaction.Name}前线统帅[{cand.Leader.Name}]{cand.ReasonTag}{extra}，临阵倒戈归附[{enemy.Name}]！";
 
-            RecordAndAnnounceRebellion(scenario, cand.Leader, oldFaction, enemy, mainTroop.Position, msg, important: true, bannerMessage: bannerMsg);
+            RecordAndAnnounceRebellion(scenario, cand.Leader, oldFaction, enemy, mainTroop.Position, msg, important: true);
             return true;
         }
 
@@ -1181,20 +1183,25 @@ namespace GameObjects.FactionDetail
             oldFaction.RefreshMainEnemyFaction();
             newFaction.RefreshMainEnemyFaction();
 
-            // 10. 史册记录与清晰战报播报
-            string cityNames = string.Join("、", seizedCities.Select(a => a.Name));
-            string cityCountNote = seizedCities.Count >= 2 ? $"[共{seizedCities.Count}城]" : "";
-            string bondNote = bondNames.Count > 0 ? $"，联合[{string.Join("、", bondNames)}]等旧部" : "";
-            string troopNote = rebelTroops.Count > 0 ? $"并挟[{rebelTroops.Count}支外线大军]" : "";
+            // 10. 史册记录与精炼战报播报
+            string cityPart = seizedCities.Count <= 3
+                ? string.Join("、", seizedCities.Select(a => a.Name))
+                : $"{string.Join("、", seizedCities.Take(3).Select(a => a.Name))}等{seizedCities.Count}城";
+            var shownBonds = bondNames.Take(2).ToList();
+            string bondNote = shownBonds.Count > 0
+                ? (followers.Count > shownBonds.Count
+                    ? $"，联合{string.Join("、", shownBonds)}等旧部"
+                    : $"，联合{string.Join("、", shownBonds)}")
+                : "";
+            string troopNote = rebelTroops.Count > 0 ? $"并挟{rebelTroops.Count}支外线大军" : "";
             string prefix = cand.Mode == RebellionMode.FieldMutiny
                 ? "【领兵反戈】"
                 : (seizedCities.Count >= 2 ? "【多城叛乱】" : "【后方反叛】");
-            string msg = $"{prefix}[{oldFaction.Name}]部将[{leader.Name}][{cand.ReasonTag}]{bondNote}{troopNote}，据[{cityNames}]{cityCountNote}反叛自立！";
-            string bannerMsg = msg.Length >= 46 ? msg.Replace("，据[", "，\n据[") : msg;
+            string msg = $"{prefix}{oldFaction.Name}部将[{leader.Name}]{cand.ReasonTag}{bondNote}{troopNote}，据[{cityPart}]反叛自立！";
 
             ExtensionInterface.call("CreateNewFaction", new object[] { scenario, oldFaction, newFaction, baseCity });
             scenario.YearTable.addNewFactionEntry(scenario.Date, oldFaction, newFaction, baseCity);
-            RecordAndAnnounceRebellion(scenario, leader, oldFaction, newFaction, baseCity.Position, msg, important: true, bannerMessage: bannerMsg);
+            RecordAndAnnounceRebellion(scenario, leader, oldFaction, newFaction, baseCity.Position, msg, important: true);
             return true;
         }
 
@@ -1239,16 +1246,18 @@ namespace GameObjects.FactionDetail
 
             string alert;
             string advice;
+            string reason = cand.ReasonTag ?? "";
             if (cand.LeaderTroop != null)
             {
                 if (cand.Mode == RebellionMode.FieldDefection && cand.DefectionTarget != null)
                 {
-                    alert = $"【军情密报】前线[{cand.LeaderTroop.DisplayName}]主将[{cand.Leader.Name}][{cand.ReasonTag}]，恐阵前倒戈投向[{cand.DefectionTarget.Name}]！";
+                    alert = $"【军情密报】前线主将[{cand.Leader.Name}]{reason}，恐阵前倒戈投向[{cand.DefectionTarget.Name}]！";
                     advice = "速予赏赐安抚、撤换主将或召回部队。";
                 }
                 else
                 {
-                    alert = $"【军情密报】前线[{cand.LeaderTroop.DisplayName}]主将[{cand.Leader.Name}][{cand.ReasonTag}]，拥兵在外恐反戈生变！";
+                    string tail = reason == "领兵在外" ? "恐反戈生变" : "，拥兵在外恐反戈生变";
+                    alert = $"【军情密报】前线主将[{cand.Leader.Name}]{reason}{tail}！";
                     advice = "速予赏赐安抚、撤换主将或召回部队。";
                 }
             }
@@ -1256,32 +1265,34 @@ namespace GameObjects.FactionDetail
                 && cand.Leader.LocationArchitecture == playerFaction.Capital
                 && cand.BaseCity != playerFaction.Capital)
             {
-                alert = $"【军情密报】都城武将[{cand.Leader.Name}][{cand.ReasonTag}]，暗中勾连[{cand.BaseCity.Name}]恐潜出举事！";
-                advice = $"速予赏赐安抚、派亲信镇守[{cand.BaseCity.Name}]或清其党羽。";
+                alert = $"【军情密报】都城武将[{cand.Leader.Name}]{reason}，暗中勾连[{cand.BaseCity.Name}]恐潜出举事！";
+                advice = $"速予赏赐安抚、派亲信镇守{cand.BaseCity.Name}或清其党羽。";
             }
             else if (cand.BaseCity != null && cand.BaseCity.Mayor == cand.Leader)
             {
-                alert = $"【军情密报】[{cityName}]主官[{cand.Leader.Name}][{cand.ReasonTag}]，拥城自重恐据城生变！";
+                string tail = reason == "拥城自重" ? "恐据城生变" : "，拥城自重恐据城生变";
+                alert = $"【军情密报】[{cityName}]主官[{cand.Leader.Name}]{reason}{tail}！";
                 advice = "速予赏赐安抚、罢免主官或调回都城。";
             }
             else if (cand.BaseCity != null && (cand.BaseCity.MilitaryDeputy == cand.Leader || cand.BaseCity.CivilDeputy == cand.Leader))
             {
-                alert = $"【军情密报】[{cityName}]佐官[{cand.Leader.Name}][{cand.ReasonTag}]，借城政军务暗蓄异心！";
+                alert = $"【军情密报】[{cityName}]佐官[{cand.Leader.Name}]{reason}，借城政军务暗蓄异心！";
                 advice = "速予赏赐安抚、解除佐官或调回都城。";
             }
             else if (cand.BaseCity != null && cand.BaseCity.Mayor == null)
             {
-                alert = $"【军情密报】[{cityName}]武将[{cand.Leader.Name}][{cand.ReasonTag}]，趁城中无主官恐乘虚窃据！";
+                alert = $"【军情密报】[{cityName}]武将[{cand.Leader.Name}]{reason}，趁城中无主官恐乘虚窃据！";
                 advice = "速任亲信为主官、赏赐安抚或调回都城。";
             }
             else
             {
-                alert = $"【军情密报】[{cityName}]武将[{cand.Leader.Name}][{cand.ReasonTag}]，暗结亲信党羽恐串联生变！";
+                string tail = reason == "党羽众多" ? "恐串联生变" : "，暗结党羽恐串联生变";
+                alert = $"【军情密报】[{cityName}]武将[{cand.Leader.Name}]{reason}{tail}！";
                 advice = "速予赏赐安抚、拆散同党或调回都城监管。";
             }
 
-            string yearTableMsg = $"{alert} [应对] {advice}";
-            string bannerMsg = $"{alert}\n[应对] {advice}";
+            string yearTableMsg = $"{alert} 应对：{advice}";
+            string bannerMsg = $"{alert}\n应对：{advice}";
 
             scenario.YearTable.addTableEntry(scenario.Date, new List<Faction> { playerFaction }, yearTableMsg, global: false);
             var screen = Session.MainGame?.mainGameScreen;

@@ -379,10 +379,9 @@ namespace GameManager
         }
 
         private static readonly Color EventDangerColor = new Color(0xE0, 0x72, 0x66);
-        private static readonly Color EventActionTextColor = new Color(0xAE, 0xD9, 0xBD);
 
         /// <summary>
-        /// 将包含【】事件头标与[]实体/诱因/应对的年表或外交记录文本转为 Myra 彩色富文本；
+        /// 将包含【】事件头标与[]高亮实体的年表或外交记录文本转为 Myra 彩色富文本（克制配色并隐藏[]）；
         /// 普通纯文本直接原样返回，避免干扰无标记条目。
         /// </summary>
         public static string HighlightEventText(string text, Color defaultColor)
@@ -411,21 +410,14 @@ namespace GameManager
                         sb.Append(ColorCode(EventDangerColor)).Append(safe).Append(normal);
                         break;
                     case StructuredTextKind.BadgeWarning:
-                    case StructuredTextKind.Reason:
                         sb.Append(ColorCode(MyraSkin.TextWarning)).Append(safe).Append(normal);
                         break;
                     case StructuredTextKind.BadgeInfo:
-                    case StructuredTextKind.Entity:
+                    case StructuredTextKind.Highlight:
                         sb.Append(ColorCode(MyraSkin.TextHighlight)).Append(safe).Append(normal);
                         break;
-                    case StructuredTextKind.Person:
-                        sb.Append(ColorCode(SkillNameColor)).Append(safe).Append(normal);
-                        break;
-                    case StructuredTextKind.ActionTag:
-                        sb.Append(ColorCode(MyraSkin.TextFriendly)).Append(safe).Append(normal);
-                        break;
                     case StructuredTextKind.ActionText:
-                        sb.Append(ColorCode(EventActionTextColor)).Append(safe).Append(normal);
+                        sb.Append(ColorCode(MyraSkin.TextSecondary)).Append(safe).Append(normal);
                         break;
                     default:
                         sb.Append(safe);

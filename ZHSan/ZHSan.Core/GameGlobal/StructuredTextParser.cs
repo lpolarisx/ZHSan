@@ -10,11 +10,8 @@ namespace GameGlobal
         BadgeDanger = 2,    // 【多城叛乱】【后方反叛】【领兵反戈】【阵前倒戈】等危急事件头标
         BadgeWarning = 3,   // 【军情密报】【预警】等预警头标
         BadgeInfo = 4,      // 【旧部辞官】等其他【...】头标
-        Entity = 5,         // [城池] [势力] [部队] [规模] 等核心实体方框
-        Person = 6,         // 武将/主官/统帅/部将/旧部等后的 [人名] 方框
-        Reason = 7,         // [野心勃勃·道不同谋] 等反叛诱因方框
-        ActionTag = 8,      // [应对] [建议] 处置标签
-        ActionText = 9      // [应对] 之后同一行的处置建议正文
+        Highlight = 5,      // 仅用于少量核心专有名词（首谋、城池、目标势力），展示时去掉 []
+        ActionText = 6      // 应对/建议等次级提示文本
     }
 
     public readonly struct StructuredTextToken
@@ -30,12 +27,13 @@ namespace GameGlobal
     }
 
     /// <summary>
-    /// 面向事件弹窗（FreeRichText）与 Myra 列表（年表/外交记录）的统一轻量级语义分词器：
-    /// 存档与编年史保持纯中文与【】/[]方框，不写入原始颜色代码；展示层按语义自动着色。
+    /// 面向事件弹窗（FreeRichText）与 Myra 列表（年表/外交记录）的轻量级语义分词器：
+    /// 保持克制配色（头标红/琥珀 + 核心实体浅金 + 正文暖白 + 次级建议淡灰），
+    /// 展示层自动隐藏实体外围的 [] 符号，避免满屏方括号和过多色彩分散注意力。
     /// </summary>
     public static class StructuredTextParser
     {
-        private static readonly HashSet<string> KnownReasonTags = new(StringComparer.Ordinal)
+        private static readonly HashSet<string> LegacyReasonTags = new(StringComparer.Ordinal)
         {
             "野心勃勃",
             "反复无常",
@@ -50,16 +48,12 @@ namespace GameGlobal
             "暗蓄异志"
         };
 
-        private static readonly string[] PersonRolePrefixes =
-        {
-            "主官", "佐官", "武将", "部将", "统帅", "主将",
-            "旧部", "联合", "连同", "太守", "刺史", "州牧", "都督", "县令"
-        };
+        private static readonly string[] ActionLinePrefixes = { "应对：", "建议：", "处置：" };
 
         public static bool HasStructuredMarkup(string text)
         {
             if (string.IsNullOrEmpty(text)) return false;
-            return text.IndexOf('【') >= 0 || text.IndexOf('[') >= 0 || text.IndexOf('\n') >= 0;
+            return text.IndexOf('【') >= 0 || text.IndexOf('\n') >= 0;
         }
 
         public static List<StructuredTextToken> Tokenize(string text)
@@ -67,10 +61,12 @@ namespace GameGlobal
             var tokens = new List<StructuredTextToken>();
             if (string.IsNullOrEmpty(text)) return tokens;
 
+            bool hasBadge = text.IndexOf('【') >= 0;
             int len = text.Length;
             int i = 0;
             int plainStart = 0;
             bool inActionLine = false;
+            bool atLineStart = true;
 
             void FlushPlain(int end)
             {
@@ -99,9 +95,21 @@ namespace GameGlobal
                     FlushPlain(i);
                     tokens.Add(new StructuredTextToken(StructuredTextKind.NewLine, "\n"));
                     inActionLine = false;
+                    atLineStart = true;
                     i++;
                     plainStart = i;
                     continue;
+                }
+
+                // 识别行首或空格后的「应对：/建议：/处置：」作为次级提示行
+                if (hasBadge && !inActionLine && (atLineStart || (i > 0 && text[i - 1] == ' ')))
+                {
+                    if (StartsWithAny(text, i, ActionLinePrefixes))
+                    {
+                        FlushPlain(i);
+                        inActionLine = true;
+                        plainStart = i;
+                    }
                 }
 
                 if (ch == '【')
@@ -115,34 +123,63 @@ namespace GameGlobal
                         tokens.Add(new StructuredTextToken(ClassifyBadge(inner), raw));
                         i = close + 1;
                         plainStart = i;
+                        atLineStart = false;
                         continue;
                     }
                 }
-                else if (ch == '[')
+                else if (hasBadge && ch == '[')
                 {
                     int close = FindClosingBracket(text, i + 1, ']', 48);
                     if (close > i + 1)
                     {
                         FlushPlain(i);
                         string inner = text.Substring(i + 1, close - i - 1);
-                        string raw = text.Substring(i, close - i + 1);
-                        StructuredTextKind kind = ClassifySquareBracket(text, i, inner);
-                        tokens.Add(new StructuredTextToken(kind, raw));
-                        if (kind == StructuredTextKind.ActionTag)
+                        if (inner == "应对" || inner == "建议" || inner == "处置")
                         {
+                            // 兼容旧存档里的 "[应对] ..." 格式，转为简洁次级提示
                             inActionLine = true;
+                            tokens.Add(new StructuredTextToken(StructuredTextKind.ActionText, inner + "："));
+                            i = close + 1;
+                            if (i < len && text[i] == ' ') i++;
+                            plainStart = i;
+                            atLineStart = false;
+                            continue;
                         }
+
+                        // 兼容旧存档里的 [野心勃勃·道不同谋]：去方括号并归入普通正文，不再另起橙色
+                        StructuredTextKind kind = IsLegacyReasonTag(inner)
+                            ? StructuredTextKind.Normal
+                            : (inActionLine ? StructuredTextKind.ActionText : StructuredTextKind.Highlight);
+                        tokens.Add(new StructuredTextToken(kind, inner));
                         i = close + 1;
                         plainStart = i;
+                        atLineStart = false;
                         continue;
                     }
                 }
 
+                if (ch != ' ')
+                {
+                    atLineStart = false;
+                }
                 i++;
             }
 
             FlushPlain(len);
             return tokens;
+        }
+
+        private static bool StartsWithAny(string text, int index, string[] prefixes)
+        {
+            foreach (string p in prefixes)
+            {
+                if (index + p.Length <= text.Length
+                    && string.Compare(text, index, p, 0, p.Length, StringComparison.Ordinal) == 0)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static int FindClosingBracket(string text, int start, char closing, int maxSpan)
@@ -171,24 +208,7 @@ namespace GameGlobal
             return StructuredTextKind.BadgeInfo;
         }
 
-        private static StructuredTextKind ClassifySquareBracket(string fullText, int bracketIndex, string inner)
-        {
-            if (inner == "应对" || inner == "建议" || inner == "处置")
-            {
-                return StructuredTextKind.ActionTag;
-            }
-            if (IsReasonTag(inner))
-            {
-                return StructuredTextKind.Reason;
-            }
-            if (IsPrecededByPersonRole(fullText, bracketIndex))
-            {
-                return StructuredTextKind.Person;
-            }
-            return StructuredTextKind.Entity;
-        }
-
-        private static bool IsReasonTag(string inner)
+        private static bool IsLegacyReasonTag(string inner)
         {
             if (inner.StartsWith("诱因：", StringComparison.Ordinal) || inner.StartsWith("事由：", StringComparison.Ordinal))
             {
@@ -198,29 +218,12 @@ namespace GameGlobal
             if (parts.Length == 0) return false;
             foreach (string part in parts)
             {
-                if (!KnownReasonTags.Contains(part))
+                if (!LegacyReasonTags.Contains(part))
                 {
                     return false;
                 }
             }
             return true;
-        }
-
-        private static bool IsPrecededByPersonRole(string fullText, int bracketIndex)
-        {
-            int end = bracketIndex;
-            while (end > 0 && fullText[end - 1] == ' ') end--;
-            if (end < 2) return false;
-
-            foreach (string prefix in PersonRolePrefixes)
-            {
-                if (end >= prefix.Length
-                    && string.Compare(fullText, end - prefix.Length, prefix, 0, prefix.Length, StringComparison.Ordinal) == 0)
-                {
-                    return true;
-                }
-            }
-            return false;
         }
     }
 }

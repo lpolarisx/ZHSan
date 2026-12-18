@@ -257,9 +257,19 @@ public class MilitaryKindConfig : BaseConfig
     public int RecruitLimit { get; set; }
 
     /// <summary>
-    /// 每个士兵每天消耗的粮草数
+    /// 每个士兵每天消耗的粮草数（旧版字段，兼容未配置 FoodPer1000Soldiers 的数据包/MOD）
     /// </summary>
     public int FoodPerSoldier { get; set; }
+
+    /// <summary>
+    /// 每千士兵每月驻城消耗的粮草数（-1 表示未配置，运行时按 FoodPerSoldier × 2500 回退；0 表示免粮）
+    /// </summary>
+    public int FoodPer1000Soldiers { get; set; } = -1;
+
+    /// <summary>
+    /// 每千士兵每月驻城消耗的军饷（-1 表示未配置，运行时回退至历史兼容公式；0 表示免饷）
+    /// </summary>
+    public int FundPer1000Soldiers { get; set; } = -1;
 
     /// <summary>
     /// 口粮天数

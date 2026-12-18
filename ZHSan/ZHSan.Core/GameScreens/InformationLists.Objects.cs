@@ -411,6 +411,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 ("训练中", military.TrainingString),
                 ("补充中", military.RecruitmentString),
                 ("每日耗粮", military.FoodCostPerDay.ToString("N0")),
+                ("驻军月粮", military.GarrisonFoodCostPerMonth.ToString("N0")),
+                ("驻军月饷", military.GarrisonFundCostPerMonth.ToString("N0")),
                 ("疲累", military.Tiredness.ToString())
             }, width));
             if (military.BelongedTroop != null)

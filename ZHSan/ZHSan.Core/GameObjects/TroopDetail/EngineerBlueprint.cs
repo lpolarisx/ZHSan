@@ -304,6 +304,8 @@ namespace GameObjects.TroopDetail
                 FireDamageRate = 1.2f,
                 RecruitLimit = 9999,
                 FoodPerSoldier = 2,
+                FoodPer1000Soldiers = 5000,
+                FundPer1000Soldiers = 120,
                 RationDays = 25,
                 PointsPerSoldier = 10,
                 MinScale = 100,
@@ -501,7 +503,7 @@ namespace GameObjects.TroopDetail
 
             fundCost = Math.Max(500, (int)Math.Round(rawFund * fundRate / 100.0) * 100);
             int dailyFood = troop.Army?.RealMilitaryKind != null
-                ? Math.Max(1, troop.Army.Quantity * troop.Army.RealMilitaryKind.FoodPerSoldier)
+                ? Math.Max(1, (int)Math.Round(troop.Army.RealMilitaryKind.EffectiveFoodPer1000Soldiers * (troop.Army.Quantity / 1000.0) * 0.4))
                 : Math.Max(1, troop.FoodCostPerDay);
             foodCost = FoodDaysCost * dailyFood;
             days = Math.Max(1, rawDays);

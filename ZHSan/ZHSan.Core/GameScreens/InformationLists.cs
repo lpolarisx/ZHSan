@@ -355,7 +355,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 ("每兵所需技巧", kind.PointsPerSoldier.ToString()),
                 ("统率要求", kind.MinCommand.ToString()),
                 ("编队上限", kind.RecruitLimit.ToString()),
-                ("每兵耗粮", kind.FoodPerSoldier.ToString()),
+                ("每千兵月粮", kind.EffectiveFoodPer1000Soldiers.ToString("N0")),
+                ("每千兵月饷", kind.EffectiveFundPer1000Soldiers.ToString("N0")),
                 ("新编地点", kind.CreateBesideWater ? "须在水边" : "不限")
             };
             var quotaPool = ResourceTradeHelper.GetMilitaryQuotaPool(kind.ID);

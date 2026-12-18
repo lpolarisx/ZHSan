@@ -4430,10 +4430,10 @@ namespace GameObjects
 
             if (resignedNames.Count > 0)
             {
-                string nameSummary = resignedNames.Count <= 4
+                string nameSummary = resignedNames.Count <= 3
                     ? string.Join("、", resignedNames)
-                    : $"{string.Join("、", resignedNames.Take(4))}等{resignedNames.Count}人";
-                string msg = $"【旧部辞官】[{newFaction.Name}]兼并[{this.Name}]后，旧部[{nameSummary}]不愿屈从，挂印辞官而去。";
+                    : $"{string.Join("、", resignedNames.Take(3))}等{resignedNames.Count}人";
+                string msg = $"【旧部辞官】[{newFaction.Name}]兼并[{this.Name}]后，旧部{nameSummary}不愿屈从，挂印辞官而去。";
                 scenario.YearTable.addTableEntry(scenario.Date, new List<Faction> { newFaction }, msg, global: false);
             }
         }

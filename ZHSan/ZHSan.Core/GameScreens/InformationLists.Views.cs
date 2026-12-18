@@ -585,6 +585,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Col<MilitaryKind, int>("新编费用", 72, x => x.CreateCost, 2),
                     Col<MilitaryKind, int>("新编技术", 72, x => x.CreateTechnology, 3),
                     Col<MilitaryKind, int>("每兵所需技巧", 100, x => x.PointsPerSoldier, 3),
+                    Col<MilitaryKind, int>("每千兵月粮", 86, x => x.EffectiveFoodPer1000Soldiers, 3),
+                    Col<MilitaryKind, int>("每千兵月饷", 86, x => x.EffectiveFundPer1000Soldiers, 3),
                     Col<MilitaryKind, string>("水边新编", 72, x => x.CreateBesideWaterString, 2)),
                 View("战斗", name, nameWidth,
                     Col<MilitaryKind, int>("基础攻击力", 86, x => x.Offence, 3),

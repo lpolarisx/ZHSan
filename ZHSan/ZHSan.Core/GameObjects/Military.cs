@@ -553,47 +553,54 @@ namespace GameObjects
         public string FollowedLeaderName => FollowedLeader?.Name ?? "----";
 
         /// <summary>
-        /// 野外每回合耗粮（以标准 3 天/回合为基准按 DayInTurn 等比例折算，确保 1~6 天/回合下自然月耗粮一致）
+        /// 野外每回合耗粮（野外月耗 = 4 × 驻城月耗，标准 3 天/回合（10 回合/月）下每回合 = 0.4 × 驻城月耗，再按 DayInTurn 等比例折算）
         /// </summary>
         public int FoodCostPerDay
         {
             get
             {
                 var foodKind = IsDeployed ? (RealMilitaryKind ?? Kind) : Kind;
-                if (foodKind == null || foodKind.FoodPerSoldier <= 0 || TotalQuantity <= 0) return 0;
+                if (foodKind == null || TotalQuantity <= 0) return 0;
+                int foodPer1000 = foodKind.EffectiveFoodPer1000Soldiers;
+                if (foodPer1000 <= 0) return 0;
                 int dayInTurn = Math.Max(1, Session.Parameters.DayInTurn);
-                return Math.Max(1, (int)Math.Round(foodKind.FoodPerSoldier * TotalQuantity * (dayInTurn / 3.0)));
+                return Math.Max(1, (int)Math.Round(foodPer1000 * (TotalQuantity / 1000.0) * 0.4 * (dayInTurn / 3.0)));
             }
         }
 
         /// <summary>
-        /// 驻城常态月耗粮（统一按野外月耗粮 25% 计算，完全由 CommonData 的 FoodPerSoldier 自然拉开精锐与常规兵差距）
+        /// 驻城常态月耗粮：
+        /// 优先按兵种配置的 FoodPer1000Soldiers（每千兵驻城月耗粮）线性计算；
+        /// 若旧版数据包或 MOD 未配置（默认 -1），则由 EffectiveFoodPer1000Soldiers 按 FoodPerSoldier × 2500 回退。
         /// </summary>
         public int GarrisonFoodCostPerMonth
         {
             get
             {
-                if (IsTransport || Kind == null || Kind.FoodPerSoldier <= 0 || TotalQuantity <= 0) return 0;
-                // 野外标准月耗粮恒为 10 × Kind.FoodPerSoldier × TotalQuantity
-                return Math.Max(1, (int)Math.Round(Kind.FoodPerSoldier * TotalQuantity * 10.0 * 0.25));
+                var baseKind = Kind;
+                var foodKind = RealMilitaryKind ?? baseKind;
+                if (IsTransport || foodKind == null || TotalQuantity <= 0) return 0;
+                int foodPer1000 = foodKind.EffectiveFoodPer1000Soldiers;
+                if (foodPer1000 <= 0) return 0;
+                return Math.Max(1, (int)Math.Round(foodPer1000 * (TotalQuantity / 1000.0)));
             }
         }
 
         /// <summary>
-        /// 驻城常态月军饷（连续平滑公式：完全由兵种配置的兵力、造价 CreateCost 与耗粮 FoodPerSoldier 驱动，无 Merit 硬编码分档）
+        /// 驻城常态月军饷：
+        /// 优先按兵种配置的 FundPer1000Soldiers（每千兵驻城月饷）直接线性计算，与新编费用 CreateCost 解耦；
+        /// 若旧版数据包或 MOD 未配置（默认 -1），则由 EffectiveFundPer1000Soldiers 回退至历史兼容公式。
         /// </summary>
         public int GarrisonFundCostPerMonth
         {
             get
             {
-                if (IsTransport || Kind == null || TotalQuantity <= 0) return 0;
-                if (Kind.FoodPerSoldier <= 0 && Kind.CreateCost <= 0) return 0;
-                double fillRatio = (double)TotalQuantity / Math.Max(1, Kind.MaxScale);
-                double basePay = TotalQuantity * 0.06;
-                double equipCost = (Math.Min(Kind.CreateCost, 20000) * 0.06 + Math.Max(0, Kind.CreateCost - 20000) * 0.02) * fillRatio;
-                double rationWeight = Math.Clamp(Kind.FoodPerSoldier - 2.0, 0.0, 18.0);
-                double eliteRationPay = rationWeight * TotalQuantity * 0.015;
-                return Math.Max(1, (int)Math.Round(basePay + equipCost + eliteRationPay));
+                var baseKind = Kind;
+                var upkeepKind = RealMilitaryKind ?? baseKind;
+                if (upkeepKind == null || TotalQuantity <= 0) return 0;
+                int fundPer1000 = upkeepKind.EffectiveFundPer1000Soldiers;
+                if (fundPer1000 <= 0) return 0;
+                return Math.Max(1, (int)Math.Round(fundPer1000 * (TotalQuantity / 1000.0)));
             }
         }
 
@@ -1150,6 +1157,10 @@ namespace GameObjects
         public float DesertRate => Kind.DesertRate;
 
         public int FoodPerSoldier => Kind.FoodPerSoldier;
+
+        public int FoodPer1000Soldiers => Kind.EffectiveFoodPer1000Soldiers;
+
+        public int FundPer1000Soldiers => Kind.EffectiveFundPer1000Soldiers;
 
         public int ForrestAdaptability => Kind.ForrestAdaptability;
 

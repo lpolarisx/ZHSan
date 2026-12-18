@@ -1,3 +1,4 @@
+using System;
 using GameObjects.Influences;
 using GameObjects.Conditions;
 using System.Collections.Generic;
@@ -267,9 +268,49 @@ public class MilitaryKind : GameObject
     public int RecruitLimit { get; set; }
 
     /// <summary>
-    /// 每个士兵每天消耗的粮草数
+    /// 每个士兵每天消耗的粮草数（旧版字段，兼容未配置 FoodPer1000Soldiers 的数据包/MOD）
     /// </summary>
     public int FoodPerSoldier { get; set; }
+
+    /// <summary>
+    /// 每千士兵每月驻城消耗的粮草数（-1 表示未配置，运行时按 FoodPerSoldier × 2500 回退；0 表示免粮）
+    /// </summary>
+    public int FoodPer1000Soldiers { get; set; } = -1;
+
+    /// <summary>
+    /// 每千士兵每月驻城消耗的军饷（-1 表示未配置，运行时回退至历史兼容公式；0 表示免饷）
+    /// </summary>
+    public int FundPer1000Soldiers { get; set; } = -1;
+
+    /// <summary>
+    /// 驻城常态月耗粮的有效每千兵单价（优先使用配置的 FoodPer1000Soldiers；未配置时按旧字段 FoodPerSoldier × 2500 折算）
+    /// </summary>
+    public int EffectiveFoodPer1000Soldiers
+    {
+        get
+        {
+            if (FoodPer1000Soldiers >= 0) return FoodPer1000Soldiers;
+            return Math.Max(0, FoodPerSoldier) * 2500;
+        }
+    }
+
+    /// <summary>
+    /// 驻城常态月军饷的有效每千兵单价（优先使用配置的 FundPer1000Soldiers，与 CreateCost 解耦；未配置时回退至历史兼容公式）
+    /// </summary>
+    public int EffectiveFundPer1000Soldiers
+    {
+        get
+        {
+            if (IsShell) return 0;
+            if (FundPer1000Soldiers >= 0) return FundPer1000Soldiers;
+            if (IsTransport) return 0;
+            if (FoodPerSoldier <= 0 && CreateCost <= 0) return 0;
+            double maxScale = Math.Max(1, MaxScale);
+            double equipPerSoldier = (Math.Min(CreateCost, 20000) * 0.06 + Math.Max(0, CreateCost - 20000) * 0.02) / maxScale;
+            double rationWeight = Math.Clamp(FoodPerSoldier - 2.0, 0.0, 18.0);
+            return (int)Math.Round((0.06 + equipPerSoldier + rationWeight * 0.015) * 1000.0);
+        }
+    }
 
     /// <summary>
     /// 口粮天数
@@ -444,6 +485,8 @@ public class MilitaryKind : GameObject
         FireDamageRate = config.FireDamageRate;
         RecruitLimit = config.RecruitLimit;
         FoodPerSoldier = config.FoodPerSoldier;
+        FoodPer1000Soldiers = config.FoodPer1000Soldiers;
+        FundPer1000Soldiers = config.FundPer1000Soldiers;
         RationDays = config.RationDays;
         PointsPerSoldier = config.PointsPerSoldier;
         MinScale = config.MinScale;
