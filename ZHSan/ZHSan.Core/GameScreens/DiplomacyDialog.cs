@@ -1789,18 +1789,19 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     {
                         Width = rowW,
                         Padding = new Thickness(10, 6, 10, 6),
-                        Background = new FrameBrush(SubCardColor, rec.IsBreach ? MyraSkin.TextHostile : SubtleBorder, false)
+                        Background = new FrameBrush(SubCardColor, rec.IsBreach || rec.Kind == "Rebellion" ? MyraSkin.TextHostile : SubtleBorder, false)
                     };
                     var itemStack = new VerticalStackPanel { Spacing = 3, Width = rowW - 20 };
                     var top = new HorizontalStackPanel { Spacing = 8 };
                     top.Widgets.Add(CreateLabel(rec.DateText, 12, MyraSkin.TextSecondary));
-                    Color tagColor = rec.IsBreach ? MyraSkin.TextHostile
+                    Color tagColor = rec.IsBreach || rec.Kind == "Rebellion" ? MyraSkin.TextHostile
                         : rec.Kind == "Alliance" ? MyraSkin.TextFriendly
                         : rec.Kind == "War" || rec.Kind == "Denounce" ? MyraSkin.TextWarning
                         : MyraSkin.TextHighlight;
                     top.Widgets.Add(CreateTag(rec.KindDisplayName, tagColor));
                     itemStack.Widgets.Add(top);
-                    itemStack.Widgets.Add(CreateWrappedLabel(rec.Summary, 13, rec.IsBreach ? MyraSkin.TextWarning : MyraSkin.TextPrimary, rowW - 20));
+                    Color summaryColor = rec.IsBreach ? MyraSkin.TextWarning : MyraSkin.TextPrimary;
+                    itemStack.Widgets.Add(CreateWrappedLabel(HighlightEventText(rec.Summary, summaryColor), 13, summaryColor, rowW - 20));
                     card.Widgets.Add(itemStack);
                     rows.Widgets.Add(card);
                 }

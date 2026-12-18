@@ -223,7 +223,7 @@ namespace tupianwenziPlugin
                 }
                 else
                 {
-                    this.BuildingRichText.AddText(branchName);
+                    this.BuildingRichText.AddStyledText(branchName);
                 }
             }
             else
@@ -235,7 +235,7 @@ namespace tupianwenziPlugin
                 }
                 else
                 {
-                    this.BuildingRichText.AddText(branchName);
+                    this.BuildingRichText.AddStyledText(branchName);
                 }
             }
             int maxTupianwenzi = Session.GlobalVariables.MaxTupianwenzi;

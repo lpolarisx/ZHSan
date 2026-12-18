@@ -336,6 +336,9 @@ namespace GameObjects.FactionDetail
                     if (networkCount >= 2) reasons.Add("党羽众多");
                 }
 
+                // 硬门槛 1：是否具备带头自立/起兵的动机资格（低野心普通将领仅可在阵前倒戈投敌，不可领头称雄自立）
+                bool hasUprisingAmbition = HasUprisingAmbition(p, monarch, faction, monarchHoldsEmperor, idealOff, networkCount);
+
                 // 决定可行模式与实权加分
                 RebellionMode mode = RebellionMode.None;
                 Architecture baseCity = null;
@@ -348,7 +351,9 @@ namespace GameObjects.FactionDetail
                     reasons.Add("领兵在外");
 
                     Faction enemy = FindBestDefectionEnemy(scenario, faction, p, leaderTroop);
-                    Architecture mutinyCity = hasNonCapitalCity ? FindBestMutinyBaseCity(faction, p, leaderTroop, factionPersons) : null;
+                    Architecture mutinyCity = (hasNonCapitalCity && hasUprisingAmbition)
+                        ? FindBestMutinyBaseCity(faction, p, leaderTroop, factionPersons)
+                        : null;
 
                     bool preferMutiny = mutinyCity != null
                         && leaderTroop.Quantity >= cfg.MinFieldMutinyTroopQty
@@ -370,36 +375,45 @@ namespace GameObjects.FactionDetail
                         baseCity = mutinyCity;
                     }
                 }
-                else if (locArch != null && hasNonCapitalCity)
+                else if (locArch != null && hasNonCapitalCity && hasUprisingAmbition)
                 {
                     if (locArch != faction.Capital)
                     {
-                        // 驻守非都城：实权主官与远疆距离大幅提升割据资本
-                        if (locArch.Mayor == p)
+                        // 硬门槛 2：城内举事必须握有实权或现实举事基础（主官/佐官/无主官空城/主官同伙/城内党羽串联/权臣派系）
+                        if (HasCityUprisingPowerBase(p, locArch, monarch, networkCount, out int sameCitySupporters, out bool mayorIsAccomplice))
                         {
-                            int tier = locArch.OfficeTier;
-                            score += tier >= 3 ? 18f : (tier == 2 ? 12f : 6f);
-                            reasons.Add(tier >= 3 ? "藩镇权重" : "拥城自重");
-                        }
-                        else if (locArch.MilitaryDeputy == p || locArch.CivilDeputy == p)
-                        {
-                            score += 6f;
-                        }
+                            if (locArch.Mayor == p)
+                            {
+                                int tier = locArch.OfficeTier;
+                                score += tier >= 3 ? 18f : (tier == 2 ? 12f : 6f);
+                                reasons.Add(tier >= 3 ? "藩镇权重" : "拥城自重");
+                            }
+                            else if (locArch.MilitaryDeputy == p || locArch.CivilDeputy == p)
+                            {
+                                score += 6f;
+                            }
+                            else if (mayorIsAccomplice || sameCitySupporters >= 2)
+                            {
+                                score += 4f;
+                            }
 
-                        double dist = locArch.AdminDistanceToCapital;
-                        if (dist > 20)
-                        {
-                            score += Math.Min(14f, (float)((dist - 20) * 0.35));
-                        }
+                            double dist = locArch.AdminDistanceToCapital;
+                            if (dist > 20)
+                            {
+                                score += Math.Min(14f, (float)((dist - 20) * 0.35));
+                            }
 
-                        mode = RebellionMode.CityUprising;
-                        baseCity = locArch;
+                            mode = RebellionMode.CityUprising;
+                            baseCity = locArch;
+                        }
                     }
                     else
                     {
                         // 身处都城（如 190 洛阳内的吕布/王允/李傕等）绝不直接吞掉君主都城，
-                        // 但若势力庞大(>=10城)且外城有亲信/同族/空虚重镇，可暗中潜出外城举事
-                        if (faction.ArchitectureCount >= 10 && (ambitiousOpportunist || hatesMonarch || staunchDissident))
+                        // 但若势力庞大(>=10城)、自身具备党羽或极高野心/威望，且外城有亲信内应或无主官坐镇，可暗中潜出外城举事
+                        if (faction.ArchitectureCount >= 10
+                            && (ambitiousOpportunist || hatesMonarch || staunchDissident)
+                            && (networkCount >= 1 || p.Ambition >= 4 || p.Reputation >= 8000))
                         {
                             Architecture externalBase = FindExternalPlotCity(faction, p, factionPersons);
                             if (externalBase != null)
@@ -428,6 +442,117 @@ namespace GameObjects.FactionDetail
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// 硬门槛 1：首谋是否具备领头自立/据城举事的动机资格。
+        /// 低野心、非君主潜质且无深仇大恨的普通幕僚（如野心=0 的普通武将）不具备称雄自立的动机。
+        /// </summary>
+        private static bool HasUprisingAmbition(
+            Person p,
+            Person monarch,
+            Faction faction,
+            bool monarchHoldsEmperor,
+            int idealOff,
+            int networkCount)
+        {
+            if (p.Ambition >= 3) return true;
+            if (p.LeaderPossibility) return true;
+            if (p.Hates(monarch) || monarch.Hates(p)) return true;
+
+            bool staunchDissident = idealOff >= 38 && !p.HasStrainTo(monarch) && !p.IsCloseTo(monarch);
+            // 汉室忠臣/名士讨贼勤王：高义理 + 高声望 + 志向剧烈冲突，面对挟天子/恶名/高位霸主
+            if (p.PersonalLoyalty >= 3
+                && staunchDissident
+                && p.Reputation >= 5000
+                && (monarchHoldsEmperor || monarch.Karma <= 0 || faction.guanjue >= 12))
+            {
+                return true;
+            }
+
+            // 中等野心且毫无义理的枭雄/权谋派，需具备高名声或党羽根基
+            if (p.Ambition >= 2 && p.PersonalLoyalty == 0 && (p.Reputation >= 6000 || networkCount >= 2))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 硬门槛 2：在非都城据城举事是否具备实权或现实举事基础。
+        /// 防止无官无兵无同党的普通武将直接夺走有太守坐镇的城池。
+        /// </summary>
+        private static bool HasCityUprisingPowerBase(
+            Person p,
+            Architecture locArch,
+            Person monarch,
+            int networkCount,
+            out int sameCitySupporters,
+            out bool mayorIsAccomplice)
+        {
+            sameCitySupporters = 0;
+            mayorIsAccomplice = false;
+            if (p == null || locArch == null || monarch == null) return false;
+            if (locArch.IsMonarchInCity) return false;
+
+            Person mayor = locArch.Mayor;
+            if (mayor != null && mayor != p && IsFollowerCandidateQuick(mayor, p, monarch))
+            {
+                mayorIsAccomplice = true;
+            }
+
+            foreach (var q in locArch.Persons)
+            {
+                if (q != null && q.Alive && q.Status == PersonStatus.Normal && IsFollowerCandidateQuick(q, p, monarch))
+                {
+                    sameCitySupporters++;
+                }
+            }
+
+            // 1. 本人即本城主官（太守/县令/州牧/都督）
+            if (mayor == p) return true;
+            // 2. 本人为本城文佐或武佐
+            if (locArch.MilitaryDeputy == p || locArch.CivilDeputy == p) return true;
+            // 3. 城中无主官坐镇（且非君主亲驻），有野心/威望/党羽者可乘虚窃据
+            if (mayor == null && (p.Ambition >= 3 || p.LeaderPossibility || p.Reputation >= 4000 || networkCount >= 1))
+            {
+                return true;
+            }
+            // 4. 本城主官为其亲信/宗族/仇主同伙，内外呼应
+            if (mayorIsAccomplice) return true;
+            // 5. 城内已串联至少 2 名亲信党羽，具备政变实力
+            if (sameCitySupporters >= 2) return true;
+            // 6. 极高野心/名望权臣挟势力内派系党羽举事
+            if (networkCount >= 2 && (p.Ambition >= 4 || p.LeaderPossibility || p.Reputation >= 8000))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 供传统 GameScenario.NewFaction 路径复用的势力内城池举事硬门槛校验。
+        /// </summary>
+        internal static bool CanInitiateCityUprising(Person p, Architecture locArch, Faction faction)
+        {
+            if (p == null || locArch == null || faction == null || faction.Leader == null) return false;
+            Person monarch = faction.Leader;
+            if (p == monarch || locArch == faction.Capital || locArch.BelongedFaction != faction) return false;
+            if (locArch.IsMonarchInCity) return false;
+
+            var factionPersons = faction.Persons.Where(x => x != null && x.Alive).ToList();
+            int networkCount = CountNetworkSupporters(p, monarch, factionPersons);
+            int idealOff = Person.GetIdealOffset(p, monarch);
+            bool monarchHoldsEmperor = faction.Architectures.Any(a => a != null && a.huangdisuozai);
+
+            if (!HasUprisingAmbition(p, monarch, faction, monarchHoldsEmperor, idealOff, networkCount))
+            {
+                return false;
+            }
+
+            return HasCityUprisingPowerBase(p, locArch, monarch, networkCount, out _, out _);
         }
 
         private static int CountNetworkSupporters(Person ringleader, Person monarch, List<Person> factionPersons)
@@ -560,6 +685,8 @@ namespace GameObjects.FactionDetail
                         sc += (a.Mayor == q) ? 45 : 18;
                     }
                 }
+                // 外城既有主官坐镇又无任何内应党羽时，身处都城者无法凭空窃据该城
+                if (kinInCity == 0 && a.Mayor != null) continue;
                 // 倾向后方或高规模但远离都城的重镇（如董卓阵营里的长安/弘农/潼关）
                 sc += Math.Min(25, a.AdminDistanceToCapital * 0.6);
                 if (a.JianzhuGuimo >= 5) sc += 12;
@@ -738,11 +865,12 @@ namespace GameObjects.FactionDetail
             }
 
             string extra = defectingTroops.Count > 1
-                ? $"（连同{string.Join("、", defectOfficerNames.Skip(1))}共{defectingTroops.Count}支大军、{totalSoldiers:N0}兵马）"
-                : $"（麾下{totalSoldiers:N0}兵马）";
-            string msg = $"【阵前倒戈】{oldFaction.Name}前线统帅{cand.Leader.Name}因{cand.ReasonTag}，临阵反水率部{extra}倒戈归附{enemy.Name}！";
+                ? $"，连同[{string.Join("、", defectOfficerNames.Skip(1))}]共[{defectingTroops.Count}支大军·{totalSoldiers:N0}兵马]"
+                : $"，率麾下[{totalSoldiers:N0}兵马]";
+            string msg = $"【阵前倒戈】[{oldFaction.Name}]前线统帅[{cand.Leader.Name}][{cand.ReasonTag}]临阵反水{extra}，倒戈归附[{enemy.Name}]！";
+            string bannerMsg = msg.Length >= 48 ? msg.Replace("，倒戈归附[", "，\n倒戈归附[") : msg;
 
-            RecordAndAnnounceRebellion(scenario, cand.Leader, oldFaction, enemy, mainTroop.Position, msg, important: true);
+            RecordAndAnnounceRebellion(scenario, cand.Leader, oldFaction, enemy, mainTroop.Position, msg, important: true, bannerMessage: bannerMsg);
             return true;
         }
 
@@ -1055,16 +1183,18 @@ namespace GameObjects.FactionDetail
 
             // 10. 史册记录与清晰战报播报
             string cityNames = string.Join("、", seizedCities.Select(a => a.Name));
-            string bondNote = bondNames.Count > 0 ? $"，联合{string.Join("、", bondNames)}等旧部" : "";
-            string troopNote = rebelTroops.Count > 0 ? $"并挟{rebelTroops.Count}支外线大军" : "";
+            string cityCountNote = seizedCities.Count >= 2 ? $"[共{seizedCities.Count}城]" : "";
+            string bondNote = bondNames.Count > 0 ? $"，联合[{string.Join("、", bondNames)}]等旧部" : "";
+            string troopNote = rebelTroops.Count > 0 ? $"并挟[{rebelTroops.Count}支外线大军]" : "";
             string prefix = cand.Mode == RebellionMode.FieldMutiny
                 ? "【领兵反戈】"
                 : (seizedCities.Count >= 2 ? "【多城叛乱】" : "【后方反叛】");
-            string msg = $"{prefix}{oldFaction.Name}部将{leader.Name}因{cand.ReasonTag}{bondNote}{troopNote}，据{cityNames}（共{seizedCities.Count}城）反叛自立！";
+            string msg = $"{prefix}[{oldFaction.Name}]部将[{leader.Name}][{cand.ReasonTag}]{bondNote}{troopNote}，据[{cityNames}]{cityCountNote}反叛自立！";
+            string bannerMsg = msg.Length >= 46 ? msg.Replace("，据[", "，\n据[") : msg;
 
             ExtensionInterface.call("CreateNewFaction", new object[] { scenario, oldFaction, newFaction, baseCity });
             scenario.YearTable.addNewFactionEntry(scenario.Date, oldFaction, newFaction, baseCity);
-            RecordAndAnnounceRebellion(scenario, leader, oldFaction, newFaction, baseCity.Position, msg, important: true);
+            RecordAndAnnounceRebellion(scenario, leader, oldFaction, newFaction, baseCity.Position, msg, important: true, bannerMessage: bannerMsg);
             return true;
         }
 
@@ -1105,16 +1235,59 @@ namespace GameObjects.FactionDetail
 
         private static void EmitPlayerRebellionWarning(GameScenario scenario, Faction playerFaction, RebellionCandidate cand, bool showBanner)
         {
-            string locName = cand.LeaderTroop != null
-                ? $"前线军中（{cand.LeaderTroop.DisplayName}）"
-                : (cand.BaseCity?.Name ?? cand.Leader.BelongedArchitecture?.Name ?? "境内部署");
-            string msg = $"【军情密报】探报称{locName}的{cand.Leader.Name}（{cand.ReasonTag}）近期暗结亲信党羽，恐生异心！请速予赏赐安抚、调回都城或解除其兵权主官之职。";
+            string cityName = cand.BaseCity?.Name ?? cand.Leader.BelongedArchitecture?.Name ?? "境内部署";
 
-            scenario.YearTable.addTableEntry(scenario.Date, new List<Faction> { playerFaction }, msg, global: false);
+            string alert;
+            string advice;
+            if (cand.LeaderTroop != null)
+            {
+                if (cand.Mode == RebellionMode.FieldDefection && cand.DefectionTarget != null)
+                {
+                    alert = $"【军情密报】前线[{cand.LeaderTroop.DisplayName}]主将[{cand.Leader.Name}][{cand.ReasonTag}]，恐阵前倒戈投向[{cand.DefectionTarget.Name}]！";
+                    advice = "速予赏赐安抚、撤换主将或召回部队。";
+                }
+                else
+                {
+                    alert = $"【军情密报】前线[{cand.LeaderTroop.DisplayName}]主将[{cand.Leader.Name}][{cand.ReasonTag}]，拥兵在外恐反戈生变！";
+                    advice = "速予赏赐安抚、撤换主将或召回部队。";
+                }
+            }
+            else if (cand.BaseCity != null
+                && cand.Leader.LocationArchitecture == playerFaction.Capital
+                && cand.BaseCity != playerFaction.Capital)
+            {
+                alert = $"【军情密报】都城武将[{cand.Leader.Name}][{cand.ReasonTag}]，暗中勾连[{cand.BaseCity.Name}]恐潜出举事！";
+                advice = $"速予赏赐安抚、派亲信镇守[{cand.BaseCity.Name}]或清其党羽。";
+            }
+            else if (cand.BaseCity != null && cand.BaseCity.Mayor == cand.Leader)
+            {
+                alert = $"【军情密报】[{cityName}]主官[{cand.Leader.Name}][{cand.ReasonTag}]，拥城自重恐据城生变！";
+                advice = "速予赏赐安抚、罢免主官或调回都城。";
+            }
+            else if (cand.BaseCity != null && (cand.BaseCity.MilitaryDeputy == cand.Leader || cand.BaseCity.CivilDeputy == cand.Leader))
+            {
+                alert = $"【军情密报】[{cityName}]佐官[{cand.Leader.Name}][{cand.ReasonTag}]，借城政军务暗蓄异心！";
+                advice = "速予赏赐安抚、解除佐官或调回都城。";
+            }
+            else if (cand.BaseCity != null && cand.BaseCity.Mayor == null)
+            {
+                alert = $"【军情密报】[{cityName}]武将[{cand.Leader.Name}][{cand.ReasonTag}]，趁城中无主官恐乘虚窃据！";
+                advice = "速任亲信为主官、赏赐安抚或调回都城。";
+            }
+            else
+            {
+                alert = $"【军情密报】[{cityName}]武将[{cand.Leader.Name}][{cand.ReasonTag}]，暗结亲信党羽恐串联生变！";
+                advice = "速予赏赐安抚、拆散同党或调回都城监管。";
+            }
+
+            string yearTableMsg = $"{alert} [应对] {advice}";
+            string bannerMsg = $"{alert}\n[应对] {advice}";
+
+            scenario.YearTable.addTableEntry(scenario.Date, new List<Faction> { playerFaction }, yearTableMsg, global: false);
             var screen = Session.MainGame?.mainGameScreen;
             if (showBanner && screen != null)
             {
-                screen.xianshishijiantupian(cand.Leader, "", msg, "", "", true);
+                screen.xianshishijiantupian(cand.Leader, "", bannerMsg, "", "", true);
             }
         }
 
@@ -1125,7 +1298,8 @@ namespace GameObjects.FactionDetail
             Faction otherFaction,
             Point position,
             string message,
-            bool important)
+            bool important,
+            string bannerMessage = null)
         {
             var involved = new List<Faction> { oldFaction };
             if (otherFaction != null && otherFaction != oldFaction) involved.Add(otherFaction);
@@ -1145,7 +1319,7 @@ namespace GameObjects.FactionDetail
                 || scenario.PlayerFactions.Any(pf => pf.adjacentTo(oldFaction) || (otherFaction != null && pf.adjacentTo(otherFaction)));
             if (showBanner && leader != null)
             {
-                screen.xianshishijiantupian(leader, "", message, "", "", true);
+                screen.xianshishijiantupian(leader, "", bannerMessage ?? message, "", "", true);
             }
         }
     }

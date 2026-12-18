@@ -1,3 +1,4 @@
+using GameGlobal;
 using GameObjects.Conditions;
 using GameObjects.Influences;
 using Microsoft.Xna.Framework;
@@ -375,6 +376,64 @@ namespace GameManager
                 string behind = after < text.Length && text[after] != ' ' ? " " : "";
                 return before + ColorCode(MyraSkin.TextHighlight) + m.Value + normal + behind;
             });
+        }
+
+        private static readonly Color EventDangerColor = new Color(0xE0, 0x72, 0x66);
+        private static readonly Color EventActionTextColor = new Color(0xAE, 0xD9, 0xBD);
+
+        /// <summary>
+        /// 将包含【】事件头标与[]实体/诱因/应对的年表或外交记录文本转为 Myra 彩色富文本；
+        /// 普通纯文本直接原样返回，避免干扰无标记条目。
+        /// </summary>
+        public static string HighlightEventText(string text, Color defaultColor)
+        {
+            if (string.IsNullOrEmpty(text) || !StructuredTextParser.HasStructuredMarkup(text))
+            {
+                return text ?? "";
+            }
+
+            string normal = ColorCode(defaultColor);
+            var sb = new System.Text.StringBuilder(text.Length + 64);
+            sb.Append(normal);
+
+            foreach (var token in StructuredTextParser.Tokenize(text))
+            {
+                if (token.Kind == StructuredTextKind.NewLine)
+                {
+                    sb.Append('\n');
+                    continue;
+                }
+
+                string safe = token.Text.Replace("/", "／");
+                switch (token.Kind)
+                {
+                    case StructuredTextKind.BadgeDanger:
+                        sb.Append(ColorCode(EventDangerColor)).Append(safe).Append(normal);
+                        break;
+                    case StructuredTextKind.BadgeWarning:
+                    case StructuredTextKind.Reason:
+                        sb.Append(ColorCode(MyraSkin.TextWarning)).Append(safe).Append(normal);
+                        break;
+                    case StructuredTextKind.BadgeInfo:
+                    case StructuredTextKind.Entity:
+                        sb.Append(ColorCode(MyraSkin.TextHighlight)).Append(safe).Append(normal);
+                        break;
+                    case StructuredTextKind.Person:
+                        sb.Append(ColorCode(SkillNameColor)).Append(safe).Append(normal);
+                        break;
+                    case StructuredTextKind.ActionTag:
+                        sb.Append(ColorCode(MyraSkin.TextFriendly)).Append(safe).Append(normal);
+                        break;
+                    case StructuredTextKind.ActionText:
+                        sb.Append(ColorCode(EventActionTextColor)).Append(safe).Append(normal);
+                        break;
+                    default:
+                        sb.Append(safe);
+                        break;
+                }
+            }
+
+            return sb.Append("/cd").ToString();
         }
 
         private static string ColorCode(Color color)

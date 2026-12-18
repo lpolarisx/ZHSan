@@ -520,7 +520,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 new InfoColumn<YearTableEntry>("日期", 130, x => x.Date.ToString(), x => x.Date.Year * 360 + x.Date.PassedDays),
                 new InfoColumn<YearTableEntry>("势力", 150, (x, width) => CreateWrappedLabel(GetYearTableFactions(x), 15, MyraSkin.TextPrimary, width), GetYearTableFactions),
-                new InfoColumn<YearTableEntry>("内容", YearTableContentWidth, (x, width) => CreateWrappedLabel(x.Content, 15, MyraSkin.TextPrimary, width))
+                new InfoColumn<YearTableEntry>("内容", YearTableContentWidth, (x, width) => CreateWrappedLabel(HighlightEventText(x.Content, MyraSkin.TextPrimary), 15, MyraSkin.TextPrimary, width))
             };
             // 年表条目没有详情，行不能点开
             InfoListDialog<YearTableEntry>.Show(title, entries, columns, null, null);

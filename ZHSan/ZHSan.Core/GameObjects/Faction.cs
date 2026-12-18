@@ -4318,7 +4318,7 @@ namespace GameObjects
             ExtensionInterface.call("ChangeFaction", new Object[] { Session.Current.Scenario, this });
         }
 
-        public void AfterChangeLeader(Faction newFaction, List<Person> candidates, Person oldLeader, Person newLeader)
+        public void AfterChangeLeader(Faction newFaction, List<Person> candidates, Person oldLeader, Person newLeader, bool isFactionMerge = false)
         {
             foreach (var architecture in Architectures)
             {
@@ -4328,10 +4328,114 @@ namespace GameObjects
                 }
             }
 
-            bool leaderChange = true;
-            bool nonInherited = oldLeader.Strain != newLeader.Strain && !newLeader.IsVeryCloseTo(oldLeader);
+            if (newFaction == null || newLeader == null || candidates == null) return;
 
-            Session.Current.Scenario.NewFaction(candidates, leaderChange, nonInherited);
+            bool nonInherited = oldLeader != null && oldLeader.Strain != newLeader.Strain && !newLeader.IsVeryCloseTo(oldLeader);
+
+            if (isFactionMerge)
+            {
+                // 外交劝降 / 无嗣并入盟友 / 联合抗玩家合并：
+                // 刚归附就同帧举城反叛不合理；改为仅让极端厌恶/志向迥异的不服旧部挂印辞官下野，
+                // 其余留下但心怀异志且握有实权者交由 FactionRebellionHelper 随月度机制发酵预警。
+                HandlePostMergeResignations(newFaction, candidates, oldLeader, newLeader, nonInherited);
+                return;
+            }
+
+            var scenario = Session.Current?.Scenario;
+            if (scenario == null) return;
+
+            // 势力内部君主病逝/战死继位：
+            // 玩家势力在启用新反叛引擎时不于继位同帧无预警炸城，交由月度预警引擎演进；
+            // AI 势力仍允许满足实权与野心门槛的旧将趁机分裂，但排除新旧君主。
+            if (scenario.IsPlayer(newFaction) && FactionScaleHelper.Rebellion.Enabled)
+            {
+                return;
+            }
+
+            var filteredCandidates = candidates
+                .Where(p => p != null && p != oldLeader && p != newLeader && p.BelongedFaction == newFaction)
+                .ToList();
+            if (filteredCandidates.Count > 0)
+            {
+                scenario.NewFaction(filteredCandidates, leaderChange: true, nonInherited: nonInherited);
+            }
+        }
+
+        /// <summary>
+        /// 处理外交合并/劝降/并入盟友后的旧部不服反应：
+        /// 极端仇恨新君或高义理道不同者挂印辞官下野，而非合并当帧立刻夺城反叛。
+        /// </summary>
+        private void HandlePostMergeResignations(Faction newFaction, List<Person> candidates, Person oldLeader, Person newLeader, bool nonInherited)
+        {
+            var scenario = Session.Current?.Scenario;
+            if (scenario == null) return;
+
+            var allArchitectures = scenario.Architectures.Values.ToList();
+            var resignedNames = new List<string>();
+
+            foreach (var p in candidates.ToList())
+            {
+                if (p == null || !p.Alive || p == oldLeader || p == newLeader) continue;
+                if (p.BelongedFaction != newFaction) continue;
+                if (p.Status != PersonStatus.Normal || p.IsCaptive || p.NvGuan || p.IsDiplomaticHostage) continue;
+                if (p.LocationArchitecture == null || p.LocationTroop != null) continue;
+                if (p.IsCloseTo(newLeader) || p.IsVeryCloseTo(newLeader) || p.HasStrainTo(newLeader)) continue;
+
+                bool hatesNewLeader = p.Hates(newLeader) || newLeader.Hates(p);
+                int idealOff = Person.GetIdealOffset(p, newLeader);
+
+                bool shouldResign = false;
+                if (hatesNewLeader)
+                {
+                    shouldResign = GameObject.GetChance(80);
+                }
+                else if (nonInherited && idealOff >= 45)
+                {
+                    if (p.PersonalLoyalty >= 3)
+                    {
+                        shouldResign = GameObject.GetChance(35);
+                    }
+                    else if (p.Ambition >= 4 && p.Loyalty < 80)
+                    {
+                        shouldResign = GameObject.GetChance(30);
+                    }
+                }
+
+                if (!shouldResign) continue;
+
+                var locArch = p.LocationArchitecture;
+                if (locArch != null)
+                {
+                    if (locArch.MayorID == p.ID) locArch.Mayor = null;
+                    locArch.ClearOfficerFromDeputies(p);
+                }
+
+                p.LeaveToNoFaction();
+
+                if (allArchitectures.Count > 0)
+                {
+                    Architecture dest;
+                    int tries = 0;
+                    do
+                    {
+                        dest = StaticMethods.GetRandomItem(allArchitectures);
+                        tries++;
+                    } while (dest.BelongedFaction == newFaction && tries <= 10);
+                    p.MoveToArchitecture(dest, null, false, false, newFaction);
+                }
+
+                ExtensionInterface.call("LeaveFaction", new Object[] { scenario, p });
+                resignedNames.Add(p.Name);
+            }
+
+            if (resignedNames.Count > 0)
+            {
+                string nameSummary = resignedNames.Count <= 4
+                    ? string.Join("、", resignedNames)
+                    : $"{string.Join("、", resignedNames.Take(4))}等{resignedNames.Count}人";
+                string msg = $"【旧部辞官】[{newFaction.Name}]兼并[{this.Name}]后，旧部[{nameSummary}]不愿屈从，挂印辞官而去。";
+                scenario.YearTable.addTableEntry(scenario.Date, new List<Faction> { newFaction }, msg, global: false);
+            }
         }
 
         private bool CanInheritLeadership(Person person)
@@ -4549,7 +4653,7 @@ namespace GameObjects
                         leader.LoseTreasure(treasure);
                         treasure.Available = false;
                     }
-                    AfterChangeLeader(diplomaticFaction, rebelCandidates, leader, diplomaticFaction.Leader);
+                    AfterChangeLeader(diplomaticFaction, rebelCandidates, leader, diplomaticFaction.Leader, isFactionMerge: true);
                     return diplomaticFaction;
                 }
             }
@@ -4627,7 +4731,7 @@ namespace GameObjects
                 }
                 ExtensionInterface.call("ChangeKing", new Object[] { Session.Current.Scenario, this });
                 Session.Current.Scenario.YearTable.addChangeKingEntry(Session.Current.Scenario.Date, this.Leader, this, leader);
-                this.AfterChangeLeader(this, this.Persons, leader, this.Leader);
+                this.AfterChangeLeader(this, this.Persons, leader, this.Leader, isFactionMerge: false);
                 return this;
             }
 

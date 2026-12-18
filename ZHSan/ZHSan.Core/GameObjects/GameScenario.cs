@@ -4633,7 +4633,7 @@ namespace GameObjects
 
                     var rebelCandidates = toMerge.Persons.ToList();
                     toMerge.ChangeFaction(strongestAI);
-                    toMerge.AfterChangeLeader(strongestAI, rebelCandidates, toMerge.Leader, strongestAI.Leader);
+                    toMerge.AfterChangeLeader(strongestAI, rebelCandidates, toMerge.Leader, strongestAI.Leader, isFactionMerge: true);
                 }
             }
 
@@ -4846,14 +4846,25 @@ namespace GameObjects
         {
             if (!Session.GlobalVariables.WujiangYoukenengDuli) return;
 
+            bool rebellionEngineEnabled = FactionScaleHelper.Rebellion.Enabled;
+            int rebellionMinArchs = FactionScaleHelper.Rebellion.MinFactionArchs;
+
             var list = new List<Person>();
             foreach (var person in candidates)
             {
+                if (person == null) continue;
+                var faction = person.BelongedFaction;
+                // 日常定时扫描：已纳入 FactionRebellionHelper 管辖的大势力与玩家势力不再走旧引擎绕过冷却与预警
+                if (faction != null && !leaderChange && rebellionEngineEnabled
+                    && (IsPlayer(faction) || faction.ArchitectureCount >= rebellionMinArchs))
+                {
+                    continue;
+                }
+
                 if (person.YoukenengChuangjianXinShili())   //里面包含武将有可能独立的参数
                 {
                     var ambition = 5 - person.Ambition;
                     var ambitionChance = ambition * ambition * ambition;
-                    var faction = person.BelongedFaction;
 
                     if ((person.Ambition > 1 && GameObject.Random(ambitionChance) == 0) 
                         || (faction != null && person.Hates(faction.Leader)))
@@ -4883,13 +4894,18 @@ namespace GameObjects
                 var location = p.BelongedArchitecture;
                 var faction = p.BelongedFaction;
                 if (location == null) continue;
-                if (faction != null && !p.Hates(faction.Leader))
+                if (faction != null)
                 {
-                    if (p.Loyalty >= 100) continue;
-                    if (p.Loyalty >= 90 && !p.LeaderPossibility) continue;
+                    if (!p.Hates(faction.Leader))
+                    {
+                        if (p.Loyalty >= 100) continue;
+                        if (p.Loyalty >= 90 && !p.LeaderPossibility) continue;
+                    }
+                    if (Person.GetIdealOffset(faction.Leader, p) <= 10 && !p.Hates(faction.Leader)) continue;
+                    if (location == faction.Capital) continue;
+                    // 势力内举事统一复用实权与称雄动机硬门槛，防止无野心无实权的普通幕僚夺城
+                    if (!FactionRebellionHelper.CanInitiateCityUprising(p, location, faction)) continue;
                 }
-                if (faction != null && Person.GetIdealOffset(faction.Leader, p) <= 10 && !p.Hates(faction.Leader)) continue;
-                if (faction != null && location == faction.Capital) continue;
                 //if (GameObject.Random(15) != 0) return;
 
                 if (GameObject.Random(location.Population + location.ArmyScale * 5000 +

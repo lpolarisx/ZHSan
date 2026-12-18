@@ -4158,7 +4158,7 @@ namespace GameObjects
 
             targetFaction.ChangeFaction(sourceFaction);
             
-            targetFaction.AfterChangeLeader(sourceFaction, rebelCandidates, targetFaction.Leader, sourceFaction.Leader);
+            targetFaction.AfterChangeLeader(sourceFaction, rebelCandidates, targetFaction.Leader, sourceFaction.Leader, isFactionMerge: true);
                 
             foreach (var treasure in targetFaction.Leader.Treasures.ToList())
             {

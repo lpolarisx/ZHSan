@@ -89,6 +89,7 @@ namespace GameObjects.FactionDetail
             "Homage" => "尊奉",
             "Surrender" => "归降",
             "Betrayal" => "毁约",
+            "Rebellion" => "叛乱",
             _ => "谈判"
         };
     }

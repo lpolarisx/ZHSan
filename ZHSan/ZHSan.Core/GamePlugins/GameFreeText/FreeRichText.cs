@@ -126,6 +126,65 @@ namespace GameFreeText
             this.Texts.Add(item);
         }
 
+        private static readonly Color StyledBadgeDangerColor = new Color(255, 110, 102);
+        private static readonly Color StyledBadgeWarningColor = new Color(255, 184, 77);
+        private static readonly Color StyledBadgeInfoColor = new Color(242, 208, 122);
+        private static readonly Color StyledEntityColor = new Color(255, 224, 130);
+        private static readonly Color StyledPersonColor = new Color(126, 212, 255);
+        private static readonly Color StyledReasonColor = new Color(255, 160, 92);
+        private static readonly Color StyledActionTagColor = new Color(118, 220, 152);
+        private static readonly Color StyledActionTextColor = new Color(196, 238, 210);
+
+        /// <summary>
+        /// 按语义自动解析【】事件头标、[]方框与换行符并分段着色；普通无标记文本保持原样。
+        /// </summary>
+        public void AddStyledText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            if (!StructuredTextParser.HasStructuredMarkup(text))
+            {
+                this.AddText(text);
+                return;
+            }
+
+            foreach (var token in StructuredTextParser.Tokenize(text))
+            {
+                switch (token.Kind)
+                {
+                    case StructuredTextKind.NewLine:
+                        this.AddNewLine();
+                        break;
+                    case StructuredTextKind.BadgeDanger:
+                        this.AddText(token.Text, StyledBadgeDangerColor);
+                        break;
+                    case StructuredTextKind.BadgeWarning:
+                        this.AddText(token.Text, StyledBadgeWarningColor);
+                        break;
+                    case StructuredTextKind.BadgeInfo:
+                        this.AddText(token.Text, StyledBadgeInfoColor);
+                        break;
+                    case StructuredTextKind.Entity:
+                        this.AddText(token.Text, StyledEntityColor);
+                        break;
+                    case StructuredTextKind.Person:
+                        this.AddText(token.Text, StyledPersonColor);
+                        break;
+                    case StructuredTextKind.Reason:
+                        this.AddText(token.Text, StyledReasonColor);
+                        break;
+                    case StructuredTextKind.ActionTag:
+                        this.AddText(token.Text, StyledActionTagColor);
+                        break;
+                    case StructuredTextKind.ActionText:
+                        this.AddText(token.Text, StyledActionTextColor);
+                        break;
+                    default:
+                        this.AddText(token.Text);
+                        break;
+                }
+            }
+        }
+
         public void AddText(int pos, string text, Color color)
         {
             SimpleText item = new SimpleText {
