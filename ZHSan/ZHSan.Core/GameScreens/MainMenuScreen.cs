@@ -2778,9 +2778,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                     this.nstDianNaoZiJing1.NowNumber = 1.75f;
                     this.nstDianNaoLiangCao1.NowNumber = 1.6f;
-                    this.nstDianNaoShangHai1.NowNumber = 1.5f;
-                    this.nstDianNaoBuDuiGongJi1.NowNumber = 1.2f;
-                    this.nstDianNaoFangYu1.NowNumber = 1.5f;
+                    this.nstDianNaoShangHai1.NowNumber = 1.6f;
+                    this.nstDianNaoBuDuiGongJi1.NowNumber = 1.35f;
+                    this.nstDianNaoFangYu1.NowNumber = 1.35f;
                     this.nstDianNaoZhengBing1.NowNumber = 3.0f;
                     this.nstDianNaoXunLian1.NowNumber = 3.0f;
                     this.nstDianNaoWuJiangJingYan1.NowNumber = 1.0f;

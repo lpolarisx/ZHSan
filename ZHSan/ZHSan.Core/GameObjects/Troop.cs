@@ -1249,9 +1249,19 @@ namespace GameObjects
                     this.AttackTargetKind = TroopAttackTargetKind.NoCounterattackDefault;
                     return false;
                 }
-                //retreat if morale < 45 or has more injured troop than working troops, with 80 + 2 x calmness chance
-                if (GameObject.GetChance(80 + (this.Leader.Calmness * 2)) && ((this.InjuryQuantity > this.Quantity) || (this.Morale < 45)
-                        || (this.Army.Scales <= 5 && !this.IsTransport && this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Offensive)))
+                bool targetCityCracking = this.BelongedLegion != null
+                    && this.BelongedLegion.Kind == LegionKind.Offensive
+                    && this.WillArchitecture != null
+                    && this.WillArchitecture.BelongedFaction != this.BelongedFaction
+                    && (this.WillArchitecture.Endurance <= 180
+                        || (this.WillArchitecture.EnduranceCeiling > 0 && this.WillArchitecture.Endurance <= this.WillArchitecture.EnduranceCeiling * 0.30f));
+
+                // 攻城即将破城时不因中等损兵/士气下滑临阵退缩，鼓励一波打穿
+                bool severeCondition = targetCityCracking
+                    ? (this.Morale < 25 || (this.Army.Scales <= 2 && !this.IsTransport))
+                    : ((this.InjuryQuantity > this.Quantity * 1.15) || (this.Morale < 35)
+                        || (this.Army.Scales <= 3 && !this.IsTransport && this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Offensive));
+                if (GameObject.GetChance(75 + (this.Leader.Calmness * 2)) && severeCondition)
                 {
                     this.GoBack();
                     if (GameObject.GetChance(50))
@@ -1305,7 +1315,7 @@ namespace GameObjects
                 bool defendInCrisis = defendArch != null && (defendArch.Endurance <= defendArch.EnduranceCeiling * 0.4f || defendArch.Endurance <= 150);
                 bool shouldEarlyRetreat = this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Defensive
                     ? (this.Army.Scales < 3 && !defendInCrisis)
-                    : this.Army.IsFewScaleNeedRetreat;
+                    : (this.Army.IsFewScaleNeedRetreat && (!targetCityCracking || this.Army.Scales <= 3));
                 if (shouldEarlyRetreat)
                 {
                     this.GoBack();
@@ -1351,7 +1361,7 @@ namespace GameObjects
                     if (StartingArchitecture.TotalHostileForce > StartingArchitecture.TotalFriendlyForce * 1.2 
                         && BelongedLegion.Kind == LegionKind.Offensive 
                         && !StartingArchitecture.GetFriendlyTroopsInView().Contains(this) 
-                        && (WillArchitecture.Endurance >= 30 || StartingArchitecture.Endurance <= 30) 
+                        && (WillArchitecture.Endurance >= 120 || StartingArchitecture.Endurance <= 50) 
                         && !IsTransport)
                     {
                         AttackTargetKind = TroopAttackTargetKind.NoCounterattackDefault;
@@ -1388,15 +1398,16 @@ namespace GameObjects
                         }
                     }
                 }
-                if (this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Offensive && this.Army.KindID != 29)
+                if (!targetCityCracking && this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Offensive && this.Army.KindID != 29)
                 {
                     foreach (Troop i in this.BelongedLegion.Troops)
                     {
                         friendlyFightingForce += i.FightingForce;
                     }
-                    float hostileToFriendlyRatio = (float)hostileFightingForce / friendlyFightingForce;
-                    if (GameObject.GetChance((int)((hostileToFriendlyRatio - 1) * 10)) &&
-                        (GameObject.GetChance((int)((this.Leader.Calmness - this.Leader.Braveness + 10) * 4 * hostileToFriendlyRatio)) &&
+                    float hostileToFriendlyRatio = (float)hostileFightingForce / Math.Max(1, friendlyFightingForce);
+                    if (hostileToFriendlyRatio > 1.25f &&
+                        GameObject.GetChance((int)((hostileToFriendlyRatio - 1.20f) * 10)) &&
+                        (GameObject.GetChance((int)((this.Leader.Calmness - this.Leader.Braveness + 10) * 3 * hostileToFriendlyRatio)) &&
                         (GameObject.GetChance((int)(((this.Experience + (this.Army.FollowedLeader != null ? 1000 : this.Army.LeaderExperience)) / 2000 + 10) * hostileToFriendlyRatio))) ||
                             !BelongedFaction.AvailableMilitaryKinds.ContainsKey(Army.Kind.ID)))
                     {

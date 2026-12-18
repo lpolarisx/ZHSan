@@ -2901,6 +2901,7 @@ namespace GameObjects
         {
             foreach (var faction in Factions.Values)
             {
+                faction.EnsureValidCapital();
                 faction.PrepareData();
             }
         }
@@ -5612,7 +5613,7 @@ namespace GameObjects
                     if (hasSaveId)
                     {
                         var saves = LoadScenarioSaves();
-                        DateTime time = new DateTime(saveYear, saveMonth, saveDay);
+                        string saveTime = $"{saveYear:D4}-{saveMonth:D2}-{saveDay:D2}";
 
                         saves[saveId] = new Scenario()
                         {
@@ -5626,7 +5627,7 @@ namespace GameObjects
                             PlayTime = savePlayTime,
                             Player = "",
                             Players = savePlayers,
-                            Time = time.ToSeasonDate(),
+                            Time = saveTime,
                             Title = saveTitle,
                             Mod = saveMod
                         };

@@ -40,7 +40,7 @@ namespace GameObjects.FactionDetail
         /// <summary>
         /// 解除同盟后多少个月内不能再结盟
         /// </summary>
-        public const int AllianceCooldownMonths = 6;
+        public const int AllianceCooldownMonths = 12;
 
         /// <summary>
         /// 解除同盟后，被背弃的一方与背盟者的关系
@@ -53,10 +53,10 @@ namespace GameObjects.FactionDetail
         public const int BetrayalPenalty = 20;
 
         /// <summary>
-        /// 主动缔结军事同盟的基础关系门槛（联姻后可降低至 60）
+        /// 主动缔结军事同盟的基础关系门槛（联姻后可降低至 80）
         /// </summary>
-        public const int AllyRelation = 100;
-        public const int AllyRelationWithMarriage = 60;
+        public const int AllyRelation = 120;
+        public const int AllyRelationWithMarriage = 80;
 
         public static int GetRequiredAllianceRelation(DiplomaticRelation relation, bool includeMarriageClause = false)
         {
@@ -482,7 +482,7 @@ namespace GameObjects.FactionDetail
         }
 
         /// <summary>
-        /// 时效性军事同盟对接受方的估值：按新增盟期、实力对比、双方好感、姻亲与共同强敌评估
+        /// 时效性军事同盟对接受方的估值：按新增盟期、实力对比、双方好感、姻亲、共同强敌、已有盟友数、君主野心/相性与接壤情况综合评估
         /// </summary>
         private static double GetAllianceValue(DiplomacyDeal deal)
         {
@@ -496,16 +496,46 @@ namespace GameObjects.FactionDetail
             int relVal = relation?.Relation ?? 0;
             int minReq = GetRequiredAllianceRelation(relation, deal.Marriage);
             bool commonThreat = HasCommonStrongerEnemy(deal.Source, deal.Target);
-            double ratio = Math.Clamp((double)deal.Source.Power / Math.Max(1, deal.Target.Power), 0.1, 2.2);
-            double baseAnnual = -55000 + (relVal - minReq) * 550 + 50000 * ratio;
+            double ratio = Math.Clamp((double)deal.Source.Power / Math.Max(1, deal.Target.Power), 0.1, 1.8);
+            double baseAnnual = -85000 + (relVal - minReq) * 500 + 40000 * ratio;
             if (relation?.HasMarriage == true || deal.Marriage)
             {
-                baseAnnual += 25000;
+                baseAnnual += 22000;
             }
             if (commonThreat)
             {
-                baseAnnual += 55000;
+                baseAnnual += 30000;
             }
+
+            // 接受方每多一个其他同盟，新增同盟的边际阻力大幅上升，防止全图四处乱结盟
+            int targetOtherAllies = Session.Current.Scenario.GetDiplomaticRelationListByFactionID(deal.Target.ID)
+                .Count(r => r != relation && r.IsAlliance);
+            baseAnnual -= targetOtherAllies * 30000;
+
+            // 高野心枭雄与相性差异较大者更不愿受军事同盟束缚
+            if (deal.Target.Leader != null)
+            {
+                int amb = deal.Target.Leader.Ambition;
+                if (amb >= 3)
+                {
+                    baseAnnual -= (amb - 2) * 12000;
+                }
+                if (deal.Source.Leader != null)
+                {
+                    int idealOffset = Person.GetIdealOffset(deal.Target.Leader, deal.Source.Leader);
+                    if (idealOffset > 20)
+                    {
+                        baseAnnual -= Math.Min(30000, (idealOffset - 20) * 600);
+                    }
+                }
+            }
+
+            // 不接壤的远国同盟实际协防价值更低
+            if (!deal.Source.adjacentTo(deal.Target))
+            {
+                baseAnnual -= commonThreat ? 10000 : 25000;
+            }
+
             return baseAnnual * (addedMonths / 12.0);
         }
 
@@ -513,13 +543,16 @@ namespace GameObjects.FactionDetail
         {
             if (a == null || b == null || a == b || a.Destroyed || b.Destroyed) return false;
             var cfg = FactionScaleHelper.Diplomacy;
-            double threatRatio = cfg.Enabled ? Math.Max(1.1, cfg.CommonThreatPowerRatio) : 1.0;
+            double threatRatio = cfg.Enabled ? Math.Max(1.8, cfg.CommonThreatPowerRatio) : 2.4;
 
             var aNeighbors = a.GetAdjecentFactions();
             var bNeighbors = b.GetAdjecentFactions();
             foreach (var n in bNeighbors)
             {
-                if (n != a && n.Power > b.Power && !b.IsFriendly(n) && !a.IsFriendly(n) && aNeighbors.Contains(n))
+                if (n != null && n != a && n != b && !n.Destroyed
+                    && !b.IsFriendly(n) && !a.IsFriendly(n)
+                    && n.Power >= a.Power * 1.3 && n.Power >= b.Power * 1.3
+                    && aNeighbors.Contains(n))
                 {
                     return true;
                 }
@@ -527,10 +560,11 @@ namespace GameObjects.FactionDetail
 
             if (!cfg.Enabled) return false;
 
-            // 扩展至 2 跳预警范围：两家非霸主势力若都在同一强权（>= 5城且战力碾压双方）的 2 跳势力圈内，即可提前合纵
+            // 扩展至 2 跳预警范围：仅当真正形成大霸主（>= HegemonMinArchs 城且战力大幅碾压双方）时才触发远距合纵
             var scenario = Session.Current?.Scenario;
             if (scenario == null) return false;
 
+            int minHegemonArchs = Math.Max(8, cfg.HegemonMinArchs);
             var aTwoHop = new HashSet<Faction>(aNeighbors);
             foreach (var mid in aNeighbors)
             {
@@ -547,7 +581,7 @@ namespace GameObjects.FactionDetail
             foreach (var hegemon in aTwoHop)
             {
                 if (hegemon == null || hegemon == a || hegemon == b || hegemon.Destroyed || hegemon.IsAlien) continue;
-                if (hegemon.ArchitectureCount < 5 || !bTwoHop.Contains(hegemon)) continue;
+                if (hegemon.ArchitectureCount < minHegemonArchs || !bTwoHop.Contains(hegemon)) continue;
                 if (a.IsFriendly(hegemon) || b.IsFriendly(hegemon)) continue;
                 if (hegemon.Power >= a.Power * threatRatio && hegemon.Power >= b.Power * threatRatio)
                 {
@@ -639,10 +673,25 @@ namespace GameObjects.FactionDetail
         {
             if (deal.SourceBecomesVassal)
             {
-                // 对方收我方为藩属：对方白得名望与岁贡，极乐意接受
+                // 对方收我方为藩属：通常乐于收获名望与岁贡；但若对方是已志在统一的大势力且正攻打我方/以我方为主敌，则更愿直接吞地而非空口受降
                 int months = deal.VassalMonths > 0 ? deal.VassalMonths : DiplomacyDeal.DefaultVassalMonths;
                 double expectedTribute = Math.Clamp((deal.Source.Capital?.Fund ?? 0) * 0.1, 1000, 10000) * months * 0.6;
-                return 60000 + expectedTribute;
+                double val = 60000 + expectedTribute;
+                bool targetIsAI = !Session.Current.Scenario.IsPlayer(deal.Target);
+                if (targetIsAI && deal.Target.adjacentTo(deal.Source))
+                {
+                    bool conqueringNow = deal.Source.IsAttackedBy(deal.Target) || deal.Target.MainEnemyFaction == deal.Source;
+                    bool ambitiousUnifier = deal.Target.ArchitectureCount >= 10 || (deal.Target.ArchitectureCount >= 6 && (deal.Target.Leader?.Ambition ?? 2) >= 4);
+                    if (conqueringNow && ambitiousUnifier)
+                    {
+                        val -= 220000;
+                    }
+                    else if (conqueringNow)
+                    {
+                        val -= 90000;
+                    }
+                }
+                return val;
             }
             if (deal.TargetBecomesVassal)
             {

@@ -303,13 +303,13 @@ namespace GameObjects
                 if (Session.Current.Scenario.IsPlayer(enemy) && enemy.Power >= this.Power * 0.5) score += 1500;
                 if (FactionScaleHelper.ScaleBrake.Enabled && FactionScaleHelper.ScaleBrake.RemoveWeakNeighborFocusBonus)
                 {
-                    // 大势力优先警惕同级争霸对手，不再专门把小势力当首要清理目标
-                    if (this.ArchitectureCount >= 6 && enemy.Power >= this.Power * 0.55) score += 1100;
-                    if (this.ArchitectureCount >= 6 && enemy.ArchitectureCount <= 2 && !st.attackedUs && !IsAttackedBy(enemy)) score -= 900;
+                    // 大势力优先警惕同级争霸对手，不再专门扣减弱邻分导致面对弱邻陷入迟疑
+                    if (this.ArchitectureCount >= 6 && enemy.Power >= this.Power * 0.55) score += 1200;
                 }
                 else
                 {
-                    if (!attackedByMajor && enemy.ArchitectureCount <= 4 && enemy.Power < this.Power * 0.4) score += 1200;
+                    if (this.ArchitectureCount >= 6 && enemy.Power >= this.Power * 0.55) score += 1200;
+                    if (!attackedByMajor && enemy.ArchitectureCount <= 3 && enemy.Power < this.Power * 0.4) score += 900;
                 }
                 if (enemy == MainEnemyFaction) score += 800; // 保持战略连续性，避免频繁摇摆
 
@@ -2077,6 +2077,8 @@ namespace GameObjects
 
             var dipCfg = FactionScaleHelper.Diplomacy;
             bool isAlreadyVassal = this.IsVassalOfAny();
+            bool isUnifyingHegemon = this.ArchitectureCount >= 10 && !this.IsUnderAttack();
+            bool hasOtherHostileNeighbor = this.GetAdjecentFactions().Any(f => f != other && !this.IsFriendly(f));
 
             // 0. 孤弱小势力面临压倒性强邻威胁/进攻时，主动请求称臣纳贡（藩属）换取生存空间
             if (dipCfg.Enabled && !peaceful && !relation.HasVassal && !isAlreadyVassal
@@ -2092,10 +2094,10 @@ namespace GameObjects
                 int activeAllies = Session.Current.Scenario.GetDiplomaticRelationListByFactionID(this.ID).Count(r => r.IsAlliance);
                 int totalArmyQty = this.Militaries.Sum(m => m.Quantity);
                 bool brinkOfDestruction = this.ArchitectureCount == 1 && totalArmyQty < 3000;
-                // 高野心枭雄、死敌或身处多方同盟阵营时，不会轻易向仇敌称臣；仅孤立弱势或面临覆灭危机时称臣保命
+                // 仅在真正面临覆灭危机或极度弱势且保守时称臣保命，避免频繁借称臣叫停兼并战
                 bool willingToSubmit = underDirectAttack
-                    ? (brinkOfDestruction || (relation.Relation > -200 && (leaderAmbition < 4 || ratio >= 3.5)))
-                    : (leaderAmbition <= 2 && activeAllies == 0 && relation.Relation > -100 && other.ArchitectureCount >= dipCfg.HegemonMinArchs && GameObject.GetChance(35));
+                    ? (brinkOfDestruction || (relation.Relation > -150 && leaderAmbition <= 2 && ratio >= 3.0))
+                    : (leaderAmbition <= 1 && activeAllies == 0 && relation.Relation > -80 && other.ArchitectureCount >= dipCfg.HegemonMinArchs && GameObject.GetChance(15));
                 if (willingToSubmit)
                 {
                     deal.SourceBecomesVassal = true;
@@ -2124,15 +2126,18 @@ namespace GameObjects
                 return deal;
             }
 
-            // 1.5 大势力对相邻孤弱小势力主动劝降收藩（换取岁贡与名望，避免把小国全数推平）
+            // 1.5 中大势力对相邻孤弱小势力小概率劝降收藩；但志在统一的大霸主/高野心枭雄或仅剩该敌邻时更倾向直接武力兼并
             if (dipCfg.Enabled && !peaceful && !relation.HasVassal
                 && !this.IsAlien && !other.IsAlien
+                && !isUnifyingHegemon
+                && hasOtherHostileNeighbor
+                && (this.Leader?.Ambition ?? 2) < 4
                 && this.ArchitectureCount >= dipCfg.OverlordDemandVassalMinArchs
                 && other.ArchitectureCount <= 2
                 && this.adjacentTo(other)
-                && ratio <= (1.0 / Math.Max(2.0, dipCfg.VassalPowerRatioThreshold))
+                && ratio <= (1.0 / Math.Max(2.2, dipCfg.VassalPowerRatioThreshold))
                 && !other.IsVassalOfAny()
-                && GameObject.GetChance(40))
+                && GameObject.GetChance(15))
             {
                 deal.TargetBecomesVassal = true;
                 deal.VassalMonths = DiplomacyDeal.DefaultVassalMonths;
@@ -2146,27 +2151,41 @@ namespace GameObjects
                 deal.GiveFood = 0;
             }
 
-            // 2. 强邻向弱邻索贡换停战
-            if (hostileNeighbor && ratio < 0.5 && this.Leader.Ambition >= 3)
+            // 2. 仅当自身缺钱且正在与更强主敌激战时，向次要弱邻索贡换短期停战；平时强国不主动给弱邻签半年停战
+            if (hostileNeighbor && ratio < 0.5 && this.Leader.Ambition >= 3
+                && !this.Capital.IsFundEnough && this.IsUnderAttack()
+                && MainEnemyFaction != null && MainEnemyFaction != other)
             {
-                deal.TruceDays = 180;
-                deal.RequestFund = Math.Min(other.Capital.Fund / 3, 100000) / 1000 * 1000;
+                deal.TruceDays = 90;
+                deal.RequestFund = Math.Min(other.Capital.Fund / 3, 80000) / 1000 * 1000;
                 priority = 3;
                 return deal.RequestFund >= 10000 ? deal : null;
             }
 
-            // 3. 主动缔结时效性军事同盟，或在现有同盟即将到期（≤3个月）时主动续约
+            // 3. 主动缔结时效性军事同盟，或在现有同盟即将到期（≤3个月）时主动续约（霸主无强敌威胁时不热衷继续结盟束缚自己）
             int minAllyRel = DiplomacyEvaluator.GetRequiredAllianceRelation(relation);
             bool commonThreat = DiplomacyEvaluator.HasCommonStrongerEnemy(this, other);
-            bool needNewAlliance = !allied && relation.AllianceCooldown == 0 && relation.Relation >= minAllyRel;
-            bool needRenewAlliance = allied && relation.AllianceMonths <= 3;
+            int thisActiveAllies = Session.Current.Scenario.GetDiplomaticRelationListByFactionID(this.ID).Count(r => r.IsAlliance);
+            int otherActiveAllies = Session.Current.Scenario.GetDiplomaticRelationListByFactionID(other.ID).Count(r => r.IsAlliance);
+            int maxAllies = commonThreat ? 3 : 2;
+            bool needNewAlliance = !allied
+                && (!isUnifyingHegemon || commonThreat)
+                && relation.AllianceCooldown == 0
+                && relation.Relation >= minAllyRel
+                && thisActiveAllies < maxAllies
+                && otherActiveAllies < maxAllies
+                && GameObject.GetChance(commonThreat ? 35 : 18);
+            bool needRenewAlliance = allied
+                && (!isUnifyingHegemon || commonThreat)
+                && relation.AllianceMonths <= 3
+                && GameObject.GetChance(35);
             if ((needNewAlliance || needRenewAlliance) && this.NeedsAllianceWith(other)
                 && !this.WouldBreakAfterAlliance(other) && !other.WouldBreakAfterAlliance(this))
             {
                 deal.AllianceMonths = relation.Relation >= 180 ? 24 : 12;
                 if (DiplomacyEvaluator.TryBalanceProposal(deal))
                 {
-                    priority = commonThreat ? 3 : 2;
+                    priority = (commonThreat && this.IsUnderAttack()) ? 3 : 2;
                     return deal;
                 }
                 deal.AllianceMonths = 0;
@@ -2174,10 +2193,11 @@ namespace GameObjects
                 deal.GiveFood = 0;
             }
 
-            // 3.5 共面霸权威胁但关系尚不足结盟时，中小势力主动缔结宗室联姻或互不侵犯以快速升温合纵
-            if (dipCfg.Enabled && commonThreat && !peaceful && !this.IsAlien && !other.IsAlien)
+            // 3.5 共面霸权威胁但关系尚不足结盟时，中小势力以克制概率缔结宗室联姻或互不侵犯以逐步合纵
+            if (dipCfg.Enabled && commonThreat && !peaceful && !this.IsAlien && !other.IsAlien
+                && thisActiveAllies < 3 && otherActiveAllies < 3)
             {
-                if (!relation.HasMarriage && relation.Relation >= 20 && relation.Relation < minAllyRel && GameObject.GetChance(55))
+                if (!relation.HasMarriage && relation.Relation >= 30 && relation.Relation < minAllyRel && GameObject.GetChance(20))
                 {
                     deal.Marriage = true;
                     if (DiplomacyEvaluator.TryBalanceProposal(deal))
@@ -2189,7 +2209,8 @@ namespace GameObjects
                     deal.GiveFund = 0;
                     deal.GiveFood = 0;
                 }
-                if (!relation.IsNonAggression && relation.Relation >= -20 && relation.Relation < minAllyRel)
+                if (!relation.IsNonAggression && (this.adjacentTo(other) || relation.Relation >= 0)
+                    && relation.Relation >= -20 && relation.Relation < minAllyRel && GameObject.GetChance(25))
                 {
                     deal.NonAggressionMonths = 12;
                     if (DiplomacyEvaluator.TryBalanceProposal(deal))
@@ -2234,14 +2255,19 @@ namespace GameObjects
                 }
             }
 
-            // 5. 主战区吃紧时主动与次要方向邻国签互不侵犯或停战，腾出侧翼兵力集中打主敌
+            // 5. 真正面临严峻主敌压迫或正遭围攻时，适度与有一定实力的次要方向邻国签互不侵犯或停战稳固侧翼
+            bool heavyMainPressure = this.IsUnderAttack()
+                || (MainEnemyFaction != null && !MainEnemyFaction.Destroyed && MainEnemyFaction.Power >= this.Power * 0.9);
             bool secondaryFlank = MainEnemyFaction != null
                 && other != MainEnemyFaction
                 && this.adjacentTo(other)
                 && !this.IsAttackedBy(other)
-                && (facingSeriousMainEnemy || this.IsUnderAttack());
-            if (!peaceful && this.adjacentTo(other) && !this.IsAttackedBy(other)
-                && ((relation.Relation >= -20 && this.IsUnderAttack()) || (secondaryFlank && relation.Relation >= -40)))
+                && other.Power >= this.Power * 0.35
+                && heavyMainPressure;
+            if (!peaceful && !isUnifyingHegemon && this.adjacentTo(other) && !this.IsAttackedBy(other)
+                && other.Power >= this.Power * 0.35
+                && ((relation.Relation >= -10 && this.IsUnderAttack()) || (secondaryFlank && relation.Relation >= -20))
+                && GameObject.GetChance(25))
             {
                 deal.NonAggressionMonths = 12;
                 if (DiplomacyEvaluator.TryBalanceProposal(deal))
@@ -2253,7 +2279,7 @@ namespace GameObjects
                 deal.GiveFund = 0;
                 deal.GiveFood = 0;
             }
-            if (secondaryFlank && hostileNeighbor && other.Power >= this.Power * 0.25 && relation.Relation > -350 && GameObject.GetChance(40))
+            if (secondaryFlank && hostileNeighbor && other.Power >= this.Power * 0.45 && relation.Relation > -250 && GameObject.GetChance(20))
             {
                 deal.TruceDays = 180;
                 if (DiplomacyEvaluator.TryBalanceProposal(deal))
@@ -2352,21 +2378,14 @@ namespace GameObjects
         }
 
         /// <summary>
-        /// 有结盟的必要：双方处于同一强权/霸主威胁圈内（含 2 跳预警），或者自己正受攻击、对方又与自己接壤能来支援
+        /// 有结盟的必要：自己正受攻击且对方接壤能驰援，或双方存在明确的共同强敌/霸主威胁
         /// </summary>
         private bool NeedsAllianceWith(Faction other)
         {
             var neighbors = this.GetAdjecentFactions();
             if (neighbors.Contains(other) && this.IsUnderAttack()) return true;
 
-            if (DiplomacyEvaluator.HasCommonStrongerEnemy(this, other)) return true;
-
-            var otherNeighbors = other.GetAdjecentFactions();
-            foreach (var f in neighbors)
-            {
-                if (f != other && f.Power > this.Power && !this.IsFriendly(f) && !other.IsFriendly(f) && otherNeighbors.Contains(f)) return true;
-            }
-            return false;
+            return DiplomacyEvaluator.HasCommonStrongerEnemy(this, other);
         }
 
         // 有城池视野内有这个势力的部队
@@ -2841,15 +2860,16 @@ namespace GameObjects
                 {
                     bool facesMainEnemy = isAiNormalFaction && BordersFaction(a, MainEnemyFaction);
                     int mainTheaterBonus = facesMainEnemy ? 45 : 0;
+                    int expansionSurgeBonus = (isAiNormalFaction && ArchitectureCount >= 8) ? 40 : 0;
                     int mt = Math.Clamp(Math.Max(a.TroopReserveScale, maxEnemy / 2 + 20 + playerBonus / 2), 35, 120);
-                    int offensiveBonus = a.PlanArchitecture != null ? 50 : 0;
-                    int rawGood = Math.Max(Math.Max(activeThreat, maxEnemy * 2 + 50), totalEnemy * 3 / 2) + offensiveBonus + playerBonus + mainTheaterBonus;
+                    int offensiveBonus = a.PlanArchitecture != null ? 55 : 0;
+                    int rawGood = Math.Max(Math.Max(activeThreat, maxEnemy * 2 + 50), totalEnemy * 3 / 2) + offensiveBonus + playerBonus + mainTheaterBonus + expansionSurgeBonus;
                     // 非主攻战区且不接壤玩家时适当收敛囤兵，把富余大部队集中倾斜到主攻战区
                     if (isAiNormalFaction && MainEnemyFaction != null && !facesMainEnemy && playerBonus == 0)
                     {
-                        rawGood = Math.Max(mt + 35, (int)(rawGood * 0.82));
+                        rawGood = Math.Max(mt + 35, (int)(rawGood * 0.85));
                     }
-                    int capGood = Math.Max(380, maxEnemy * 2 + 100);
+                    int capGood = Math.Max(420, maxEnemy * 2 + 120);
                     int gt = Math.Clamp(Math.Max(rawGood, mt + 50), mt, capGood);
                     minTroop[a] = mt;
                     goodTroop[a] = gt;
@@ -2879,9 +2899,9 @@ namespace GameObjects
                     }
                     else
                     {
-                        // 空城边界
-                        minTroop[a] = 0;
-                        goodTroop[a] = 35;
+                        // 空城边界：配齐一支以上主力以便迅速出兵拓荒占城
+                        minTroop[a] = 20;
+                        goodTroop[a] = 65;
                     }
                 }
                 else
@@ -4072,7 +4092,14 @@ namespace GameObjects
                     else if ((this.Reputation >= this.getTechniqueActualReputation(this.PlanTechnique)) && GameObject.GetChance(0x21))
                     {
                         this.PlanTechniqueArchitecture = null;
-                        this.SaveTechniquePointForTechnique(this.getTechniqueActualPointCost(this.PlanTechnique) / this.PlanTechnique.Days);
+                        int wantSave = this.getTechniqueActualPointCost(this.PlanTechnique) / Math.Max(1, this.PlanTechnique.Days);
+                        bool hasUnfullTpMilitary = this.Militaries.Any(m => m?.Kind != null && m.Kind.PointsPerSoldier > 0 && m.Quantity < m.Kind.MaxScale);
+                        int reserveTp = hasUnfullTpMilitary ? 2000 : 0;
+                        int maxSave = Math.Max(0, this.TechniquePoint - reserveTp);
+                        if (maxSave > 0)
+                        {
+                            this.SaveTechniquePointForTechnique(Math.Min(wantSave, maxSave));
+                        }
                     }
                     else if (GameObject.GetChance(10))
                     {
@@ -4237,6 +4264,10 @@ namespace GameObjects
 
         public void ChangeCapital(Architecture newCapital)
         {
+            if (newCapital == null || newCapital.BelongedFaction != this)
+            {
+                return;
+            }
             if (this.Capital != newCapital)
             {
                 Architecture capital = this.Capital;
@@ -5710,25 +5741,30 @@ namespace GameObjects
         public void HandleForcedChangeCapital()
         {
             this.Reputation /= 2;
-            if (Architectures.Count != 1)
+            if (Architectures.Count > 1)
             {
                 var capital = Capital;
+                Architecture newCapital = null;
                 if (Architectures.Count == 2)
                 {
                     foreach (var architecture2 in Architectures)
                     {
-                        if (architecture2 != Capital)
+                        if (architecture2 != null && architecture2 != capital && architecture2.BelongedFaction == this)
                         {
-                            Capital = architecture2;
-                            eventManager.Publish(new ForcedChangeCapitalEvent(this, capital, Capital));
-                            Session.Current.Scenario.YearTable.addChangeCapitalEntry(Session.Current.Scenario.Date, this, this.Capital);
+                            newCapital = architecture2;
                             break;
                         }
                     }
                 }
                 else
                 {
-                    Capital = SelectNewCapital();
+                    newCapital = SelectNewCapital();
+                }
+
+                newCapital ??= SelectValidCapitalFallback(exclude: capital);
+                if (newCapital != null)
+                {
+                    Capital = newCapital;
                     eventManager.Publish(new ForcedChangeCapitalEvent(this, capital, Capital));
                     Session.Current.Scenario.YearTable.addChangeCapitalEntry(Session.Current.Scenario.Date, this, this.Capital);
                 }
@@ -6809,8 +6845,81 @@ namespace GameObjects
                     //AI宣布主动解盟
                     Session.MainGame.mainGameScreen.xianshishijiantupian(toBreak.Leader, this.Leader.Name, TextMessageKind.ResetDiplomaticRelation, "ResetDiplomaticRelation", "ResetDiplomaticRelation.jpg", "ResetDiplomaticRelation", toBreak.LeaderName, true);
                 }
+                else if (nearbyFactions.Count > 0)
+                {
+                    // 打破非盟和平条约（互不侵犯/军事通行/藩属）造成的扩张停滞，尤其是大势力志在统一时绝不甘心四面受约
+                    bool hasNonPeacefulNeighbor = false;
+                    foreach (var nf in nearbyFactions)
+                    {
+                        if (!this.IsFriendly(nf))
+                        {
+                            hasNonPeacefulNeighbor = true;
+                            break;
+                        }
+                    }
+                    bool hasEmptyBorder = Architectures.Any(a => a != null && !a.Abandoned && a.noFactionFrontline);
+                    bool boxedInByTreaties = !hasNonPeacefulNeighbor && !hasEmptyBorder;
+                    bool strongUnifier = ArchitectureCount >= 8 && !this.IsUnderAttack();
 
-                // Randomly alter relations
+                    if (boxedInByTreaties || strongUnifier)
+                    {
+                        DiplomaticRelation treatyToClear = null;
+                        int bestClearPriority = int.MaxValue;
+                        int bestTargetPower = int.MaxValue;
+
+                        foreach (var faction in nearbyFactions)
+                        {
+                            if (!Session.Current.Scenario.TryGetDiplomaticRelation(ID, faction.ID, out var rel)) continue;
+                            if (rel.IsAlliance || rel.Truce > 0 || rel.HasHostage) continue;
+                            if (!rel.IsPeaceTreatyActive) continue;
+                            if (!boxedInByTreaties && rel.HasMarriage) continue;
+
+                            bool isOwnVassal = rel.HasVassal && rel.VassalFactionID == faction.ID;
+                            // 仅在被和平条约完全堵死，或强劲大势力实力压倒性领先（志在统一）时才清理挡路条约
+                            bool canClear = boxedInByTreaties
+                                ? (faction.Power < Power || ArchitectureCount >= 8)
+                                : (Power >= faction.Power * 2.0 && (!isOwnVassal || ArchitectureCount >= 12));
+                            if (!canClear) continue;
+
+                            int clearPriority = rel.IsMilitaryPassage ? 1
+                                : (rel.IsNonAggression ? 2
+                                    : (isOwnVassal ? 3 : 99));
+                            if (clearPriority >= 99) continue;
+
+                            if (clearPriority < bestClearPriority || (clearPriority == bestClearPriority && faction.Power < bestTargetPower))
+                            {
+                                bestClearPriority = clearPriority;
+                                bestTargetPower = faction.Power;
+                                treatyToClear = rel;
+                            }
+                        }
+
+                        if (treatyToClear != null)
+                        {
+                            int clearChance = boxedInByTreaties
+                                ? 65
+                                : Math.Clamp((Leader.Ambition + 1) * 5 + (ArchitectureCount >= 14 ? 10 : 0), 8, 30);
+                            if (GameObject.GetChance(clearChance))
+                            {
+                                if (treatyToClear.IsMilitaryPassage)
+                                {
+                                    DiplomacyTreatyHelper.ExecuteCancelPassage(this, treatyToClear);
+                                }
+                                else if (treatyToClear.IsNonAggression)
+                                {
+                                    DiplomacyTreatyHelper.ExecuteCancelNonAggression(this, treatyToClear);
+                                }
+                                else if (treatyToClear.HasVassal && treatyToClear.VassalFactionID != ID)
+                                {
+                                    DiplomacyTreatyHelper.ExecuteCancelVassal(this, treatyToClear);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Randomly alter relations & border rivalry friction
+                var adjacentSet = new HashSet<Faction>(nearbyFactions);
                 foreach (var rel in diplomaticRelations)
                 {
                     Faction opposite = rel.GetDiplomaticFaction(this.ID);
@@ -6820,9 +6929,22 @@ namespace GameObjects
                         if (rel.IsAlliance) continue;
                         if (rel.Truce > 0)
                         {
-                            rel.Relation += 5;
+                            rel.Relation += 2;
                         }
                         rel.Relation += (int)(Person.GetIdealAttraction(opposite.Leader, this.Leader) * (GameObject.Random(100) / 1000.0f + 0.1f) / (Math.Abs(rel.Relation) / 10.0f + 1));
+
+                        // 接壤且无和平条约时，强权争霸或强势扩张自然制造边疆摩擦，避免全图长期停在友好/中立僵局
+                        if (!rel.IsPeaceTreatyActive && !opposite.IsAlien && adjacentSet.Contains(opposite))
+                        {
+                            if (this.ArchitectureCount >= 8 && opposite.ArchitectureCount >= 8 && rel.Relation > -120)
+                            {
+                                rel.Relation -= 4 + GameObject.Random(5);
+                            }
+                            else if (this.Power >= opposite.Power * 1.5 && this.Leader.Ambition >= 2 && rel.Relation > -60 && rel.Relation <= 120)
+                            {
+                                rel.Relation -= 2 + Leader.Ambition;
+                            }
+                        }
                     }
                 }
 
@@ -7403,7 +7525,7 @@ namespace GameObjects
 
             foreach (var architecture2 in Architectures)
             {
-                if (architecture2 != Capital)
+                if (architecture2 != null && architecture2 != Capital && architecture2.BelongedFaction == this)
                 {
                     long score = EvaluateCapitalScore(architecture2);
                     if (best == null || score >= bestScore)
@@ -7414,6 +7536,63 @@ namespace GameObjects
                 }
             }
             return best;
+        }
+
+        /// <summary>
+        /// 从本势力实际拥有的城池中挑选一个合法都城（不依赖视野或人物缓存，可用于读档和异常兜底）
+        /// </summary>
+        internal Architecture SelectValidCapitalFallback(Architecture exclude = null)
+        {
+            Architecture best = null;
+            long bestScore = long.MinValue;
+            Person factionLeader = leader;
+            if (factionLeader == null && LeaderID >= 0)
+            {
+                factionLeader = Session.Current?.Scenario?.AllPersons?.GetValueOrDefault(LeaderID);
+            }
+            Architecture leaderArch = factionLeader?.LocationArchitecture;
+
+            foreach (var arch in Architectures)
+            {
+                if (arch == null || arch == exclude || arch.BelongedFaction != this) continue;
+                long score = arch.Population + (long)arch.Endurance * 200;
+                if (arch.huangdisuozai) score += 1_000_000;
+                if (arch.KindId == 1) score += 300_000;
+                if (!IsCapitalSuitableKind(arch)) score -= 5_000_000;
+                if (arch == leaderArch) score += 100_000;
+                if (best == null || score > bestScore)
+                {
+                    best = arch;
+                    bestScore = score;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// 校验并静默修复无效都城（如剧本脏数据或旧存档导致 Capital 为空或已不属于本势力）
+        /// </summary>
+        public Architecture EnsureValidCapital(Architecture exclude = null)
+        {
+            if (Destroyed || Architectures.Count == 0)
+            {
+                if (CapitalID != -1)
+                {
+                    Capital = null;
+                }
+                return null;
+            }
+
+            var current = CapitalID >= 0 ? Session.Current?.Scenario?.Architectures?.GetValueOrDefault(CapitalID) : null;
+            if (current != null && current != exclude && current.BelongedFaction == this && Architectures.Contains(current))
+            {
+                capital = current;
+                return current;
+            }
+
+            var fallback = SelectValidCapitalFallback(exclude);
+            Capital = fallback;
+            return fallback;
         }
 
         private void SetSectionAIDetail()
@@ -8089,7 +8268,12 @@ namespace GameObjects
             {
                 if (CapitalID == -1)
                 {
-                    var architecture = StaticMethods.GetRandomItem(Session.Current.Scenario.Architectures.Values.ToList());
+                    if (Destroyed || Architectures.Count == 0)
+                    {
+                        capital = null;
+                        return null;
+                    }
+                    var architecture = SelectValidCapitalFallback();
                     capital = architecture;
                     CapitalID = architecture?.ID ?? -1;
                 }
@@ -8578,66 +8762,70 @@ namespace GameObjects
         /// </summary>
         public void CedeArchitecture(Architecture a, Faction targetFaction)
         {
-            int days = Math.Max(1, Session.Current.Scenario.GetTransferFundDays(a, this.Capital));
-            this.Capital.AddFundPack(a.Fund, days, a.ID);
-            this.Capital.AddFoodPack(a.Food, days, a.ID);
-            a.DecreaseFund(a.Fund);
-            a.DecreaseFood(a.Food);
-            // 在途的钱粮先到这座城，再转运都城
-            foreach (var pack in a.FundPacks)
+            Architecture retreatCapital = EnsureValidCapital(exclude: a);
+            if (retreatCapital != null)
             {
-                this.Capital.AddFundPack(pack.Fund, pack.Days + days, pack.SourceArchitectureID >= 0 ? pack.SourceArchitectureID : a.ID);
-            }
-            foreach (var pack in a.FoodPacks)
-            {
-                this.Capital.AddFoodPack(pack.Food, pack.Days + days, pack.SourceArchitectureID >= 0 ? pack.SourceArchitectureID : a.ID);
-            }
-            a.ClearFundPacks();
-            a.ClearFoodPacks();
-
-            // 女官可能已随前面的武将动身，所在地不再是这座城的不重复移动，否则到达天数会被改成1
-            foreach (var person in a.Persons)
-            {
-                if (person.LocationArchitecture == a)
+                int days = Math.Max(1, Session.Current.Scenario.GetTransferFundDays(a, retreatCapital));
+                retreatCapital.AddFundPack(a.Fund, days, a.ID);
+                retreatCapital.AddFoodPack(a.Food, days, a.ID);
+                a.DecreaseFund(a.Fund);
+                a.DecreaseFood(a.Food);
+                // 在途的钱粮先到这座城，再转运都城
+                foreach (var pack in a.FundPacks)
                 {
-                    person.MoveToArchitecture(this.Capital, null, false, true, null);
+                    retreatCapital.AddFundPack(pack.Fund, pack.Days + days, pack.SourceArchitectureID >= 0 ? pack.SourceArchitectureID : a.ID);
                 }
-            }
-
-            foreach (var person in a.GetMovingPersons())
-            {
-                if (person.LocationArchitecture == a)
+                foreach (var pack in a.FoodPacks)
                 {
-                    person.MoveToArchitecture(this.Capital, null, false, true, null);
+                    retreatCapital.AddFoodPack(pack.Food, pack.Days + days, pack.SourceArchitectureID >= 0 ? pack.SourceArchitectureID : a.ID);
                 }
-            }
+                a.ClearFundPacks();
+                a.ClearFoodPacks();
 
-            foreach (var person in a.GetConcubines())
-            {
-                person.RelocateToArchitecture(this.Capital);
-            }
-
-            foreach (var captive in a.GetCaptives())
-            {
-                if (captive.CaptiveFaction != targetFaction)
+                // 女官可能已随前面的武将动身，所在地不再是这座城的不重复移动，否则到达天数会被改成1
+                foreach (var person in a.Persons.ToList())
                 {
-                    captive.CaptivePerson.RelocateToArchitecture(this.Capital);
+                    if (person.LocationArchitecture == a)
+                    {
+                        person.MoveToArchitecture(retreatCapital, null, false, true, null);
+                    }
                 }
-            }
 
-            foreach (var military in a.movableMilitaries)
-            {
-                a.TransferMilitary(military, this.Capital);
+                foreach (var person in a.GetMovingPersons().ToList())
+                {
+                    if (person.LocationArchitecture == a)
+                    {
+                        person.MoveToArchitecture(retreatCapital, null, false, true, null);
+                    }
+                }
+
+                foreach (var person in a.GetConcubines().ToList())
+                {
+                    person.RelocateToArchitecture(retreatCapital);
+                }
+
+                foreach (var captive in a.GetCaptives().ToList())
+                {
+                    if (captive.CaptiveFaction != targetFaction)
+                    {
+                        captive.CaptivePerson.RelocateToArchitecture(retreatCapital);
+                    }
+                }
+
+                foreach (var military in a.movableMilitaries.ToList())
+                {
+                    a.TransferMilitary(military, retreatCapital);
+                }
             }
 
             foreach (Military m in this.TransferingMilitaries)
             {
                 if (m.TargetArchitecture == a)
                 {
-                    if (this.Capital != null)
+                    if (retreatCapital != null)
                     {
-                        double distance = Session.Current.Scenario.GetDistance(a.ArchitectureArea, this.Capital.ArchitectureArea);
-                        m.TargetArchitecture = this.Capital;
+                        double distance = Session.Current.Scenario.GetDistance(a.ArchitectureArea, retreatCapital.ArchitectureArea);
+                        m.TargetArchitecture = retreatCapital;
                         m.ArrivingDays += Math.Max(1, (int)(m.TransferDays(distance) * (1 - a.TroopTransportDayRate)));
                     }
                     else

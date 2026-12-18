@@ -198,7 +198,7 @@ namespace GameObjects.FactionDetail
             }
             if (atWar)
             {
-                factor += 0.28f;
+                factor += 0.15f;
             }
             else if (karma >= 0)
             {

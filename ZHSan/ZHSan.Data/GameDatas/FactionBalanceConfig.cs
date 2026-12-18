@@ -36,36 +36,36 @@ namespace GameDatas
         /// <summary>
         /// 小势力满额享受 AI 加成的最大城池数（含）
         /// </summary>
-        public int SmallFactionArchCap { get; set; } = 3;
+        public int SmallFactionArchCap { get; set; } = 6;
 
         /// <summary>
         /// 大势力达到衰减下限的城池数
         /// </summary>
-        public int LargeFactionArchCap { get; set; } = 16;
+        public int LargeFactionArchCap { get; set; } = 28;
 
         /// <summary>
         /// 超大势力保留多少比例的"超出 1.0 部分"的 AI 资金/军粮/募兵/训练/军经验红利（0~1）
         /// </summary>
-        public float LargeAIFundBonusRetention { get; set; } = 0.25f;
-        public float LargeAIFoodBonusRetention { get; set; } = 0.25f;
-        public float LargeAIRecruitBonusRetention { get; set; } = 0.30f;
-        public float LargeAITrainBonusRetention { get; set; } = 0.35f;
-        public float LargeAIArmyExpBonusRetention { get; set; } = 0.40f;
+        public float LargeAIFundBonusRetention { get; set; } = 0.50f;
+        public float LargeAIFoodBonusRetention { get; set; } = 0.50f;
+        public float LargeAIRecruitBonusRetention { get; set; } = 0.55f;
+        public float LargeAITrainBonusRetention { get; set; } = 0.60f;
+        public float LargeAIArmyExpBonusRetention { get; set; } = 0.60f;
 
         /// <summary>
         /// 远疆行政成本免算半径覆写（>0 时替代 Parameters.AdminDistanceFreeRadius）
         /// </summary>
-        public int AdminFreeRadiusOverride { get; set; } = 28;
+        public int AdminFreeRadiusOverride { get; set; } = 34;
 
         /// <summary>
         /// 远疆行政成本上限覆写（>0 时替代 Parameters.AdminDistanceMaxRate）
         /// </summary>
-        public float AdminMaxRateOverride { get; set; } = 0.38f;
+        public float AdminMaxRateOverride { get; set; } = 0.30f;
 
         /// <summary>
-        /// 取消大势力 AI 主敌选择时对弱小邻国（<=4城）的优先围剿偏置，改为更重视同级霸权争锋
+        /// 是否取消大势力 AI 主敌选择时对弱小邻国的顺手清理加分（关闭后大势力既重视同级争霸，也会顺手清扫孤弱邻邦）
         /// </summary>
-        public bool RemoveWeakNeighborFocusBonus { get; set; } = true;
+        public bool RemoveWeakNeighborFocusBonus { get; set; } = false;
     }
 
     /// <summary>
@@ -83,32 +83,32 @@ namespace GameDatas
         /// <summary>
         /// 邻近强敌战力达到己方多少倍时，小势力会主动请降称臣保命
         /// </summary>
-        public double VassalPowerRatioThreshold { get; set; } = 2.4;
+        public double VassalPowerRatioThreshold { get; set; } = 3.0;
 
         /// <summary>
         /// 宗主大势力主动向弱小邻国劝降收藩的最小城池数
         /// </summary>
-        public int OverlordDemandVassalMinArchs { get; set; } = 6;
+        public int OverlordDemandVassalMinArchs { get; set; } = 8;
 
         /// <summary>
         /// 共同霸权威胁判定：只要目标势力战力 >= 己方该倍数，且双方均在 2 跳范围内，即视为共同威胁
         /// </summary>
-        public double CommonThreatPowerRatio { get; set; } = 1.8;
+        public double CommonThreatPowerRatio { get; set; } = 2.6;
 
         /// <summary>
-        /// 面对共同霸权威胁时，中小势力缔结军事同盟的最低关系门槛（平时仍需 100）
+        /// 面对共同霸权威胁时，中小势力缔结军事同盟的最低关系门槛（平时仍需 120）
         /// </summary>
-        public int CoalitionAllianceRelationMin { get; set; } = 35;
+        public int CoalitionAllianceRelationMin { get; set; } = 80;
 
         /// <summary>
         /// 小势力向强敌求停战时，实力比惩罚系数封顶（防止 1 城小国停战索价数十万）
         /// </summary>
-        public double SmallTruceMaxPenaltyRatio { get; set; } = 2.2;
+        public double SmallTruceMaxPenaltyRatio { get; set; } = 2.5;
 
         /// <summary>
         /// 触发霸权戒心的最小城池数
         /// </summary>
-        public int HegemonMinArchs { get; set; } = 8;
+        public int HegemonMinArchs { get; set; } = 12;
 
         /// <summary>
         /// 每月霸权戒心对周边 2 跳内非友好/非藩属势力的关系衰减下限（最低衰减到此值，避免直接变死敌）
@@ -134,9 +134,9 @@ namespace GameDatas
         public bool Enabled { get; set; } = true;
 
         /// <summary>
-        /// 触发大势力深度内部反叛的最小城池数（一州之地约 8~11 城保持稳固，跨州膨胀成 12 城以上大势力才逐步出现内患）
+        /// 触发大势力深度内部反叛的最小城池数（跨两州成 16 城以上大帝国才逐步出现内患，避免中盘霸主尚未成型就被打断）
         /// </summary>
-        public int MinFactionArchs { get; set; } = 12;
+        public int MinFactionArchs { get; set; } = 16;
 
         /// <summary>
         /// 单一势力两次大反叛之间的整肃冷却月数（AI 3 年 / 玩家 4 年，杜绝频繁平叛）
@@ -152,7 +152,7 @@ namespace GameDatas
         /// <summary>
         /// 首谋综合谋反倾向分（RebellionDesire）最低起事阈值（仅真正积怨/高野心低义理/剧烈志异的核心人物会起事）
         /// </summary>
-        public float MinDesireScore { get; set; } = 56f;
+        public float MinDesireScore { get; set; } = 58f;
 
         /// <summary>
         /// 玩家势力高危首谋触发密报预警的倾向分阈值
@@ -162,12 +162,12 @@ namespace GameDatas
         /// <summary>
         /// 每月基础检验系数（低频高戏剧性，避免频繁平叛）
         /// </summary>
-        public float BaseMonthlyScale { get; set; } = 0.00055f;
+        public float BaseMonthlyScale { get; set; } = 0.00050f;
 
         /// <summary>
-        /// 单月单势力反叛概率上限（即便超大霸主也保持合理节奏）
+        /// 单月单势力反叛概率上限（即便超大霸主也保持合理节奏，不致阻断统一大势）
         /// </summary>
-        public float MaxMonthlyChancePerFaction { get; set; } = 0.055f;
+        public float MaxMonthlyChancePerFaction { get; set; } = 0.042f;
 
         /// <summary>
         /// 玩家势力相对 AI 势力的概率系数（给予玩家更多可控空间）
@@ -177,8 +177,8 @@ namespace GameDatas
         /// <summary>
         /// 单次多城联动反叛最多带走原势力城池的比例与绝对上限
         /// </summary>
-        public float MaxRebelCityShare { get; set; } = 0.35f;
-        public int MaxRebelCitiesAbsolute { get; set; } = 5;
+        public float MaxRebelCityShare { get; set; } = 0.30f;
+        public int MaxRebelCitiesAbsolute { get; set; } = 4;
 
         /// <summary>
         /// 原势力反叛后至少保留多少座城（绝不因反叛直接灭国）
@@ -201,10 +201,10 @@ namespace GameDatas
         /// </summary>
         public List<ThresholdFactor> SizeFactors { get; set; } = new()
         {
-            new ThresholdFactor { Threshold = 40, Factor = 1.75f },
-            new ThresholdFactor { Threshold = 26, Factor = 1.25f },
-            new ThresholdFactor { Threshold = 18, Factor = 0.75f },
-            new ThresholdFactor { Threshold = 12, Factor = 0.30f }
+            new ThresholdFactor { Threshold = 48, Factor = 1.60f },
+            new ThresholdFactor { Threshold = 32, Factor = 1.15f },
+            new ThresholdFactor { Threshold = 22, Factor = 0.70f },
+            new ThresholdFactor { Threshold = 16, Factor = 0.30f }
         };
 
         /// <summary>

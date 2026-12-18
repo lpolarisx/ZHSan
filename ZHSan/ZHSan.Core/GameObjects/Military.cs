@@ -589,18 +589,18 @@ namespace GameObjects
                 if (IsTransport || Kind == null || TotalQuantity <= 0) return 0;
                 if (Kind.FoodPerSoldier <= 0 && Kind.CreateCost <= 0) return 0;
                 double fillRatio = (double)TotalQuantity / Math.Max(1, Kind.MaxScale);
-                double basePay = TotalQuantity * 0.08;
-                double equipCost = (Math.Min(Kind.CreateCost, 20000) * 0.12 + Math.Max(0, Kind.CreateCost - 20000) * 0.04) * fillRatio;
+                double basePay = TotalQuantity * 0.06;
+                double equipCost = (Math.Min(Kind.CreateCost, 20000) * 0.06 + Math.Max(0, Kind.CreateCost - 20000) * 0.02) * fillRatio;
                 double rationWeight = Math.Clamp(Kind.FoodPerSoldier - 2.0, 0.0, 18.0);
-                double eliteRationPay = rationWeight * TotalQuantity * 0.03;
+                double eliteRationPay = rationWeight * TotalQuantity * 0.015;
                 return Math.Max(1, (int)Math.Round(basePay + equipCost + eliteRationPay));
             }
         }
 
         /// <summary>
-        /// 出征野外月军费（为驻城常态月军饷的 2 倍，模拟行军补给与战时双饷；运输兵与无耗兵种不计）
+        /// 出征野外月军费（为驻城常态月军饷的 1.5 倍，模拟行军补给与战时加饷；运输兵与无耗兵种不计）
         /// </summary>
-        public int CampaignFundCostPerMonth => GarrisonFundCostPerMonth * 2;
+        public int CampaignFundCostPerMonth => (int)Math.Round(GarrisonFundCostPerMonth * 1.5, MidpointRounding.AwayFromZero);
 
         public int FoodMax => FoodCostPerDay * RationDays;
 
@@ -1012,7 +1012,8 @@ namespace GameObjects
         {
             get
             {
-                double retreatScaleRatio = Math.Min(0.5, RecoverCost / 50000.0);
+                // 限制精锐保编撤退线在 30% 以内，避免高阶兵种刚打掉半血就撤退或必须 75% 满员才肯出征
+                double retreatScaleRatio = Math.Min(0.30, RecoverCost / 85000.0);
                 return RealMilitaryKind.MaxScale / RealMilitaryKind.MinScale * retreatScaleRatio;
             }
         }

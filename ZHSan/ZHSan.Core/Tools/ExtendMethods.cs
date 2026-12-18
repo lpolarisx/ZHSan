@@ -100,6 +100,19 @@ namespace Tools
                 {
                     return dt.ToSeasonDate();
                 }
+
+                // 兼容游戏内每月固定 30 天的历法（如平年 2 月 29 日、2 月 30 日）
+                var datePart = dateTime.Trim().Split(' ')[0];
+                var parts = datePart.Split('-', '/');
+                if (parts.Length == 3
+                    && int.TryParse(parts[0], out int year)
+                    && int.TryParse(parts[1], out int month)
+                    && int.TryParse(parts[2], out int day)
+                    && month >= 1 && month <= 12
+                    && day >= 1 && day <= 30)
+                {
+                    return $"{year:D4}-{month:D2}-{day:D2}";
+                }
             }
 
             return "";

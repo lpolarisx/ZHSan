@@ -541,7 +541,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 string campaignLabel = $"出征月饷（{campaignTroops.Count}队）";
                 panel.Widgets.Add(CreatePopoverRow(campaignLabel, FormatExpense(campaignFund) + "/月", MyraSkin.TextSecondary, MyraSkin.TextWarning, width));
                 AddGarrisonCostBreakdown(panel, campaignTroops.Select(t => t.Army), m => m.CampaignFundCostPerMonth, width, maxGroups: 4);
-                panel.Widgets.Add(CreateWrappedLabel("注：出征部队月军费为驻城月饷的 2 倍，不足时由都城国库兜底。", 12, MyraSkin.TextSecondary, width));
+                panel.Widgets.Add(CreateWrappedLabel("注：出征部队月军费为驻城月饷的 1.5 倍，不足时由都城国库兜底。", 12, MyraSkin.TextSecondary, width));
             }
 
             string salaryLabel = a.PersonCount > 0 ? $"武将月俸（{a.PersonCount}人）" : "武将月俸";
