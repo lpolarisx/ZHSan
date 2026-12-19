@@ -122,7 +122,7 @@ namespace ScreenBlindPlugin
             {
                 this.SeasonTexture = this.SummerTexture;
             }
-            else if (date.Season == GameSeason.Winter)
+            else if (date.Season == GameSeason.Autumn)
             {
                 this.SeasonTexture = this.AutumnTexture;
             }
