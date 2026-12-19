@@ -42,14 +42,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         // 左侧三列势力卡片尺寸
         private const int CardWidth = 92;
-        private const int CardHeight = 136;
+        private const int CardHeight = 142;
         private const int CardSpacing = 6;
         private const int CardsPerRow = 3;
         private const int CardPortraitWidth = 64;
         private const int CardPortraitHeight = 76;
         private const int LeftInnerWidth = CardsPerRow * CardWidth + (CardsPerRow - 1) * CardSpacing + ScrollBarWidth;
         private const int LeftPanelWidth = LeftInnerWidth + 2 * PanelPadding;
-        private const int FilterBarHeight = 30;
+        private const int FilterBarHeight = 32;
 
         // 右侧顶栏名旗与君主头像
         private const string NameBannerTexture = "Content/Textures/GameComponents/Diplomacy/NameBanner.png";
@@ -58,8 +58,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private const int HeaderPortraitWidth = 62;
         private const int HeaderPortraitHeight = 78;
         private const int HeaderHeight = 82;
-        private const int TabBarHeight = 32;
-        private const int FooterHeight = 46;
+        private const int TabBarHeight = 34;
+        private const int FooterHeight = 50;
         private const int BottomButtonWidth = 96;
         private const int DragThreshold = 6;
 
@@ -289,7 +289,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             dialog.Widgets.Add(new Label
             {
                 Text = this.IsCounter ? "回复来使" : "外交",
-                Font = TextManager.GetFont(24),
+                Font = TextManager.GetFont(MyraSkin.FontSizeTitle),
                 TextColor = MyraSkin.TextTitle,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Height = 34
@@ -329,7 +329,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
 
             var titleRow = new Panel { Height = PanelTitleHeight };
-            this.leftTitleLabel = CreateLabel("", 16, MyraSkin.TextTitle);
+            this.leftTitleLabel = CreateLabel("", MyraSkin.FontSizePrimary, MyraSkin.TextTitle);
             titleRow.Widgets.Add(this.leftTitleLabel);
             panel.Widgets.Add(titleRow);
 
@@ -347,7 +347,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 this.filterBtnLabel = new Label
                 {
                     Text = "",
-                    Font = TextManager.GetFont(13),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                     TextColor = MyraSkin.TextPrimary,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -377,7 +377,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 this.sortBtnLabel = new Label
                 {
                     Text = "",
-                    Font = TextManager.GetFont(13),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                     TextColor = MyraSkin.TextHighlight,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -484,7 +484,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (this.visibleRelations.Count == 0)
             {
                 this.cardsRows.Widgets.Add(CreateSpacer(24));
-                var empty = CreateLabel("暂无符合筛选条件的势力", 14, MyraSkin.TextSecondary);
+                var empty = CreateLabel("暂无符合筛选条件的势力", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
                 empty.HorizontalAlignment = HorizontalAlignment.Center;
                 this.cardsRows.Widgets.Add(empty);
                 return;
@@ -547,7 +547,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 badgePanel.Widgets.Add(new Label
                 {
                     Text = badge,
-                    Font = TextManager.GetFont(11),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeMicro),
                     TextColor = relation.IsAlliance ? MyraSkin.TextFriendly : MyraSkin.TextHighlight
                 });
                 portraitBox.Widgets.Add(badgePanel);
@@ -564,8 +564,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             var nameLabel = new Label
             {
-                Text = TextManager.TruncateText(target.Name, CardWidth - 8, 15f / 30f),
-                Font = TextManager.GetFont(15),
+                Text = TextManager.TruncateText(target.Name, CardWidth - 8, (float)MyraSkin.FontSizeBody / 30f),
+                Font = TextManager.GetFont(MyraSkin.FontSizeBody),
                 TextColor = MyraSkin.TextPrimary,
                 HorizontalAlignment = HorizontalAlignment.Center
             };
@@ -574,7 +574,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var relLabel = new Label
             {
                 Text = relation.Relation.ToString(),
-                Font = TextManager.GetFont(13),
+                Font = TextManager.GetFont(MyraSkin.FontSizeMicro),
                 TextColor = GetStatusColor(relation),
                 HorizontalAlignment = HorizontalAlignment.Center
             };
@@ -683,14 +683,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.relationHeaderLabel = new Label
             {
                 Text = "",
-                Font = TextManager.GetFont(22),
+                Font = TextManager.GetFont(MyraSkin.FontSizeHeading),
                 TextColor = MyraSkin.TextPrimary,
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             this.statusTagsLabel = new Label
             {
                 Text = "",
-                Font = TextManager.GetFont(13),
+                Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                 TextColor = MyraSkin.TextSecondary,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 TextAlign = TextHorizontalAlignment.Center,
@@ -729,7 +729,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 var label = new Label
                 {
                     Text = name,
-                    Font = TextManager.GetFont(15),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeBody),
                     TextColor = MyraSkin.TextPrimary,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -830,10 +830,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             void AddTreatyRow(string badge, Color color, string detail, Action onRenew = null)
             {
                 activeCount++;
-                var row = new Panel { Width = innerW - 24, Height = 28 };
+                var row = new Panel { Width = innerW - 24, Height = 30 };
                 var left = new HorizontalStackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
                 left.Widgets.Add(CreateTag(badge, color));
-                var lbl = CreateLabel(detail, 14, MyraSkin.TextPrimary);
+                var lbl = CreateLabel(detail, MyraSkin.FontSizeCaption, MyraSkin.TextPrimary);
                 lbl.VerticalAlignment = VerticalAlignment.Center;
                 left.Widgets.Add(lbl);
                 row.Widgets.Add(left);
@@ -907,7 +907,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (activeCount == 0)
             {
-                treatyList.Widgets.Add(CreateLabel("当前双方尚未缔结任何外交条约，可在「外交谈判」中拟定条约。", 14, MyraSkin.TextSecondary));
+                treatyList.Widgets.Add(CreateLabel("当前双方尚未缔结任何外交条约，可在「外交谈判」中拟定条约。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             }
             treatyCard.Widgets.Add(treatyList);
             stack.Widgets.Add(treatyCard);
@@ -979,10 +979,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private static void AddStatPair(VerticalStackPanel container, string key, string val, Color? valColor = null)
         {
             var row = new HorizontalStackPanel { Spacing = 6 };
-            var k = CreateLabel(key + "：", 13, MyraSkin.TextSecondary);
-            k.Width = 72;
+            var k = CreateLabel(key + "：", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
+            k.Width = 80;
             row.Widgets.Add(k);
-            row.Widgets.Add(CreateWrappedLabel(val, 13, valColor ?? MyraSkin.TextPrimary, Math.Max(120, (container.Width ?? 300) - 80)));
+            row.Widgets.Add(CreateWrappedLabel(val, MyraSkin.FontSizeCaption, valColor ?? MyraSkin.TextPrimary, Math.Max(120, (container.Width ?? 300) - 88)));
             container.Widgets.Add(row);
         }
 
@@ -1024,7 +1024,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 int count = this.deal.Envoys.Count;
                 envoyText = $"使者：{lead.Name}（政治 {lead.Politics}）" + (count > 1 ? $" 等 {count} 人" : "");
             }
-            var envoyLbl = CreateLabel(envoyText, 15, this.deal?.LeadEnvoy != null || this.IsCounter ? MyraSkin.TextPrimary : MyraSkin.TextWarning);
+            var envoyLbl = CreateLabel(envoyText, MyraSkin.FontSizeBody, this.deal?.LeadEnvoy != null || this.IsCounter ? MyraSkin.TextPrimary : MyraSkin.TextWarning);
             envoyLbl.VerticalAlignment = VerticalAlignment.Center;
             envoyRow.Widgets.Add(envoyLbl);
 
@@ -1040,8 +1040,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             layout.Widgets.Add(envoyRow);
 
             // 2. 并排“我方提供”与“对方提供”条款框（对照参考图2）
-            int mutualStripHeight = 46;
-            int statusBlockHeight = 46;
+            int mutualStripHeight = 48;
+            int statusBlockHeight = 50;
             int boxesHeight = Math.Max(155, this.rightTabContentHeight - 32 - mutualStripHeight - statusBlockHeight - 26);
             int halfBoxWidth = (this.rightInnerWidth - 12) / 2;
 
@@ -1066,17 +1066,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Height = statusBlockHeight
             };
 
-            var attRow = new Panel { Width = this.rightInnerWidth, Height = 22 };
+            var attRow = new Panel { Width = this.rightInnerWidth, Height = 26 };
             var attLeft = new HorizontalStackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-            attLeft.Widgets.Add(CreateLabel("对方态度：", 14, MyraSkin.TextSecondary));
+            attLeft.Widgets.Add(CreateLabel("对方态度：", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             if (this.deal == null || this.deal.IsEmpty)
             {
-                attLeft.Widgets.Add(CreateLabel("尚未评估", 14, MyraSkin.TextSecondary));
+                attLeft.Widgets.Add(CreateLabel("尚未评估", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             }
             else
             {
                 int level = DiplomacyEvaluator.GetAttitudeLevel(this.deal);
-                attLeft.Widgets.Add(CreateLabel(DiplomacyEvaluator.GetAttitudeText(level), 14, GetAttitudeColor(level)));
+                attLeft.Widgets.Add(CreateLabel(DiplomacyEvaluator.GetAttitudeText(level), MyraSkin.FontSizeCaption, GetAttitudeColor(level)));
             }
             attRow.Widgets.Add(attLeft);
 
@@ -1106,7 +1106,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 int days = DiplomacyDeal.EstimateTravelDays(this.architecture, this.deal.Target);
                 travelText = $"预计使者行程：单程约 {days} 天（往返约 {days * 2} 天）";
             }
-            statusBlock.Widgets.Add(CreateLabel(travelText, 14, MyraSkin.TextSecondary));
+            statusBlock.Widgets.Add(CreateLabel(travelText, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             layout.Widgets.Add(statusBlock);
 
             return layout;
@@ -1131,15 +1131,15 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
 
             // 框头：标题 + 钱粮简明库存
-            var headerRow = new Panel { Width = innerW, Height = 22 };
-            headerRow.Widgets.Add(CreateLabel(isOurOffer ? "我方提供" : "对方提供", 16, MyraSkin.TextTitle));
+            var headerRow = new Panel { Width = innerW, Height = 24 };
+            headerRow.Widgets.Add(CreateLabel(isOurOffer ? "我方提供" : "对方提供", MyraSkin.FontSizePrimary, MyraSkin.TextTitle));
             Architecture stockArch = isOurOffer ? this.deal?.SourceArchitecture : this.deal?.Target?.Capital;
             if (stockArch != null)
             {
                 var stockLbl = new Label
                 {
                     Text = $"资{FormatCompactNum(stockArch.Fund)} 粮{FormatCompactNum(stockArch.Food)}",
-                    Font = TextManager.GetFont(12),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeMicro),
                     TextColor = MyraSkin.TextSecondary,
                     HorizontalAlignment = HorizontalAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Center
@@ -1151,12 +1151,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             // 中间条款列表（可滚动）
             var items = this.BuildSideClauseItems(isOurOffer);
-            int listH = Math.Max(60, boxHeight - 16 - 22 - 1 - MyraSkin.ButtonHeight - 18);
+            int listH = Math.Max(60, boxHeight - 16 - 24 - 1 - MyraSkin.ButtonHeight - 18);
 
             if (items.Count == 0)
             {
                 var emptyBox = new Panel { Width = innerW, Height = listH };
-                var emptyLbl = CreateLabel("暂无谈判条款", 14, MyraSkin.TextSecondary);
+                var emptyLbl = CreateLabel("暂无谈判条款", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
                 emptyLbl.HorizontalAlignment = HorizontalAlignment.Center;
                 emptyLbl.VerticalAlignment = VerticalAlignment.Center;
                 emptyBox.Widgets.Add(emptyLbl);
@@ -1214,14 +1214,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Spacing = 8,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var lbl = CreateLabel("双方条约", 15, MyraSkin.TextTitle);
-            lbl.Width = 68;
+            var lbl = CreateLabel("双方条约", MyraSkin.FontSizeBody, MyraSkin.TextTitle);
+            lbl.Width = 72;
             lbl.VerticalAlignment = VerticalAlignment.Center;
             leftRow.Widgets.Add(lbl);
 
             if (mutualItems.Count == 0)
             {
-                var empty = CreateLabel("暂无双方条约（停战、互不侵犯、军事同盟、借道、通商、共同讨伐、联姻）", 13, MyraSkin.TextSecondary);
+                var empty = CreateLabel("暂无双方条约（停战、互不侵犯、同盟、借道、通商、共讨、联姻）", MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
                 empty.VerticalAlignment = VerticalAlignment.Center;
                 leftRow.Widgets.Add(empty);
             }
@@ -1235,7 +1235,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     usedW += 120;
                     if (usedW > chipsMaxW && chipsRow.Widgets.Count >= 3)
                     {
-                        var moreLbl = CreateLabel($"等{mutualItems.Count}项", 13, MyraSkin.TextHighlight);
+                        var moreLbl = CreateLabel($"等{mutualItems.Count}项", MyraSkin.FontSizeCaption, MyraSkin.TextHighlight);
                         moreLbl.VerticalAlignment = VerticalAlignment.Center;
                         chipsRow.Widgets.Add(moreLbl);
                         break;
@@ -1264,7 +1264,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var row = new Panel
             {
                 Width = width,
-                Height = 28,
+                Height = 32,
                 Padding = new Thickness(6, 2, 4, 2),
                 Background = new FrameBrush(DarkBoxColor, SubtleBorder, false)
             };
@@ -1274,14 +1274,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Content = new Label
                 {
                     Text = $"{item.Title}：{item.Detail}",
-                    Font = TextManager.GetFont(13),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                     TextColor = MyraSkin.TextHighlight,
                     Width = width - 32,
                     HorizontalAlignment = HorizontalAlignment.Left,
                     VerticalAlignment = VerticalAlignment.Center
                 },
                 Width = width - 30,
-                Height = 24,
+                Height = 26,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = Transparent,
@@ -1300,7 +1300,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Content = new Label
                 {
                     Text = "×",
-                    Font = TextManager.GetFont(16),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeBody),
                     TextColor = MyraSkin.TextSecondary,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -1325,7 +1325,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var container = new HorizontalStackPanel
             {
                 Spacing = 4,
-                Height = 26,
+                Height = 28,
                 Padding = new Thickness(8, 0, 4, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = new FrameBrush(ActiveTabColor, MyraSkin.TextHighlight, false)
@@ -1335,7 +1335,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Content = new Label
                 {
                     Text = $"{item.Title} {item.Detail}",
-                    Font = TextManager.GetFont(13),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeMicro),
                     TextColor = MyraSkin.TextHighlight,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -1460,7 +1460,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             Faction target = rel.GetDiplomaticFaction(this.faction.ID);
 
             // === 1. 军事外交 ===
-            stack.Widgets.Add(CreateLabel("军事外交", 15, MyraSkin.TextTitle));
+            stack.Widgets.Add(CreateLabel("军事外交", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
 
             bool warIsBreach = rel.Truce > 0 || rel.IsNonAggression || rel.IsMilitaryPassage || rel.HasVassal;
             string warBlocker = rel.IsAlliance ? "双方尚在同盟中，须先「解除同盟」。" : null;
@@ -1482,7 +1482,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 denounceBlocker, false, DiplomacyKind.Denounce, "声讨"));
 
             // === 2. 条约管理 ===
-            stack.Widgets.Add(CreateLabel("条约管理", 15, MyraSkin.TextTitle));
+            stack.Widgets.Add(CreateLabel("条约管理", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
 
             string resetBlocker = !rel.IsAlliance
                 ? "双方当前未缔结军事同盟。"
@@ -1530,7 +1530,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
 
             // === 3. 政治外交 ===
-            stack.Widgets.Add(CreateLabel("政治外交", 15, MyraSkin.TextTitle));
+            stack.Widgets.Add(CreateLabel("政治外交", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
 
             Person lead = this.deal?.LeadEnvoy;
             string persuadeAvailBlocker = this.GetQuanXiangUnavailableReason(rel);
@@ -1589,18 +1589,18 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var left = new VerticalStackPanel { Spacing = 3, Width = textW };
 
             var head = new HorizontalStackPanel { Spacing = 8 };
-            head.Widgets.Add(CreateLabel(title, 15, available ? MyraSkin.TextTitle : MyraSkin.TextDisabled));
+            head.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeBody, available ? MyraSkin.TextTitle : MyraSkin.TextDisabled));
             head.Widgets.Add(CreateTag(methodTag, dangerous ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
             left.Widgets.Add(head);
 
-            left.Widgets.Add(CreateWrappedLabel(desc, 13, available ? MyraSkin.TextPrimary : MyraSkin.TextSecondary, textW));
+            left.Widgets.Add(CreateWrappedLabel(desc, MyraSkin.FontSizeCaption, available ? MyraSkin.TextPrimary : MyraSkin.TextSecondary, textW));
             if (blocker != null)
             {
-                left.Widgets.Add(CreateWrappedLabel("※ " + blocker, 13, MyraSkin.TextWarning, textW));
+                left.Widgets.Add(CreateWrappedLabel("※ " + blocker, MyraSkin.FontSizeCaption, MyraSkin.TextWarning, textW));
             }
             else if (!string.IsNullOrEmpty(extraStatus))
             {
-                left.Widgets.Add(CreateWrappedLabel(extraStatus, 13, MyraSkin.TextHighlight, textW));
+                left.Widgets.Add(CreateWrappedLabel(extraStatus, MyraSkin.FontSizeCaption, MyraSkin.TextHighlight, textW));
             }
             card.Widgets.Add(left);
 
@@ -1714,15 +1714,15 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Background = new FrameBrush(SubCardColor, SubtleBorder, false)
             };
             var creditRow = new HorizontalStackPanel { Spacing = 18 };
-            creditRow.Widgets.Add(CreateLabel($"我方信誉：{DiplomacyTreatyHelper.GetCreditText(ourBreach)}（近5年毁约 {ourBreach} 次）", 13,
+            creditRow.Widgets.Add(CreateLabel($"我方信誉：{DiplomacyTreatyHelper.GetCreditText(ourBreach)}（近5年毁约 {ourBreach} 次）", MyraSkin.FontSizeCaption,
                 ourBreach == 0 ? MyraSkin.TextFriendly : MyraSkin.TextWarning));
-            creditRow.Widgets.Add(CreateLabel($"{target.Name}信誉：{DiplomacyTreatyHelper.GetCreditText(targetBreach)}（近5年毁约 {targetBreach} 次）", 13,
+            creditRow.Widgets.Add(CreateLabel($"{target.Name}信誉：{DiplomacyTreatyHelper.GetCreditText(targetBreach)}（近5年毁约 {targetBreach} 次）", MyraSkin.FontSizeCaption,
                 targetBreach == 0 ? MyraSkin.TextFriendly : MyraSkin.TextHostile));
             creditBar.Widgets.Add(creditRow);
             layout.Widgets.Add(creditBar);
 
             // 记录筛选按钮行
-            var filterRow = new HorizontalStackPanel { Spacing = 8, Height = 28 };
+            var filterRow = new HorizontalStackPanel { Spacing = 8, Height = 32 };
             foreach (var (fk, text) in new[]
             {
                 (RecordFilterKind.Pair, "双方往来"),
@@ -1737,13 +1737,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Content = new Label
                     {
                         Text = text,
-                        Font = TextManager.GetFont(13),
+                        Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                         TextColor = active ? MyraSkin.TextHighlight : MyraSkin.TextPrimary,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     },
                     Padding = new Thickness(12, 3, 12, 3),
-                    Height = 26,
+                    Height = 30,
                     Background = new FrameBrush(active ? ActiveTabColor : SubCardColor, active ? MyraSkin.TextHighlight : SubtleBorder, false),
                     FocusedBackground = new FrameBrush(active ? ActiveTabColor : SubCardColor, active ? MyraSkin.TextHighlight : SubtleBorder, false),
                     OverBackground = new FrameBrush(MyraSkin.ListRowOverColor, SubtleBorder, false),
@@ -1777,7 +1777,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (records.Count == 0)
             {
                 rows.Widgets.Add(CreateSpacer(20));
-                var empty = CreateLabel("暂无相关外交记录。", 14, MyraSkin.TextSecondary);
+                var empty = CreateLabel("暂无相关外交记录。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
                 empty.HorizontalAlignment = HorizontalAlignment.Center;
                 rows.Widgets.Add(empty);
             }
@@ -1793,7 +1793,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     };
                     var itemStack = new VerticalStackPanel { Spacing = 3, Width = rowW - 20 };
                     var top = new HorizontalStackPanel { Spacing = 8 };
-                    top.Widgets.Add(CreateLabel(rec.DateText, 12, MyraSkin.TextSecondary));
+                    top.Widgets.Add(CreateLabel(rec.DateText, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary));
                     Color tagColor = rec.IsBreach || rec.Kind == "Rebellion" ? MyraSkin.TextHostile
                         : rec.Kind == "Alliance" ? MyraSkin.TextFriendly
                         : rec.Kind == "War" || rec.Kind == "Denounce" ? MyraSkin.TextWarning
@@ -1801,7 +1801,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     top.Widgets.Add(CreateTag(rec.KindDisplayName, tagColor));
                     itemStack.Widgets.Add(top);
                     Color summaryColor = rec.IsBreach ? MyraSkin.TextWarning : MyraSkin.TextPrimary;
-                    itemStack.Widgets.Add(CreateWrappedLabel(HighlightEventText(rec.Summary, summaryColor), 13, summaryColor, rowW - 20));
+                    itemStack.Widgets.Add(CreateWrappedLabel(HighlightEventText(rec.Summary, summaryColor), MyraSkin.FontSizeCaption, summaryColor, rowW - 20));
                     card.Widgets.Add(itemStack);
                     rows.Widgets.Add(card);
                 }
@@ -1841,12 +1841,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             this.hintLabel = new Label
             {
-                Font = TextManager.GetFont(14),
+                Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                 SupportsCommands = true,
                 Wrap = true,
                 Width = hintWidth
             };
-            var reasonRow = new HorizontalStackPanel { Spacing = 4, Height = 20 };
+            var reasonRow = new HorizontalStackPanel { Spacing = 4, Height = 22 };
             this.warningIcon = MyraSkin.CreateWarningIcon();
             if (this.warningIcon != null)
             {
@@ -1855,7 +1855,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
             this.reasonLabel = new Label
             {
-                Font = TextManager.GetFont(13),
+                Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                 TextColor = MyraSkin.TextWarning,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -2154,7 +2154,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Padding = new Thickness(12, 8, 12, 10),
                 Background = new FrameBrush(SubCardColor, SubtleBorder, false)
             };
-            box.Widgets.Add(CreateLabel(title, 15, MyraSkin.TextTitle));
+            box.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             box.Widgets.Add(new Panel { Height = 1, Width = width - 24, Background = new SolidBrush(SubtleBorder) });
             return box;
         }
@@ -2166,13 +2166,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Content = new Label
                 {
                     Text = text,
-                    Font = TextManager.GetFont(12),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeMicro),
                     TextColor = MyraSkin.TextPrimary,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 },
                 Width = width,
-                Height = 24,
+                Height = 26,
                 Background = new FrameBrush(MyraSkin.ListRowSelectedColor, SubtleBorder, false),
                 FocusedBackground = new FrameBrush(MyraSkin.ListRowSelectedColor, SubtleBorder, false),
                 OverBackground = new FrameBrush(new Color(21, 117, 2), MyraSkin.TextHighlight, false),
@@ -2188,7 +2188,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             image = new Image { Width = BannerWidth, Height = BannerHeight };
             label = new Label
             {
-                Font = TextManager.GetFont(15),
+                Font = TextManager.GetFont(MyraSkin.FontSizeBody),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Top,
                 TextAlign = TextHorizontalAlignment.Center,
@@ -2209,7 +2209,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 return;
             }
             string name = faction.Name.Length > 4 ? faction.Name.Substring(0, 4) : faction.Name;
-            label.Font = TextManager.GetFont(name.Length > 3 ? 13 : 15);
+            label.Font = TextManager.GetFont(name.Length > 3 ? MyraSkin.FontSizeMicro : MyraSkin.FontSizeBody);
             label.Text = string.Join("\n", name.ToCharArray());
             label.TextColor = GetBannerTextColor(faction.FactionColor);
         }

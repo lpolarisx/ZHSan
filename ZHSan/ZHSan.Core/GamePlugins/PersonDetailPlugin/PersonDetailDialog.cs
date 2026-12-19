@@ -33,8 +33,8 @@ namespace PersonDetailPlugin
         private const int ScreenMarginY = 30;
         private const int MinDialogWidth = 940;
         private const int MaxDialogWidth = 1060;
-        private const int MinDialogHeight = 540;
-        private const int MaxDialogHeight = 620;
+        private const int MinDialogHeight = 560;
+        private const int MaxDialogHeight = 640;
 
         // 底板：内容要避开四周的花纹，上边留得少，让标题落在底板那条横线的上面。与城池详情一致
         private const int DialogPadding = 28;
@@ -48,7 +48,7 @@ namespace PersonDetailPlugin
         private const int PanelTitleGap = 6;
 
         // 左栏
-        private const int LeftWidth = 300;
+        private const int LeftWidth = 312;
         private const int LeftInnerWidth = LeftWidth - 2 * PanelPadding;
         // 头部：头像在左，右边竖排姓名、字、性别生卒、性格
         private const int MaxPortraitSize = 150;
@@ -57,24 +57,24 @@ namespace PersonDetailPlugin
         private const int NameFontSize = 30;
         // 四个字以上的姓名用小一号的字，头像右边放得下
         private const int LongNameFontSize = 24;
-        private const int HeaderTextSpacing = 10;
-        private const int SealWidth = 22;
+        private const int HeaderTextSpacing = 6;
+        private const int SealWidth = 24;
         // 战力：一张扁卡片，两个数并排
-        private const int ForceHeight = 48;
-        private const int ForceFontSize = 18;
+        private const int ForceHeight = 50;
+        private const int ForceFontSize = MyraSkin.FontSizeSection;
         // 君主、所在等排成两列
-        private const int InfoRowHeight = 22;
-        private const int InfoRowSpacing = 8;
-        private const int InfoLabelWidth = 40;
+        private const int InfoRowHeight = 24;
+        private const int InfoRowSpacing = 6;
+        private const int InfoLabelWidth = 42;
         private const int LeftGap = 10;
         // 性情：六个小格子，下面几行“名称 数值”
-        private const int TemperTitleHeight = 26;
-        private const int TemperCellHeight = 40;
+        private const int TemperTitleHeight = 28;
+        private const int TemperCellHeight = 44;
         private const int TemperCellSpacing = 6;
         private const int TemperRowCount = 4;
-        private const int TemperRowHeight = 22;
-        private const int MinTemperRowHeight = 18;
-        private const int MaxTemperRowHeight = 28;
+        private const int TemperRowHeight = 24;
+        private const int MinTemperRowHeight = 21;
+        private const int MaxTemperRowHeight = 30;
 
         // 右侧
         private const int ColumnGap = 24;
@@ -88,7 +88,7 @@ namespace PersonDetailPlugin
         // 能力占整个宽度：左边雷达图，右边五行，每行名称、数值、Exp和经验条排在一条线上
         private const int MaxRadarSize = 190;
         private const int AbilityGap = 24;
-        private const int AbilityNameWidth = 44;
+        private const int AbilityNameWidth = 48;
         private const int AbilityValueWidth = 50;
         // 经验条和能力数值隔开，免得看成是数值的进度条
         private const int AbilityExperienceGap = 24;
@@ -99,14 +99,14 @@ namespace PersonDetailPlugin
         private const int TreasureSlotSpacing = 8;
         private const int MaxTreasureSlotSize = 80;
         private const int TreasureHintGap = 10;
-        private const int TreasureHintHeight = 16;
+        private const int TreasureHintHeight = 20;
         private const int TreasureDetailPictureSize = 52;
         private const int TemperCardSpacing = 10;
 
         // 称号与技能页：格子大小按数据里的种类数、行列数算，这里是上限
         private const int SlotSpacing = 8;
         private const int TitleSlotsPerRow = 6;
-        private const int TitleSlotHeight = 48;
+        private const int TitleSlotHeight = 52;
         private const int MaxSkillCellWidth = 64;
         private const int MaxSkillCellHeight = 34;
         private const int StuntSlotsPerRow = 2;
@@ -307,7 +307,7 @@ namespace PersonDetailPlugin
             {
                 Height = TitleRowHeight
             };
-            Label title = CreateLabel("人物详情", 22, MyraSkin.TextTitle);
+            Label title = CreateLabel("人物详情", MyraSkin.FontSizeTitle, MyraSkin.TextTitle);
             title.HorizontalAlignment = HorizontalAlignment.Center;
             title.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(title);
@@ -380,11 +380,11 @@ namespace PersonDetailPlugin
             text.Widgets.Add(CreateWrappedLabel(p.Name, nameSize, TextPrimary, textWidth));
             if (!string.IsNullOrEmpty(p.CalledName))
             {
-                text.Widgets.Add(CreateLabel("字 " + p.CalledName, 15, MyraSkin.TextTitle));
+                text.Widgets.Add(CreateLabel("字 " + p.CalledName, MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             }
             // 隶变字库里没有“–”“—”这类长横线，会画成空白，用普通减号
-            text.Widgets.Add(CreateLabel(p.SexString + " · " + p.YearBorn + "-" + p.YearDead, 13, TextSecondary));
-            text.Widgets.Add(CreateLabel("性格 " + p.CharacterString + (p.Alive ? "" : " · 已故"), 13, TextSecondary));
+            text.Widgets.Add(CreateLabel(p.SexString + " · " + p.YearBorn + "-" + p.YearDead, MyraSkin.FontSizeCaption, TextSecondary));
+            text.Widgets.Add(CreateLabel("性格 " + p.CharacterString + (p.Alive ? "" : " · 已故"), MyraSkin.FontSizeCaption, TextSecondary));
             header.Widgets.Add(text);
             return header;
         }
@@ -429,7 +429,7 @@ namespace PersonDetailPlugin
             {
                 Height = TemperTitleHeight
             };
-            Label label = CreateLabel("性情", 16, MyraSkin.TextTitle);
+            Label label = CreateLabel("性情", MyraSkin.FontSizeLead, MyraSkin.TextTitle);
             label.VerticalAlignment = VerticalAlignment.Center;
             title.Widgets.Add(label);
             column.Widgets.Add(title);
@@ -480,7 +480,7 @@ namespace PersonDetailPlugin
                 Padding = new Thickness(4, 0, 4, 0),
                 Background = new FrameBrush(CardColor, LineColor, false)
             };
-            cell.Widgets.Add(CreateCellContent(title, value, 16, TextPrimary));
+            cell.Widgets.Add(CreateCellContent(title, value, MyraSkin.FontSizePrimary, TextPrimary));
             return cell;
         }
 
@@ -490,7 +490,7 @@ namespace PersonDetailPlugin
             {
                 Height = this.temperRowHeight
             };
-            Label label = CreateLabel(title, 13, TextSecondary);
+            Label label = CreateLabel(title, MyraSkin.FontSizeCaption, TextSecondary);
             label.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(label);
             var values = new HorizontalStackPanel
@@ -498,10 +498,10 @@ namespace PersonDetailPlugin
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            values.Widgets.Add(CreateLabel(value, 13, TextPrimary));
+            values.Widgets.Add(CreateLabel(value, MyraSkin.FontSizeCaption, TextPrimary));
             if (note != null)
             {
-                values.Widgets.Add(CreateLabel(note, 13, TextSecondary));
+                values.Widgets.Add(CreateLabel(note, MyraSkin.FontSizeCaption, TextSecondary));
             }
             row.Widgets.Add(values);
             row.Widgets.Add(new Panel
@@ -536,12 +536,12 @@ namespace PersonDetailPlugin
                 var seal = new Panel
                 {
                     Width = SealWidth,
-                    Height = 8 + 15 * character.Length,
+                    Height = 8 + 16 * character.Length,
                     HorizontalAlignment = HorizontalAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Top,
                     Background = new SolidBrush(Red)
                 };
-                Label text = CreateLabel(string.Join("\n", character.ToCharArray()), 13, TextPrimary);
+                Label text = CreateLabel(string.Join("\n", character.ToCharArray()), MyraSkin.FontSizeMicro, TextPrimary);
                 text.HorizontalAlignment = HorizontalAlignment.Center;
                 text.VerticalAlignment = VerticalAlignment.Center;
                 text.TextAlign = FontStashSharp.RichText.TextHorizontalAlignment.Center;
@@ -563,11 +563,11 @@ namespace PersonDetailPlugin
                 Width = width,
                 Height = InfoRowHeight
             };
-            Label label = CreateLabel(title, 14, TextSecondary);
+            Label label = CreateLabel(title, MyraSkin.FontSizeCaption, TextSecondary);
             label.Width = InfoLabelWidth;
             label.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(label);
-            Label text = CreateLabel(value, 14, valueColor);
+            Label text = CreateLabel(value, MyraSkin.FontSizeCaption, valueColor);
             text.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(text);
             return row;
@@ -583,7 +583,7 @@ namespace PersonDetailPlugin
             {
                 Height = InfoRowHeight
             };
-            Label label = CreateLabel("状态", 14, TextSecondary);
+            Label label = CreateLabel("状态", MyraSkin.FontSizeCaption, TextSecondary);
             label.Width = InfoLabelWidth;
             label.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(label);
@@ -647,7 +647,7 @@ namespace PersonDetailPlugin
             };
             foreach (Tab tab in this.tabs)
             {
-                row.Widgets.Add(CreateTabButton(tab, 17, PanelTitleHeight, () => this.SelectTab(tab)));
+                row.Widgets.Add(CreateTabButton(tab, MyraSkin.FontSizePrimary, PanelTitleHeight, () => this.SelectTab(tab)));
             }
             bar.Widgets.Add(row);
             return bar;
@@ -758,7 +758,7 @@ namespace PersonDetailPlugin
             page.Widgets.Add(this.treasureSlotsPanel);
             this.RefreshTreasures(slotSize);
             page.Widgets.Add(CreateSpacer(TreasureHintGap));
-            Label hint = CreateLabel(this.CanAwardTreasure ? "悬停查看效果 · 点击栏位赏赐宝物" : "悬停查看效果", 12, TextMuted);
+            Label hint = CreateLabel(this.CanAwardTreasure ? "悬停查看效果 · 点击栏位赏赐宝物" : "悬停查看效果", MyraSkin.FontSizeCaption, TextSecondary);
             hint.Height = TreasureHintHeight;
             page.Widgets.Add(hint);
             return page;
@@ -808,11 +808,11 @@ namespace PersonDetailPlugin
                 Width = width,
                 Height = height
             };
-            Label label = CreateLabel(title, 15, TextSecondary);
+            Label label = CreateLabel(title, MyraSkin.FontSizeBody, TextSecondary);
             label.Width = AbilityNameWidth;
             label.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(label);
-            Label number = CreateLabel(value.ToString(), 20, TextPrimary);
+            Label number = CreateLabel(value.ToString(), MyraSkin.FontSizeSection, TextPrimary);
             number.Width = AbilityValueWidth;
             number.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(number);
@@ -824,7 +824,7 @@ namespace PersonDetailPlugin
                 Margin = new Thickness(AbilityExperienceGap, 0, 0, 0),
                 Background = Transparent
             };
-            Label tag = CreateLabel("Exp", 12, TextMuted);
+            Label tag = CreateLabel("Exp", MyraSkin.FontSizeMicro, TextSecondary);
             tag.VerticalAlignment = VerticalAlignment.Center;
             experienceArea.Widgets.Add(tag);
             int barWidth = Math.Max(60, width - AbilityNameWidth - AbilityValueWidth - AbilityExperienceGap - AbilityExpLabelSpacing - (int)Math.Ceiling(tag.Font.MeasureString("Exp").X));
@@ -842,17 +842,17 @@ namespace PersonDetailPlugin
         // 悬停说明：当前经验和升级所需，还差多少升级
         private static void ShowAbilityExperience(VerticalStackPanel panel, string title, int experience, int needExperience, Color color)
         {
-            panel.Widgets.Add(CreateLabel(title + "经验", 12, TextSecondary));
+            panel.Widgets.Add(CreateLabel(title + "经验", MyraSkin.FontSizeCaption, TextSecondary));
             var numbers = new HorizontalStackPanel
             {
                 Spacing = 6
             };
-            numbers.Widgets.Add(CreateLabel(experience.ToString("#,0"), 22, color));
-            Label need = CreateLabel("/ " + needExperience.ToString("#,0"), 16, TextSecondary);
+            numbers.Widgets.Add(CreateLabel(experience.ToString("#,0"), MyraSkin.FontSizeHeading, color));
+            Label need = CreateLabel("/ " + needExperience.ToString("#,0"), MyraSkin.FontSizeBody, TextSecondary);
             need.VerticalAlignment = VerticalAlignment.Bottom;
             numbers.Widgets.Add(need);
             panel.Widgets.Add(numbers);
-            panel.Widgets.Add(CreateLabel("距升级还差 " + Math.Max(0, needExperience - experience).ToString("#,0"), 13, Gold));
+            panel.Widgets.Add(CreateLabel("距升级还差 " + Math.Max(0, needExperience - experience).ToString("#,0"), MyraSkin.FontSizeCaption, Gold));
         }
 
         // 12个栏位全部列出，没有宝物的留空；栏位以外的宝物排在后面
@@ -911,7 +911,7 @@ namespace PersonDetailPlugin
             }
             else
             {
-                Label empty = CreateLabel("空", 12, TextMuted);
+                Label empty = CreateLabel("空", MyraSkin.FontSizeMicro, TextMuted);
                 empty.HorizontalAlignment = HorizontalAlignment.Center;
                 empty.VerticalAlignment = VerticalAlignment.Center;
                 content = empty;
@@ -941,7 +941,7 @@ namespace PersonDetailPlugin
             Treasure treasure = this.person.AllEffectiveTreasures.FirstOrDefault(x => x.TreasureGroup == group);
             if (treasure == null)
             {
-                panel.Widgets.Add(CreateLabel("此栏尚无宝物", 14, TextSecondary));
+                panel.Widgets.Add(CreateLabel("此栏尚无宝物", MyraSkin.FontSizeCaption, TextSecondary));
             }
             else
             {
@@ -962,13 +962,13 @@ namespace PersonDetailPlugin
                     Spacing = 6,
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                names.Widgets.Add(CreateWrappedLabel(treasure.Name, 18, TextPrimary, width - TreasureDetailPictureSize - 12));
-                names.Widgets.Add(CreateLabel("价值 " + treasure.Worth, 13, Gold));
+                names.Widgets.Add(CreateWrappedLabel(treasure.Name, MyraSkin.FontSizeLead, TextPrimary, width - TreasureDetailPictureSize - 12));
+                names.Widgets.Add(CreateLabel("价值 " + treasure.Worth, MyraSkin.FontSizeCaption, Gold));
                 header.Widgets.Add(names);
                 panel.Widgets.Add(header);
                 if (!string.IsNullOrEmpty(treasure.Description))
                 {
-                    panel.Widgets.Add(CreateWrappedLabel(treasure.Description, 13, TextSecondary, width));
+                    panel.Widgets.Add(CreateWrappedLabel(treasure.Description, MyraSkin.FontSizeBody, TextSecondary, width));
                 }
                 AddInfluences(panel, treasure.Influences.Values, width);
             }
@@ -1079,7 +1079,7 @@ namespace PersonDetailPlugin
                 {
                     Height = TitleSlotHeight
                 };
-                Label label = CreateLabel("暂无称号", 14, TextSecondary);
+                Label label = CreateLabel("暂无称号", MyraSkin.FontSizeCaption, TextSecondary);
                 label.VerticalAlignment = VerticalAlignment.Center;
                 empty.Widgets.Add(label);
                 rows.Widgets.Add(empty);
@@ -1101,8 +1101,8 @@ namespace PersonDetailPlugin
                     Spacing = 4,
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                content.Widgets.Add(CreateLabel(title.KindName + " · " + title.Level + "级", 12, TextSecondary));
-                content.Widgets.Add(CreateLabel(title.Name, 15, GetTitleColor(title)));
+                content.Widgets.Add(CreateLabel(title.KindName + " · " + title.Level + "级", MyraSkin.FontSizeMicro, TextSecondary));
+                content.Widgets.Add(CreateLabel(title.Name, MyraSkin.FontSizeBody, GetTitleColor(title)));
                 Button slot = CreateFlatButton(content, width, TitleSlotHeight, new FrameBrush(CardColor, GoldDim, false));
                 slot.Padding = new Thickness(12, 0, 8, 0);
                 this.popover.Attach(slot, (panel, textWidth) => this.ShowTitle(panel, title, textWidth));
@@ -1141,7 +1141,7 @@ namespace PersonDetailPlugin
                 Width = (maxCol + 1) * cellWidth,
                 Height = (maxRow + 1) * cellHeight
             };
-            int fontSize = cellHeight >= 22 && cellWidth >= 44 ? 14 : 12;
+            int fontSize = cellHeight >= 22 && cellWidth >= 44 ? MyraSkin.FontSizeCaption : MyraSkin.FontSizeMicro;
             foreach (Skill skill in this.skills)
             {
                 bool has = this.person.HasSkill(skill.ID);
@@ -1189,8 +1189,8 @@ namespace PersonDetailPlugin
                     Spacing = 8,
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                content.Widgets.Add(CreateLabel(stunt.Name, 14, has ? TextPrimary : TextMuted));
-                content.Widgets.Add(CreateLabel("战意 " + stunt.Combativity, 12, has ? TextSecondary : TextMuted));
+                content.Widgets.Add(CreateLabel(stunt.Name, MyraSkin.FontSizeBody, has ? TextPrimary : TextMuted));
+                content.Widgets.Add(CreateLabel("战意 " + stunt.Combativity, MyraSkin.FontSizeMicro, has ? TextSecondary : TextMuted));
                 IBrush normal = has ? new FrameBrush(CardColor, GoldDim, false) : new FrameBrush(Color.Transparent, LineColor, true);
                 Button slot = CreateFlatButton(content, slotWidth, slotHeight, normal);
                 slot.Padding = new Thickness(12, 0, 8, 0);
@@ -1202,11 +1202,11 @@ namespace PersonDetailPlugin
 
         private void ShowTitle(VerticalStackPanel panel, Title title, int width)
         {
-            panel.Widgets.Add(CreateLabel(title.Level + "级" + title.KindName, 13, CaptionColor));
-            panel.Widgets.Add(CreateWrappedLabel(title.Name, 22, GetTitleColor(title), width));
+            panel.Widgets.Add(CreateLabel(title.Level + "级" + title.KindName, MyraSkin.FontSizeCaption, CaptionColor));
+            panel.Widgets.Add(CreateWrappedLabel(title.Name, MyraSkin.FontSizeHeading, GetTitleColor(title), width));
             if (title.FundForHolder > 0)
             {
-                panel.Widgets.Add(CreateLabel("俸金 " + title.FundForHolder + " / 月", 13, Gold));
+                panel.Widgets.Add(CreateLabel("俸金 " + title.FundForHolder + " / 月", MyraSkin.FontSizeCaption, Gold));
             }
             AddInfluences(panel, title.Influences.Values, width);
             var conditions = new List<KeyValuePair<string, bool?>>();
@@ -1221,9 +1221,9 @@ namespace PersonDetailPlugin
         private void ShowStunt(VerticalStackPanel panel, Stunt stunt, int width)
         {
             bool has = this.person.Stunts.ContainsKey(stunt.ID);
-            panel.Widgets.Add(CreateLabel(has ? "战斗特技 · 已掌握" : "战斗特技 · 未掌握", 13, has ? Gold : CaptionColor));
-            panel.Widgets.Add(CreateWrappedLabel(stunt.Name, 22, TextPrimary, width));
-            panel.Widgets.Add(CreateLabel("战意消耗 " + stunt.Combativity + " · 持续 " + stunt.Period * Session.Parameters.DayInTurn + " 天", 13, Gold));
+            panel.Widgets.Add(CreateLabel(has ? "战斗特技 · 已掌握" : "战斗特技 · 未掌握", MyraSkin.FontSizeCaption, has ? Gold : CaptionColor));
+            panel.Widgets.Add(CreateWrappedLabel(stunt.Name, MyraSkin.FontSizeHeading, TextPrimary, width));
+            panel.Widgets.Add(CreateLabel("战意消耗 " + stunt.Combativity + " · 持续 " + stunt.Period * Session.Parameters.DayInTurn + " 天", MyraSkin.FontSizeCaption, Gold));
             AddInfluences(panel, stunt.Influences.Values, width);
             // 只有本人正带着部队时才能判断使用条件是否满足，否则只列出条件
             Troop troop = this.person.LocationTroop;
@@ -1251,8 +1251,8 @@ namespace PersonDetailPlugin
                 state = "未掌握";
                 color = CaptionColor;
             }
-            panel.Widgets.Add(CreateLabel("技能 · " + state, 13, color));
-            panel.Widgets.Add(CreateWrappedLabel(skill.Name, 22, TextPrimary, width));
+            panel.Widgets.Add(CreateLabel("技能 · " + state, MyraSkin.FontSizeCaption, color));
+            panel.Widgets.Add(CreateWrappedLabel(skill.Name, MyraSkin.FontSizeHeading, TextPrimary, width));
             AddInfluences(panel, skill.Influences.Values, width);
             AddConditions(panel, "修习条件", skill.Conditions.Select(x => Check(x, x.CheckCondition(this.person))), width);
         }
@@ -1271,7 +1271,7 @@ namespace PersonDetailPlugin
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = new SolidBrush(color)
             });
-            Label label = CreateLabel(text, 13, TextSecondary);
+            Label label = CreateLabel(text, MyraSkin.FontSizeCaption, TextSecondary);
             label.VerticalAlignment = VerticalAlignment.Center;
             legend.Widgets.Add(label);
             return legend;
@@ -1328,7 +1328,7 @@ namespace PersonDetailPlugin
             };
             foreach (Tab tab in subTabs)
             {
-                row.Widgets.Add(CreateTabButton(tab, 14, SubTabHeight, () => ShowTab(subTabs, tab)));
+                row.Widgets.Add(CreateTabButton(tab, MyraSkin.FontSizeBody, SubTabHeight, () => ShowTab(subTabs, tab)));
             }
             bar.Widgets.Add(row);
             page.Widgets.Add(bar);
@@ -1373,11 +1373,11 @@ namespace PersonDetailPlugin
             }
             if (!hasText)
             {
-                biography.Widgets.Add(CreateLabel("暂无列传", 14, TextSecondary));
+                biography.Widgets.Add(CreateLabel("暂无列传", MyraSkin.FontSizeCaption, TextSecondary));
             }
             else
             {
-                Label note = CreateLabel("史实记载 · 与本局进程无关", 12, TextMuted);
+                Label note = CreateLabel("史实记载 · 与本局进程无关", MyraSkin.FontSizeMicro, TextSecondary);
                 note.Margin = new Thickness(0, 4, 0, 0);
                 biography.Widgets.Add(note);
             }
@@ -1418,7 +1418,7 @@ namespace PersonDetailPlugin
             }
             if (title != null)
             {
-                Label header = CreateLabel(title, 14, Gold);
+                Label header = CreateLabel(title, MyraSkin.FontSizeBody, Gold);
                 header.Margin = new Thickness(0, 6, 0, 0);
                 panel.Widgets.Add(header);
             }
@@ -1426,7 +1426,7 @@ namespace PersonDetailPlugin
             {
                 if (!string.IsNullOrWhiteSpace(line))
                 {
-                    panel.Widgets.Add(CreateWrappedLabel(line.Trim(), 15, TextPrimary, width));
+                    panel.Widgets.Add(CreateWrappedLabel(line.Trim(), MyraSkin.FontSizeBody, TextPrimary, width));
                 }
             }
             return true;
@@ -1454,7 +1454,7 @@ namespace PersonDetailPlugin
             }
             if (entries.Count == 0)
             {
-                return CreateLabel("尚无经历", 14, TextSecondary);
+                return CreateLabel("尚无经历", MyraSkin.FontSizeCaption, TextSecondary);
             }
 
             // 左边一条竖线，每条经历前一个圆点
@@ -1467,14 +1467,14 @@ namespace PersonDetailPlugin
             // 日期栏按最长的日期定宽，和内容只隔一点
             const int dotWidth = 7;
             const int dotGap = 10;
-            SpriteFontBase dateFont = TextManager.GetFont(13);
+            SpriteFontBase dateFont = TextManager.GetFont(MyraSkin.FontSizeCaption);
             int dateWidth = (int)Math.Ceiling(entries.Max(x => dateFont.MeasureString(x.Key).X)) + 8;
             foreach (var entry in entries)
             {
                 var row = new HorizontalStackPanel();
                 var dot = new Panel
                 {
-                    Padding = new Thickness(0, 5, dotGap, 0),
+                    Padding = new Thickness(0, 6, dotGap, 0),
                     VerticalAlignment = VerticalAlignment.Top
                 };
                 dot.Widgets.Add(new Panel
@@ -1484,10 +1484,10 @@ namespace PersonDetailPlugin
                     Background = new SolidBrush(GoldDim)
                 });
                 row.Widgets.Add(dot);
-                Label date = CreateLabel(entry.Key, 13, TextSecondary);
+                Label date = CreateLabel(entry.Key, MyraSkin.FontSizeCaption, TextSecondary);
                 date.Width = dateWidth;
                 row.Widgets.Add(date);
-                row.Widgets.Add(CreateWrappedLabel(entry.Value, 14, TextPrimary, width - dotWidth - dotGap - dateWidth));
+                row.Widgets.Add(CreateWrappedLabel(entry.Value, MyraSkin.FontSizeBody, TextPrimary, width - dotWidth - dotGap - dateWidth));
                 list.Widgets.Add(row);
             }
             return list;
@@ -1529,9 +1529,9 @@ namespace PersonDetailPlugin
             }, OtherExperienceGrades, textWidth));
             left.Widgets.Add(CreateSpacer(12));
             // 这些经验只会累积，没有等级，游戏里用作修习称号、技能的条件
-            left.Widgets.Add(CreateWrappedLabel("经验只会累积，分级按修习条件里常见的门槛划分；", 12, TextMuted, textWidth));
+            left.Widgets.Add(CreateWrappedLabel("经验只会累积，分级按修习条件里常见的门槛划分；", MyraSkin.FontSizeMicro, TextSecondary, textWidth));
             left.Widgets.Add(CreateSpacer(4));
-            left.Widgets.Add(CreateWrappedLabel("修习称号和技能时，常以某项经验达到多少作为条件。", 12, TextMuted, textWidth));
+            left.Widgets.Add(CreateWrappedLabel("修习称号和技能时，常以某项经验达到多少作为条件。", MyraSkin.FontSizeMicro, TextSecondary, textWidth));
             page.Widgets.Add(this.CreateColumnViewer(left, columnWidth, this.contentHeight));
 
             // 家族和亲近用同一种头像小块：关系写在头像上面，姓名写在下面
@@ -1549,7 +1549,7 @@ namespace PersonDetailPlugin
             List<Person> closePersons = p.GetClosePersons().Where(x => x != null).ToList();
             right.Widgets.Add(CreateSectionTitle("亲近", closePersons.Count == 0 ? null : closePersons.Count.ToString(), out _));
             right.Widgets.Add(closePersons.Count == 0
-                ? (Widget)CreateLabel("尚无亲近之人", 14, TextSecondary)
+                ? (Widget)CreateLabel("尚无亲近之人", MyraSkin.FontSizeCaption, TextSecondary)
                 : CreateCloseTiles(closePersons, textWidth));
             page.Widgets.Add(this.CreateColumnViewer(right, columnWidth, this.contentHeight));
             return page;
@@ -1646,8 +1646,8 @@ namespace PersonDetailPlugin
                     Spacing = 0,
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                text.Widgets.Add(CreateLabel(value.Name, 12, TextSecondary));
-                text.Widgets.Add(CreateLabel(GradeNames[grade], 24, GetGradeColor(grade)));
+                text.Widgets.Add(CreateLabel(value.Name, MyraSkin.FontSizeMicro, TextSecondary));
+                text.Widgets.Add(CreateLabel(GradeNames[grade], MyraSkin.FontSizeTitle, GetGradeColor(grade)));
                 content.Widgets.Add(text);
                 Button cell = CreateFlatButton(content, cellWidth, ExperienceCellHeight, new FrameBrush(CardColor, LineColor, false));
                 this.popover.Attach(cell, (panel, popoverWidth) => ShowExperience(panel, value, thresholds, grade));
@@ -1659,25 +1659,25 @@ namespace PersonDetailPlugin
         // 悬停说明：数值、离下一级还差多少、各级门槛
         private static void ShowExperience(VerticalStackPanel panel, Experience value, int[] thresholds, int grade)
         {
-            panel.Widgets.Add(CreateLabel(value.Name + "经验", 12, TextSecondary));
+            panel.Widgets.Add(CreateLabel(value.Name + "经验", MyraSkin.FontSizeCaption, TextSecondary));
             var title = new HorizontalStackPanel
             {
                 Spacing = 10
             };
-            title.Widgets.Add(CreateLabel(GradeNames[grade], 22, GetGradeColor(grade)));
-            Label number = CreateLabel(value.Value.ToString("#,0"), 22, TextPrimary);
+            title.Widgets.Add(CreateLabel(GradeNames[grade], MyraSkin.FontSizeHeading, GetGradeColor(grade)));
+            Label number = CreateLabel(value.Value.ToString("#,0"), MyraSkin.FontSizeHeading, TextPrimary);
             title.Widgets.Add(number);
             panel.Widgets.Add(title);
             panel.Widgets.Add(CreateLabel(grade >= thresholds.Length
                 ? "已达最高级"
-                : "距 " + GradeNames[grade + 1] + " 级还差 " + (thresholds[grade] - value.Value).ToString("#,0"), 13, Gold));
+                : "距 " + GradeNames[grade + 1] + " 级还差 " + (thresholds[grade] - value.Value).ToString("#,0"), MyraSkin.FontSizeCaption, Gold));
             var levels = new List<string>();
             for (int i = 0; i < thresholds.Length; i++)
             {
                 levels.Add(GradeNames[i + 1] + " " + thresholds[i].ToString("#,0"));
             }
             panel.Widgets.Add(CreateDetailHeader("分级门槛", MyraPopover.TextWidth));
-            panel.Widgets.Add(CreateLabel(string.Join(" · ", levels), 13, TextPrimary));
+            panel.Widgets.Add(CreateWrappedLabel(string.Join(" · ", levels), MyraSkin.FontSizeCaption, TextPrimary, MyraPopover.TextWidth));
         }
 
         // 人物头像，细框、不加底色。没有这个人或还没登场时只画一个空的虚线框；已登场的点击打开该人物的详情，叠在本窗口上面
@@ -1721,12 +1721,12 @@ namespace PersonDetailPlugin
             };
             if (relation != null)
             {
-                Label label = CreateLabel(relation, 12, TextSecondary);
+                Label label = CreateLabel(relation, MyraSkin.FontSizeMicro, TextSecondary);
                 label.HorizontalAlignment = HorizontalAlignment.Center;
                 tile.Widgets.Add(label);
             }
             tile.Widgets.Add(CreateRelativePortrait(person, CloseTileWidth));
-            Label name = CreateLabel(shown ? person.Name : person == null ? "无" : "未登场", 13, shown ? TextPrimary : TextMuted);
+            Label name = CreateLabel(shown ? person.Name : person == null ? "无" : "未登场", MyraSkin.FontSizeCaption, shown ? TextPrimary : TextMuted);
             name.HorizontalAlignment = HorizontalAlignment.Center;
             tile.Widgets.Add(name);
             return tile;
@@ -1796,7 +1796,7 @@ namespace PersonDetailPlugin
         // Myra画斜线没有抗锯齿，所以图形先按屏幕像素大小生成一张带抗锯齿的图片再画上去，文字仍然直接画
         private class RadarChart : Widget
         {
-            private const int LabelSpace = 22;
+            private const int LabelSpace = 26;
             private const float FullValue = 100f;
             private const float GridWidth = 1f;
             private const float OutlineWidth = 1.5f;
@@ -1847,7 +1847,7 @@ namespace PersonDetailPlugin
                 context.Draw(this.texture, bounds, null, Color.White, 0f, 0f, TextureFiltering.Linear);
 
                 var center = new Vector2(bounds.X + bounds.Width / 2f, bounds.Y + bounds.Height / 2f);
-                SpriteFontBase font = TextManager.GetFont(12);
+                SpriteFontBase font = TextManager.GetFont(MyraSkin.FontSizeMicro);
                 for (int i = 0; i < this.values.Length; i++)
                 {
                     Vector2 labelSize = font.MeasureString(this.labels[i]);

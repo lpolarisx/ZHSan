@@ -33,8 +33,8 @@ namespace TroopDetailPlugin
         private const int MinDialogWidth = 900;
         private const int MaxDialogWidth = 980;
         // 左栏内容是固定的，再矮就放不下战斗几率表
-        private const int MinDialogHeight = 572;
-        private const int MaxDialogHeight = 610;
+        private const int MinDialogHeight = 584;
+        private const int MaxDialogHeight = 626;
 
         // 底板，与人物详情一致
         private const int DialogPadding = 28;
@@ -52,11 +52,11 @@ namespace TroopDetailPlugin
         private const int SectionGap = 8;
         private const int PageSectionGap = 12;
         // 分区标题：大字标题，后面跟一个小字的说明
-        private const int TitleHeight = 26;
+        private const int TitleHeight = 28;
         private const int ScrollBarWidth = 18;
 
         // 左栏
-        private const int LeftWidth = 280;
+        private const int LeftWidth = 292;
         private const int LeftInnerWidth = LeftWidth - ColumnPadding - ColumnPaddingRight;
         // 头像随弹窗高度变大，剩下的空留在左栏最下面
         private const int MinPortraitSize = 70;
@@ -65,20 +65,20 @@ namespace TroopDetailPlugin
         private const int NameFontSize = 24;
         private const int LongNameFontSize = 20;
         // 攻击、防御两张卡片并排，顶上一条各自颜色的线
-        private const int CoreHeight = 52;
+        private const int CoreHeight = 54;
         private const int CoreSpacing = 10;
         private const int CoreFontSize = 26;
         // 兵力、士气等一行：名称、进度条、数值
-        private const int StatusRowHeight = 20;
-        private const int StatusRowSpacing = 5;
-        private const int StatusLabelWidth = 34;
-        private const int StatusValueWidth = 100;
+        private const int StatusRowHeight = 22;
+        private const int StatusRowSpacing = 4;
+        private const int StatusLabelWidth = 36;
+        private const int StatusValueWidth = 108;
         private const int StatusBarHeight = 6;
         // 疲劳下面的信息一行两项，名称靠左、数值靠右，每项下面一条分隔线
         private const int InfoRowHeight = 24;
         private const int InfoPairGap = 14;
         // 战斗几率表：第一列是类别，后面三列发动、抵抗、致乱
-        private const int ChanceRowHeight = 22;
+        private const int ChanceRowHeight = 23;
         private const int ChanceNameWidth = 44;
         private const int ChanceRowCount = 4;
         // 进度条和下面两列信息之间、两列信息和战斗几率之间的空隙
@@ -91,8 +91,8 @@ namespace TroopDetailPlugin
         // 作战页：保留原版双栏，左列占这么多
         private const float CombatColumnRatio = 0.6f;
         private const int ColumnGap = 20;
-        private const int AbilityCellHeight = 34;
-        private const int AbilityLabelFontSize = 12;
+        private const int AbilityCellHeight = 36;
+        private const int AbilityLabelFontSize = MyraSkin.FontSizeCaption;
         private const int AbilityValueFontSize = 22;
         // 行高里基线以下的部分大约占这么多，用来把不同字号的字对到同一条基线上
         private const float DescentRatio = 0.22f;
@@ -101,13 +101,13 @@ namespace TroopDetailPlugin
         private const int SlotsPerRow = 3;
         private const int SlotPaddingLeft = 8;
         private const int SlotPaddingRight = 6;
-        private const int SlotHeight = 32;
+        private const int SlotHeight = 34;
         private const int SlotSpacing = 6;
         // 随行人物：头像下面写姓名，最多显示4个，多的收在“查看全部”里
         private const int PersonsVisible = 4;
         private const int PersonTileSize = 56;
         private const int PersonNameGap = 4;
-        private const int PersonNameHeight = 16;
+        private const int PersonNameHeight = 18;
         private const int PersonTileHeight = PersonTileSize + PersonNameGap + PersonNameHeight;
         private const int PersonSpacing = 10;
         // 展开全部时最多显示两行，再多就上下滚动
@@ -116,15 +116,15 @@ namespace TroopDetailPlugin
         private const int KindRowPadding = 5;
 
         // 地形行军页
-        private const int TerrainSummaryHeight = 46;
+        private const int TerrainSummaryHeight = 50;
         private const int TerrainSummarySpacing = 8;
-        private const int TerrainGroupHeaderHeight = 24;
+        private const int TerrainGroupHeaderHeight = 28;
         private const int TerrainCardsPerRow = 4;
-        private const int TerrainCardHeight = 68;
+        private const int TerrainCardHeight = 74;
         private const int TerrainCardSpacing = 8;
 
         // 属性与目标页
-        private const int RangeCardHeight = 52;
+        private const int RangeCardHeight = 58;
         private const int RangeCardSpacing = 10;
 
         // 疲劳超过这个数，部队的几率开始下降；到这个上限时降到最低，与Troop.TirednessFactor一致
@@ -277,7 +277,7 @@ namespace TroopDetailPlugin
             {
                 Height = TitleRowHeight
             };
-            Label title = CreateLabel("部队详情", 22, MyraSkin.TextTitle);
+            Label title = CreateLabel("部队详情", MyraSkin.FontSizeTitle, MyraSkin.TextTitle);
             title.HorizontalAlignment = HorizontalAlignment.Center;
             title.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(title);
@@ -311,18 +311,18 @@ namespace TroopDetailPlugin
                 Spacing = 8,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            left.Widgets.Add(CreateLabel(title, 16, TextPrimary));
+            left.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeLead, TextPrimary));
             if (note != null)
             {
-                Label noteLabel = CreateLabel(note, 12, TextSecondary);
+                Label noteLabel = CreateLabel(note, MyraSkin.FontSizeCaption, TextSecondary);
                 noteLabel.VerticalAlignment = VerticalAlignment.Bottom;
                 left.Widgets.Add(noteLabel);
             }
             row.Widgets.Add(left);
             // 放不下时不显示靠右的小字，免得和标题叠在一起
-            if (rightNote != null && MeasureWidth(title, 16) + MeasureWidth(note ?? "", 12) + MeasureWidth(rightNote, 12) + 24 <= width)
+            if (rightNote != null && MeasureWidth(title, MyraSkin.FontSizeLead) + MeasureWidth(note ?? "", MyraSkin.FontSizeCaption) + MeasureWidth(rightNote, MyraSkin.FontSizeMicro) + 24 <= width)
             {
-                Label right = CreateLabel(rightNote, 12, TextMuted);
+                Label right = CreateLabel(rightNote, MyraSkin.FontSizeMicro, TextSecondary);
                 right.HorizontalAlignment = HorizontalAlignment.Right;
                 right.VerticalAlignment = VerticalAlignment.Center;
                 row.Widgets.Add(right);
@@ -448,22 +448,22 @@ namespace TroopDetailPlugin
                 Height = size
             };
             string name = t.DisplayName ?? "";
-            int nameSize = name.Length >= 5 ? LongNameFontSize : NameFontSize;
+            int nameSize = name.Length >= 5 || size < 78 ? LongNameFontSize : NameFontSize;
             Label nameLabel = CreateLabel(name, nameSize, TextPrimary);
             nameLabel.VerticalAlignment = VerticalAlignment.Top;
             text.Widgets.Add(nameLabel);
 
-            // 标签高度是13号字的行高加上下各1像素的内边距
+            // 标签高度是次要字号的行高加上下各1像素的内边距
             int nameHeight = TextManager.GetFont(nameSize).LineHeight;
-            int lineHeight = TextManager.GetFont(13).LineHeight;
+            int lineHeight = TextManager.GetFont(MyraSkin.FontSizeCaption).LineHeight;
             int tagHeight = lineHeight + 2;
             int gap = Math.Max(0, (size - nameHeight - 2 * lineHeight - tagHeight) / 3);
             string title = t.CombatTitleString;
-            Label titleLabel = CreateLabel("称号 " + title, 13, title == "----" ? TextSecondary : Gold);
+            Label titleLabel = CreateLabel("称号 " + title, MyraSkin.FontSizeCaption, title == "----" ? TextSecondary : Gold);
             titleLabel.VerticalAlignment = VerticalAlignment.Top;
             titleLabel.Top = nameHeight + gap;
             text.Widgets.Add(titleLabel);
-            Label factionLabel = CreateLabel("势力 " + t.FactionString, 13, TextSecondary);
+            Label factionLabel = CreateLabel("势力 " + t.FactionString, MyraSkin.FontSizeCaption, TextSecondary);
             factionLabel.VerticalAlignment = VerticalAlignment.Top;
             factionLabel.Top = nameHeight + 2 * gap + lineHeight;
             text.Widgets.Add(factionLabel);
@@ -516,7 +516,7 @@ namespace TroopDetailPlugin
                 Width = width - 22,
                 Height = CoreHeight - 11
             };
-            Label label = CreateLabel(title, 12, TextSecondary);
+            Label label = CreateLabel(title, MyraSkin.FontSizeMicro, TextSecondary);
             label.VerticalAlignment = VerticalAlignment.Top;
             content.Widgets.Add(label);
             Label number = CreateLabel(value.ToString("#,0"), CoreFontSize, color);
@@ -568,8 +568,8 @@ namespace TroopDetailPlugin
                 bool isSub = item.Kind == Troop.CombatStatBreakdownRowKind.SubItem;
 
                 string labelText = isSub ? $"· {item.Label}" : item.Label;
-                int fontSize = isSub ? 11 : 12;
-                Color labelColor = isSection ? Gold : (isSub ? TextMuted : TextSecondary);
+                int fontSize = isSub ? MyraSkin.FontSizeMicro : MyraSkin.FontSizeCaption;
+                Color labelColor = isSection ? Gold : (isSub ? TextSecondary : TextPrimary);
 
                 Label lbl = CreateLabel(labelText, fontSize, labelColor);
                 lbl.VerticalAlignment = VerticalAlignment.Center;
@@ -595,7 +595,7 @@ namespace TroopDetailPlugin
             }
 
             panel.Widgets.Add(CreateDivider(DividerColor));
-            panel.Widgets.Add(CreateWrappedLabel("说明：伤害按 (攻击÷防御)^0.62 计算，防御基数天然约为攻击的 10 倍。", 11, TextMuted, width));
+            panel.Widgets.Add(CreateWrappedLabel("说明：伤害按 (攻击÷防御)^0.62 计算，防御基数天然约为攻击的 10 倍。", MyraSkin.FontSizeMicro, TextSecondary, width));
         }
 
         private static Widget CreateStatusRow(string title, string value, int current, int max, Color barColor)
@@ -605,7 +605,7 @@ namespace TroopDetailPlugin
                 Height = StatusRowHeight,
                 Spacing = 8
             };
-            Label label = CreateLabel(title, 13, TextSecondary);
+            Label label = CreateLabel(title, MyraSkin.FontSizeCaption, TextSecondary);
             label.Width = StatusLabelWidth;
             label.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(label);
@@ -616,7 +616,7 @@ namespace TroopDetailPlugin
             {
                 Width = StatusValueWidth
             };
-            Label number = CreateLabel(value, 14, TextPrimary);
+            Label number = CreateLabel(value, MyraSkin.FontSizeCaption, TextPrimary);
             number.HorizontalAlignment = HorizontalAlignment.Right;
             number.VerticalAlignment = VerticalAlignment.Center;
             valueHolder.Widgets.Add(number);
@@ -659,10 +659,10 @@ namespace TroopDetailPlugin
                 Width = width,
                 Height = InfoRowHeight
             };
-            Label label = CreateLabel(title, 13, TextSecondary);
+            Label label = CreateLabel(title, MyraSkin.FontSizeCaption, TextSecondary);
             label.VerticalAlignment = VerticalAlignment.Center;
             cell.Widgets.Add(label);
-            Label text = CreateLabel(value, 14, valueColor);
+            Label text = CreateLabel(value, MyraSkin.FontSizeCaption, valueColor);
             text.HorizontalAlignment = HorizontalAlignment.Right;
             text.VerticalAlignment = VerticalAlignment.Center;
             cell.Widgets.Add(text);
@@ -682,10 +682,10 @@ namespace TroopDetailPlugin
                 Width = width,
                 Height = InfoRowHeight
             };
-            Label label = CreateLabel(title, 13, TextSecondary);
+            Label label = CreateLabel(title, MyraSkin.FontSizeCaption, TextSecondary);
             label.VerticalAlignment = VerticalAlignment.Center;
             cell.Widgets.Add(label);
-            Label linkLabel = CreateLabel(value + " ›", 14, Gold);
+            Label linkLabel = CreateLabel(value + " ›", MyraSkin.FontSizeCaption, Gold);
             linkLabel.VerticalAlignment = VerticalAlignment.Center;
             var button = new Button
             {
@@ -728,7 +728,7 @@ namespace TroopDetailPlugin
                 Height = ChanceRowHeight
             };
             var cells = new HorizontalStackPanel();
-            Label nameLabel = CreateLabel(name, 13, TextSecondary);
+            Label nameLabel = CreateLabel(name, MyraSkin.FontSizeCaption, TextSecondary);
             nameLabel.Width = ChanceNameWidth;
             nameLabel.VerticalAlignment = VerticalAlignment.Center;
             cells.Widgets.Add(nameLabel);
@@ -741,17 +741,17 @@ namespace TroopDetailPlugin
                 Label label;
                 if (headers != null)
                 {
-                    label = CreateLabel(headers[i], 12, TextSecondary);
+                    label = CreateLabel(headers[i], MyraSkin.FontSizeMicro, TextSecondary);
                 }
                 else if (values[i] == null)
                 {
                     // 隶变字库里没有长横线，用普通减号
-                    label = CreateLabel("-", 15, TextMuted);
+                    label = CreateLabel("-", MyraSkin.FontSizeBody, TextMuted);
                 }
                 else
                 {
                     int value = values[i].Value;
-                    label = CreateLabel(value.ToString(), 15, value < 0 ? Hostile : value == 0 ? TextMuted : TextPrimary);
+                    label = CreateLabel(value.ToString(), MyraSkin.FontSizeBody, value < 0 ? Hostile : value == 0 ? TextMuted : TextPrimary);
                 }
                 label.HorizontalAlignment = HorizontalAlignment.Center;
                 label.VerticalAlignment = VerticalAlignment.Center;
@@ -816,9 +816,9 @@ namespace TroopDetailPlugin
 
         private Button CreateTabButton(Tab tab)
         {
-            SpriteFontBase font = TextManager.GetFont(17);
+            SpriteFontBase font = TextManager.GetFont(MyraSkin.FontSizePrimary);
             int width = (int)Math.Ceiling(font.MeasureString(tab.Title).X) + 28;
-            tab.Label = CreateLabel(tab.Title, 17, TextSecondary);
+            tab.Label = CreateLabel(tab.Title, MyraSkin.FontSizePrimary, TextSecondary);
             tab.Label.HorizontalAlignment = HorizontalAlignment.Center;
             tab.Label.VerticalAlignment = VerticalAlignment.Center;
             tab.Line = new Panel
@@ -1066,7 +1066,7 @@ namespace TroopDetailPlugin
             {
                 Renderable = new DiplomacyDialog.PortraitImage(person, PortraitSize.Medium, PersonTileSize - 2, PersonTileSize - 2)
             });
-            Label name = CreateLabel(person.Name, 12, TextPrimary);
+            Label name = CreateLabel(person.Name, MyraSkin.FontSizeMicro, TextPrimary);
             Button button = CreateTileButton(frame, name);
             button.MouseEntered += (sender, args) =>
             {
@@ -1091,11 +1091,11 @@ namespace TroopDetailPlugin
                 Height = PersonTileSize,
                 Background = new FrameBrush(Color.Transparent, GoldDim, true)
             };
-            Label label = CreateLabel(text, text.StartsWith("+") ? 20 : 14, Gold);
+            Label label = CreateLabel(text, text.StartsWith("+") ? MyraSkin.FontSizeSection : MyraSkin.FontSizeCaption, Gold);
             label.HorizontalAlignment = HorizontalAlignment.Center;
             label.VerticalAlignment = VerticalAlignment.Center;
             frame.Widgets.Add(label);
-            Label name = CreateLabel(caption ?? "", 12, TextSecondary);
+            Label name = CreateLabel(caption ?? "", MyraSkin.FontSizeMicro, TextSecondary);
             Button button = CreateTileButton(frame, name);
             button.MouseEntered += (sender, args) => frame.Background = new FrameBrush(Gold * 0.12f, Gold, true);
             button.MouseLeft += (sender, args) => frame.Background = new FrameBrush(Color.Transparent, GoldDim, true);
@@ -1152,7 +1152,7 @@ namespace TroopDetailPlugin
             };
             if (items.Count == 0)
             {
-                rows.Widgets.Add(CreateLabel("无", 13, TextSecondary));
+                rows.Widgets.Add(CreateLabel("无", MyraSkin.FontSizeCaption, TextSecondary));
                 return rows;
             }
             int perRow = SlotsPerRow;
@@ -1171,16 +1171,16 @@ namespace TroopDetailPlugin
                 Slot slot = toSlot(item);
                 bool bright = slot.Castable || slot.Current;
                 var content = new Panel();
-                Label name = CreateLabel(slot.Name, 13, bright ? TextPrimary : TextMuted);
+                Label name = CreateLabel(slot.Name, MyraSkin.FontSizeCaption, bright ? TextPrimary : TextMuted);
                 name.VerticalAlignment = VerticalAlignment.Center;
                 content.Widgets.Add(name);
                 // 名称长、格子放不下时只写战意的数
                 string costText = "战意 " + slot.Cost;
-                if (MeasureWidth(slot.Name, 13) + MeasureWidth(costText, 11) + 6 > slotWidth - SlotPaddingLeft - SlotPaddingRight)
+                if (MeasureWidth(slot.Name, MyraSkin.FontSizeCaption) + MeasureWidth(costText, MyraSkin.FontSizeMicro) + 6 > slotWidth - SlotPaddingLeft - SlotPaddingRight)
                 {
                     costText = slot.Cost.ToString();
                 }
-                Label cost = CreateLabel(costText, 11, bright ? MyraSkin.TextTitle : TextMuted);
+                Label cost = CreateLabel(costText, MyraSkin.FontSizeMicro, bright ? MyraSkin.TextTitle : TextMuted);
                 cost.HorizontalAlignment = HorizontalAlignment.Right;
                 cost.VerticalAlignment = VerticalAlignment.Center;
                 content.Widgets.Add(cost);
@@ -1214,7 +1214,7 @@ namespace TroopDetailPlugin
             this.AddCastState(panel, cost, method.IsCastable(this.troop), this.troop.CurrentCombatMethod == method);
             if (!string.IsNullOrWhiteSpace(method.Description))
             {
-                panel.Widgets.Add(CreateWrappedLabel(method.Description, 13, TextSecondary, width));
+                panel.Widgets.Add(CreateWrappedLabel(method.Description, MyraSkin.FontSizeBody, TextSecondary, width));
             }
             AddInfluences(panel, method.Influences, width);
             AddConditions(panel, "发动条件", method.CastConditions.Select(x => Check(x, x.CheckCondition(this.troop))), width);
@@ -1224,7 +1224,7 @@ namespace TroopDetailPlugin
         {
             AddPopoverHeader(panel, stunt.Name, "特技 · 战意 " + stunt.Combativity, width);
             this.AddCastState(panel, stunt.Combativity, stunt.IsCastable(this.troop), this.troop.CurrentStunt == stunt);
-            panel.Widgets.Add(CreateLabel("持续 " + stunt.Period * Session.Parameters.DayInTurn + " 天", 13, TextSecondary));
+            panel.Widgets.Add(CreateLabel("持续 " + stunt.Period * Session.Parameters.DayInTurn + " 天", MyraSkin.FontSizeCaption, TextSecondary));
             AddInfluences(panel, stunt.Influences.Values, width);
             AddConditions(panel, "使用条件", stunt.CastConditions.Select(x => Check(x, x.CheckCondition(this.troop))), width);
         }
@@ -1236,10 +1236,10 @@ namespace TroopDetailPlugin
             {
                 Width = width
             };
-            Label nameLabel = CreateLabel(name, 18, TextPrimary);
+            Label nameLabel = CreateLabel(name, MyraSkin.FontSizeLead, TextPrimary);
             nameLabel.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(nameLabel);
-            Label noteLabel = CreateLabel(note, 12, Gold);
+            Label noteLabel = CreateLabel(note, MyraSkin.FontSizeCaption, Gold);
             noteLabel.HorizontalAlignment = HorizontalAlignment.Right;
             noteLabel.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(noteLabel);
@@ -1271,7 +1271,7 @@ namespace TroopDetailPlugin
                 state = "可发动";
                 color = Green;
             }
-            panel.Widgets.Add(CreateLabel(state, 12, color));
+            panel.Widgets.Add(CreateLabel(state, MyraSkin.FontSizeCaption, color));
         }
 
         // 右列：兵种特性，标题后面写兵种和兵种类型，下面一条一条的特性，内容多时滚动
@@ -1298,7 +1298,7 @@ namespace TroopDetailPlugin
             List<InfluenceSection> sections = SplitInfluenceSections(kind.Influences);
             if (sections.Count == 0)
             {
-                panel.Widgets.Add(CreateLabel("无", 13, TextSecondary));
+                panel.Widgets.Add(CreateLabel("无", MyraSkin.FontSizeCaption, TextSecondary));
                 return panel;
             }
             bool grouped = sections.Any(x => x.Restriction != null);
@@ -1311,7 +1311,7 @@ namespace TroopDetailPlugin
                     {
                         panel.Widgets.Add(CreateSpacer(8));
                     }
-                    panel.Widgets.Add(CreateWrappedLabel(GetSectionTitle(sections[i]), 12, CaptionColor, width));
+                    panel.Widgets.Add(CreateWrappedLabel(GetSectionTitle(sections[i]), MyraSkin.FontSizeCaption, CaptionColor, width));
                 }
                 foreach (Influence influence in sections[i].Effects)
                 {
@@ -1333,10 +1333,10 @@ namespace TroopDetailPlugin
             int valueWidth = 0;
             if (value != null)
             {
-                Label valueLabel = CreateLabel(value, 15, Gold);
+                Label valueLabel = CreateLabel(value, MyraSkin.FontSizeBody, Gold);
                 valueLabel.HorizontalAlignment = HorizontalAlignment.Right;
                 valueLabel.VerticalAlignment = VerticalAlignment.Center;
-                valueWidth = MeasureWidth(value, 15) + 8;
+                valueWidth = MeasureWidth(value, MyraSkin.FontSizeBody) + 8;
                 row.Widgets.Add(valueLabel);
             }
             int textWidth = Math.Max(40, width - valueWidth);
@@ -1346,10 +1346,10 @@ namespace TroopDetailPlugin
                 Spacing = 2,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            left.Widgets.Add(CreateWrappedLabel(HighlightEffect(influence.Name, TextPrimary), 14, TextPrimary, textWidth));
+            left.Widgets.Add(CreateWrappedLabel(HighlightEffect(influence.Name, TextPrimary), MyraSkin.FontSizeBody, TextPrimary, textWidth));
             if (hasDesc)
             {
-                left.Widgets.Add(CreateWrappedLabel(HighlightEffect(descText, TextSecondary), 12, TextSecondary, textWidth));
+                left.Widgets.Add(CreateWrappedLabel(HighlightEffect(descText, TextSecondary), MyraSkin.FontSizeCaption, TextSecondary, textWidth));
             }
             row.Widgets.Add(left);
 
@@ -1432,10 +1432,10 @@ namespace TroopDetailPlugin
                     Spacing = 8,
                     Height = TerrainGroupHeaderHeight
                 };
-                Label titleLabel = CreateLabel(title, 14, color);
+                Label titleLabel = CreateLabel(title, MyraSkin.FontSizeBody, color);
                 titleLabel.VerticalAlignment = VerticalAlignment.Center;
                 header.Widgets.Add(titleLabel);
-                Label noteLabel = CreateLabel(note, 12, TextSecondary);
+                Label noteLabel = CreateLabel(note, MyraSkin.FontSizeMicro, TextSecondary);
                 noteLabel.VerticalAlignment = VerticalAlignment.Center;
                 header.Widgets.Add(noteLabel);
                 content.Widgets.Add(header);
@@ -1443,7 +1443,7 @@ namespace TroopDetailPlugin
                 content.Widgets.Add(CreateSpacer(8));
             }
 
-            content.Widgets.Add(CreateWrappedLabel("乘数影响战力；适性越小消耗行动力越少，大于行动力则无法进入。", 12, TextMuted, width));
+            content.Widgets.Add(CreateWrappedLabel("乘数影响战力；适性越小消耗行动力越少，大于行动力则无法进入。", MyraSkin.FontSizeCaption, TextSecondary, width));
             return this.CreateViewer(content, this.rightInnerWidth, this.contentHeight);
         }
 
@@ -1464,7 +1464,7 @@ namespace TroopDetailPlugin
                     Padding = new Thickness(6, 0, 6, 0),
                     Background = new FrameBrush(DeepCardColor, DividerColor, false)
                 };
-                card.Widgets.Add(CreateCellContent(items[i].Title, items[i].Value, 16, items[i].Color));
+                card.Widgets.Add(CreateCellContent(items[i].Title, items[i].Value, MyraSkin.FontSizePrimary, items[i].Color));
                 row.Widgets.Add(card);
             }
             return row;
@@ -1537,16 +1537,16 @@ namespace TroopDetailPlugin
                 VerticalAlignment = VerticalAlignment.Center
             };
             string nameText = terrain.IsCurrent ? terrain.Name + " · 当前" : terrain.Name;
-            Label name = CreateLabel(nameText, 13, terrain.IsCurrent ? Gold : TextPrimary);
+            Label name = CreateLabel(nameText, MyraSkin.FontSizeCaption, terrain.IsCurrent ? Gold : TextPrimary);
             name.HorizontalAlignment = HorizontalAlignment.Center;
             inner.Widgets.Add(name);
 
-            Label rate = CreateLabel("×" + FormatRate(terrain.Rate), 20, rateColor);
+            Label rate = CreateLabel("×" + FormatRate(terrain.Rate), MyraSkin.FontSizeSection, rateColor);
             rate.HorizontalAlignment = HorizontalAlignment.Center;
             inner.Widgets.Add(rate);
 
             string adaptText = terrain.Blocked ? "适性 " + terrain.Adaptability + " · 不可" : "适性 " + terrain.Adaptability;
-            Label adapt = CreateLabel(adaptText, 12, terrain.Blocked ? Hostile : TextSecondary);
+            Label adapt = CreateLabel(adaptText, MyraSkin.FontSizeMicro, terrain.Blocked ? Hostile : TextSecondary);
             adapt.HorizontalAlignment = HorizontalAlignment.Center;
             inner.Widgets.Add(adapt);
 
@@ -1653,15 +1653,15 @@ namespace TroopDetailPlugin
                 Padding = new Thickness(12, 7, 10, 6),
                 Background = new AccentBrush(DeepCardColor, DividerColor, accent)
             };
-            Label label = CreateLabel(title, 12, TextSecondary);
+            Label label = CreateLabel(title, MyraSkin.FontSizeMicro, TextSecondary);
             label.VerticalAlignment = VerticalAlignment.Top;
             card.Widgets.Add(label);
 
-            Label value = CreateLabel(radius + " 格", 20, TextPrimary);
+            Label value = CreateLabel(radius + " 格", MyraSkin.FontSizeSection, TextPrimary);
             value.VerticalAlignment = VerticalAlignment.Bottom;
             card.Widgets.Add(value);
 
-            Label obliqueLabel = CreateLabel("斜向 " + (oblique ? "○" : "×"), 12, oblique ? Green : TextMuted);
+            Label obliqueLabel = CreateLabel("斜向 " + (oblique ? "○" : "×"), MyraSkin.FontSizeMicro, oblique ? Green : TextSecondary);
             obliqueLabel.HorizontalAlignment = HorizontalAlignment.Right;
             obliqueLabel.VerticalAlignment = VerticalAlignment.Bottom;
             card.Widgets.Add(obliqueLabel);

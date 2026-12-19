@@ -521,8 +521,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var columns = new[]
             {
                 new InfoColumn<YearTableEntry>("日期", 130, x => x.Date.ToString(), x => x.Date.Year * 360 + x.Date.PassedDays),
-                new InfoColumn<YearTableEntry>("势力", 150, (x, width) => CreateWrappedLabel(GetYearTableFactions(x), 15, MyraSkin.TextPrimary, width), GetYearTableFactions),
-                new InfoColumn<YearTableEntry>("内容", YearTableContentWidth, (x, width) => CreateWrappedLabel(HighlightEventText(x.Content, MyraSkin.TextPrimary), 15, MyraSkin.TextPrimary, width))
+                new InfoColumn<YearTableEntry>("势力", 150, (x, width) => CreateWrappedLabel(GetYearTableFactions(x), MyraSkin.FontSizeBody, MyraSkin.TextPrimary, width), GetYearTableFactions),
+                new InfoColumn<YearTableEntry>("内容", YearTableContentWidth, (x, width) => CreateWrappedLabel(HighlightEventText(x.Content, MyraSkin.TextPrimary), MyraSkin.FontSizeBody, MyraSkin.TextPrimary, width))
             };
             // 年表条目没有详情，行不能点开
             InfoListDialog<YearTableEntry>.Show(title, entries, columns, null, null);
@@ -560,13 +560,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Width = width,
                 Height = GridRowHeight
             };
-            var label = CreateLabel(name, 14, MyraSkin.TextSecondary);
+            var label = CreateLabel(name, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
             label.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(label);
             Widget right;
             if (value == null)
             {
-                right = CreateLabel("----", 15, MyraSkin.TextPrimary);
+                right = CreateLabel("----", MyraSkin.FontSizeBody, MyraSkin.TextPrimary);
             }
             else
             {
@@ -585,7 +585,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             panel.Widgets.Add(CreateDetailHeader("城池 · " + list.Count, width));
             if (list.Count == 0)
             {
-                panel.Widgets.Add(CreateLabel("无", 14, MyraSkin.TextSecondary));
+                panel.Widgets.Add(CreateLabel("无", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             AddFlow(panel, list.Select(a => CreateLink(a.Name, () => ArchitectureDetailDialog.Show(a))), width);
@@ -598,7 +598,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             panel.Widgets.Add(CreateDetailHeader(title + " · " + list.Count, width));
             if (list.Count == 0)
             {
-                panel.Widgets.Add(CreateLabel("无", 14, MyraSkin.TextSecondary));
+                panel.Widgets.Add(CreateLabel("无", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             AddFlow(panel, list.Select(p => CreateLink(p.Name, () => PersonDetailDialog.Show(p, false))), width);

@@ -344,7 +344,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             content.Widgets.Add(new Label
             {
                 Text = person.Name,
-                Font = this.Font(14),
+                Font = this.Font(MyraSkin.FontSizeCaption),
                 TextColor = MyraSkin.TextPrimary,
                 HorizontalAlignment = HorizontalAlignment.Center
             });
@@ -419,13 +419,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Spacing = this.Scaled(4),
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                info.Widgets.Add(this.CreateScaledLabel(person.Name, 18, MyraSkin.TextPrimary));
-                info.Widgets.Add(this.CreateScaledLabel("武力 " + person.NormalStrength, 14, MyraSkin.TextSecondary));
+                info.Widgets.Add(this.CreateScaledLabel(person.Name, MyraSkin.FontSizeLead, MyraSkin.TextPrimary));
+                info.Widgets.Add(this.CreateScaledLabel("武力 " + person.NormalStrength, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 if (i == 0 && !this.rolling)
                 {
                     var tag = (Panel)CreateTag("主将", MyraSkin.TextHighlight);
                     tag.Padding = new Thickness(this.Scaled(8), this.Scaled(1), this.Scaled(8), this.Scaled(1));
-                    ((Label)tag.Widgets[0]).Font = this.Font(13);
+                    ((Label)tag.Widgets[0]).Font = this.Font(MyraSkin.FontSizeCaption);
                     info.Widgets.Add(tag);
                 }
                 row.Widgets.Add(info);

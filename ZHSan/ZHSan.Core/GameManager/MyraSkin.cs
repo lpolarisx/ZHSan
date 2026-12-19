@@ -50,6 +50,49 @@ namespace GameManager
         // 与按钮图的原始高度一致，纵向不用拉伸，花纹最清楚
         public const int ButtonHeight = 30;
 
+        // Myra 界面统一字号阶梯（游戏字体为方正隶变，汉字实际可见高度约占字号的 65%，
+        // 过小字号容易发虚难辨；下限对齐原版顶栏/日志的 15px，正文衔接原版弹窗，标题与原版一致）
+
+        /// <summary>
+        /// 极紧凑角标、双行小格的最低可读底线（全 Myra 界面不再低于此字号）
+        /// </summary>
+        public const int FontSizeMicro = 14;
+
+        /// <summary>
+        /// 次要信息、字段标签、注释、计数、表头、条件条目（对齐原版最小常驻字号 15px）
+        /// </summary>
+        public const int FontSizeCaption = 15;
+
+        /// <summary>
+        /// 常规正文、浮层说明、效果描述、按钮文字
+        /// </summary>
+        public const int FontSizeBody = 16;
+
+        /// <summary>
+        /// 重点内容、列表主项、页签文字、卡片主名称
+        /// </summary>
+        public const int FontSizePrimary = 17;
+
+        /// <summary>
+        /// 次级标题、较强强调正文（如小弹窗正文、副标题）
+        /// </summary>
+        public const int FontSizeLead = 18;
+
+        /// <summary>
+        /// 分区标题、重要数值
+        /// </summary>
+        public const int FontSizeSection = 20;
+
+        /// <summary>
+        /// 中型弹窗标题、卡片大数值
+        /// </summary>
+        public const int FontSizeHeading = 22;
+
+        /// <summary>
+        /// 标准窗口主标题（对齐原版对话框标题 24-27px，适配底板标题栏高度 41px）
+        /// </summary>
+        public const int FontSizeTitle = 24;
+
         // 文字配色：降低饱和度，避免纯白和荧光色，接近古典策略游戏的氛围
 
         /// <summary>
@@ -206,7 +249,7 @@ namespace GameManager
             label = new Label
             {
                 Text = text,
-                Font = TextManager.GetFont(16),
+                Font = TextManager.GetFont(FontSizeBody),
                 TextColor = TextPrimary,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center

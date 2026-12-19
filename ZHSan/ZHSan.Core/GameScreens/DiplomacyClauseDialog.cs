@@ -229,7 +229,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             dialog.Widgets.Add(new Label
             {
                 Text = title,
-                Font = TextManager.GetFont(22),
+                Font = TextManager.GetFont(MyraSkin.FontSizeTitle),
                 TextColor = MyraSkin.TextTitle,
                 HorizontalAlignment = HorizontalAlignment.Center
             });
@@ -267,7 +267,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         list.Widgets.Add(CreateSpacer(4));
                     }
                     currentCategory = entry.Category;
-                    list.Widgets.Add(CreateLabel(currentCategory, 14, MyraSkin.TextTitle));
+                    list.Widgets.Add(CreateLabel(currentCategory, MyraSkin.FontSizeCaption, MyraSkin.TextTitle));
                 }
 
                 var rowContent = new Panel
@@ -277,14 +277,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     HorizontalAlignment = HorizontalAlignment.Left,
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                var nameLabel = CreateLabel(entry.Name, 16, MyraSkin.TextPrimary);
+                var nameLabel = CreateLabel(entry.Name, MyraSkin.FontSizeBody, MyraSkin.TextPrimary);
                 nameLabel.VerticalAlignment = VerticalAlignment.Center;
                 rowContent.Widgets.Add(nameLabel);
 
                 var tagLabel = new Label
                 {
                     Text = "",
-                    Font = TextManager.GetFont(12),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeMicro),
                     TextColor = MyraSkin.TextHighlight,
                     HorizontalAlignment = HorizontalAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Center
@@ -364,7 +364,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.footerStatusLabel = new Label
             {
                 Text = "",
-                Font = TextManager.GetFont(14),
+                Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                 TextColor = MyraSkin.TextSecondary,
                 Width = ContentWidth - 3 * ButtonWidth - 32,
                 Wrap = true,
@@ -435,22 +435,22 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var entry = this.entries.First(e => e.Type == this.selectedType);
 
             // 标题 + 分割线
-            this.detailContent.Widgets.Add(CreateLabel(entry.Name, 20, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(entry.Name, MyraSkin.FontSizeSection, MyraSkin.TextTitle));
             this.detailContent.Widgets.Add(CreateThinLine());
 
             // 说明文字
-            this.detailContent.Widgets.Add(CreateWrappedLabel(this.GetDescription(this.selectedType), 15, MyraSkin.TextPrimary, DetailInnerWidth));
+            this.detailContent.Widgets.Add(CreateWrappedLabel(this.GetDescription(this.selectedType), MyraSkin.FontSizeBody, MyraSkin.TextPrimary, DetailInnerWidth));
 
             // 专属配置控件区
             this.BuildConfigSection(this.selectedType);
 
             // 签订条件区（对照参考图1）
             this.detailContent.Widgets.Add(CreateThinLine());
-            this.detailContent.Widgets.Add(CreateLabel("签订条件", 15, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel("签订条件", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             var conditions = this.GetConditions(this.selectedType);
             if (conditions.Count == 0)
             {
-                this.detailContent.Widgets.Add(CreateLabel("无特殊前提条件", 14, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel("无特殊前提条件", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             }
             else
             {
@@ -458,10 +458,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 {
                     var condRow = new HorizontalStackPanel { Spacing = 6 };
                     Color markColor = cond.Satisfied ? MyraSkin.TextFriendly : MyraSkin.TextHostile;
-                    var mark = CreateLabel(cond.Satisfied ? "√" : "×", 14, markColor);
-                    mark.Width = 14;
+                    var mark = CreateLabel(cond.Satisfied ? "√" : "×", MyraSkin.FontSizeBody, markColor);
+                    mark.Width = 16;
                     condRow.Widgets.Add(mark);
-                    condRow.Widgets.Add(CreateWrappedLabel(cond.Text, 14, cond.Satisfied ? MyraSkin.TextPrimary : MyraSkin.TextSecondary, DetailInnerWidth - 22));
+                    condRow.Widgets.Add(CreateWrappedLabel(cond.Text, MyraSkin.FontSizeCaption, cond.Satisfied ? MyraSkin.TextPrimary : MyraSkin.TextSecondary, DetailInnerWidth - 24));
                     this.detailContent.Widgets.Add(condRow);
                 }
             }
@@ -612,7 +612,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private void AddRadioOptions(string title, (int Value, string Label)[] options, int current, Action<int> onPick, Func<int, bool> isOptionEnabled = null)
         {
-            this.detailContent.Widgets.Add(CreateLabel(title, 15, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             var list = new VerticalStackPanel { Spacing = 6 };
             foreach (var (value, text) in options)
             {
@@ -653,8 +653,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private void AddAmountConfig(string header, int maxStock, int step, string stockTitle)
         {
-            this.detailContent.Widgets.Add(CreateLabel(header, 15, MyraSkin.TextTitle));
-            this.detailContent.Widgets.Add(CreateLabel($"{stockTitle}：{maxStock:N0}", 14, MyraSkin.TextSecondary));
+            this.detailContent.Widgets.Add(CreateLabel(header, MyraSkin.FontSizeBody, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel($"{stockTitle}：{maxStock:N0}", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
 
             int clamped = Math.Clamp(this.tempAmount, 0, Math.Max(0, maxStock));
             this.tempAmount = clamped;
@@ -733,7 +733,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private void AddTributeConfig(bool giving)
         {
-            this.detailContent.Widgets.Add(CreateLabel("每月贡赋资金", 15, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel("每月贡赋资金", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             var amtRow = new HorizontalStackPanel { Spacing = 8 };
             foreach (int amt in DiplomacyDeal.TributeAmountOptions)
             {
@@ -765,10 +765,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private void AddArchitectureChecklist(bool giving)
         {
             List<Architecture> candidates = giving ? this.deal.GetGivableArchitectures() : this.deal.GetRequestableArchitectures();
-            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择割让的接壤城池（可多选）" : "选择索要的接壤城池（可多选）", 15, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择割让的接壤城池（可多选）" : "选择索要的接壤城池（可多选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             if (candidates.Count == 0)
             {
-                this.detailContent.Widgets.Add(CreateLabel(giving ? "没有可割让的接壤城池（都城与发起城不可割让）。" : "对方没有与我方接壤的非都城城池。", 14, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel(giving ? "没有可割让的接壤城池（都城与发起城不可割让）。" : "对方没有与我方接壤的非都城城池。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             foreach (var arch in candidates)
@@ -792,10 +792,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             List<Captive> candidates = giving
                 ? DiplomacyTreatyHelper.GetCaptivesHeldBy(this.deal.Source, this.deal.Target)
                 : DiplomacyTreatyHelper.GetCaptivesHeldBy(this.deal.Target, this.deal.Source);
-            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择释放的对方俘虏（可多选）" : "选择赎还的我方俘虏（可多选）", 15, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择释放的对方俘虏（可多选）" : "选择赎还的我方俘虏（可多选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             if (candidates.Count == 0)
             {
-                this.detailContent.Widgets.Add(CreateLabel(giving ? "我方目前未关押该势力的俘虏。" : "对方目前未关押我方的俘虏。", 14, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel(giving ? "我方目前未关押该势力的俘虏。" : "对方目前未关押我方的俘虏。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             foreach (var c in candidates)
@@ -815,10 +815,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private void AddTreasureChecklist(bool giving)
         {
             List<Treasure> candidates = DiplomacyTreatyHelper.GetTradableTreasures(giving ? this.deal.Source : this.deal.Target);
-            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择君主名宝赠予对方（可多选）" : "选择索取对方君主的名宝（可多选）", 15, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择君主名宝赠予对方（可多选）" : "选择索取对方君主的名宝（可多选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             if (candidates.Count == 0)
             {
-                this.detailContent.Widgets.Add(CreateLabel(giving ? "我方君主目前没有可赠予的名宝。" : "对方君主目前没有持有可索取的名宝。", 14, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel(giving ? "我方君主目前没有可赠予的名宝。" : "对方君主目前没有持有可索取的名宝。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             foreach (var t in candidates)
@@ -844,10 +844,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             Faction owner = giving ? this.deal.Source : this.deal.Target;
             List<Person> candidates = DiplomacyTreatyHelper.GetEligibleHostageCandidates(owner).Take(16).ToList();
-            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择派往对方为质的武将（单选）" : "选择要求对方入质的武将（单选）", 15, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择派往对方为质的武将（单选）" : "选择要求对方入质的武将（单选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             if (candidates.Count == 0)
             {
-                this.detailContent.Widgets.Add(CreateLabel("没有符合条件的在任武将可作为质子。", 14, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel("没有符合条件的在任武将可作为质子。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             foreach (var p in candidates)
@@ -866,10 +866,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private void AddTargetFactionSelector(string title, List<Faction> candidates)
         {
-            this.detailContent.Widgets.Add(CreateLabel(title, 15, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             if (candidates.Count == 0)
             {
-                this.detailContent.Widgets.Add(CreateLabel("当前没有符合条件的第三方目标势力。", 14, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel("当前没有符合条件的第三方目标势力。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             foreach (var f in candidates)
@@ -910,7 +910,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (this.tempUseSpecificMarriage && canPickPair)
             {
-                this.detailContent.Widgets.Add(CreateLabel("我方联姻人物", 14, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel("我方联姻人物", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 foreach (var p in srcCandidates)
                 {
                     Person captured = p;
@@ -920,7 +920,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         this.RebuildDetail();
                     }));
                 }
-                this.detailContent.Widgets.Add(CreateLabel("对方联姻人物", 14, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel("对方联姻人物", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 foreach (var p in dstCandidates)
                 {
                     Person captured = p;
@@ -944,9 +944,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             inner.Widgets.Add(MyraSkin.CreateCheckBoxIcon(selected, true));
 
-            var textCol = new VerticalStackPanel { Spacing = 1 };
-            textCol.Widgets.Add(CreateLabel(title, 15, selected ? MyraSkin.TextHighlight : MyraSkin.TextPrimary));
-            textCol.Widgets.Add(CreateLabel(sub, 12, MyraSkin.TextSecondary));
+            var textCol = new VerticalStackPanel { Spacing = 2 };
+            textCol.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeBody, selected ? MyraSkin.TextHighlight : MyraSkin.TextPrimary));
+            textCol.Widgets.Add(CreateLabel(sub, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary));
             inner.Widgets.Add(textCol);
 
             IBrush bg = selected
@@ -974,7 +974,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Padding = new Thickness(10, 8, 10, 8),
                 Background = new FrameBrush(new Color(18, 28, 36), SubtleBorder, false)
             };
-            box.Widgets.Add(CreateWrappedLabel(text, 13, color, DetailInnerWidth - 20));
+            box.Widgets.Add(CreateWrappedLabel(text, MyraSkin.FontSizeCaption, color, DetailInnerWidth - 20));
             return box;
         }
 
@@ -1024,13 +1024,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Content = new Label
                 {
                     Text = text,
-                    Font = TextManager.GetFont(13),
+                    Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                     TextColor = !enabled ? MyraSkin.TextDisabled : selected ? MyraSkin.TextHighlight : MyraSkin.TextPrimary,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 },
                 Padding = new Thickness(10, 4, 10, 4),
-                Height = 26,
+                Height = 28,
                 Enabled = enabled,
                 Background = bg,
                 FocusedBackground = bg,

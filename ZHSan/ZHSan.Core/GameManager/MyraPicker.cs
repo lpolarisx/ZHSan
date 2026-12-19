@@ -35,8 +35,8 @@ namespace GameManager
     {
         private const int DialogPadding = 28;
         private const int CellSpacing = 8;
-        private const int MarkWidth = 20;
-        private const int RowHeight = 28;
+        private const int MarkWidth = 22;
+        private const int RowHeight = 32;
         private const int RowSpacing = 2;
         private const int MaxListHeight = 320;
         private const int ButtonWidth = 90;
@@ -109,10 +109,10 @@ namespace GameManager
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = MyraSkin.PanelBackground
             };
-            panel.Widgets.Add(CreateLabel(title, 20, MyraSkin.TextTitle, TextHorizontalAlignment.Center, contentWidth));
-            panel.Widgets.Add(CreateRow(new Panel { Width = MarkWidth }, columns.Select(x => CreateLabel(x.Header, 14, MyraSkin.TextSecondary, Align(columns, x), x.Width))));
+            panel.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeHeading, MyraSkin.TextTitle, TextHorizontalAlignment.Center, contentWidth));
+            panel.Widgets.Add(CreateRow(new Panel { Width = MarkWidth }, columns.Select(x => CreateLabel(x.Header, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary, Align(columns, x), x.Width))));
 
-            Label countLabel = CreateLabel("", 14, MyraSkin.TextSecondary, TextHorizontalAlignment.Left, null);
+            Label countLabel = CreateLabel("", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary, TextHorizontalAlignment.Left, null);
             var rows = new VerticalStackPanel
             {
                 Spacing = RowSpacing
@@ -132,10 +132,10 @@ namespace GameManager
 
             foreach (T item in items)
             {
-                Label mark = CreateLabel("", 16, MyraSkin.TextHighlight, TextHorizontalAlignment.Center, MarkWidth);
+                Label mark = CreateLabel("", MyraSkin.FontSizeBody, MyraSkin.TextHighlight, TextHorizontalAlignment.Center, MarkWidth);
                 var button = new Button
                 {
-                    Content = CreateRow(mark, columns.Select(x => CreateLabel(x.GetText(item), 16, MyraSkin.TextPrimary, Align(columns, x), x.Width))),
+                    Content = CreateRow(mark, columns.Select(x => CreateLabel(x.GetText(item), MyraSkin.FontSizeBody, MyraSkin.TextPrimary, Align(columns, x), x.Width))),
                     Width = rowWidth,
                     Height = RowHeight,
                     OverBackground = new SolidBrush(MyraSkin.ListRowOverColor),
@@ -171,7 +171,7 @@ namespace GameManager
 
             if (!string.IsNullOrEmpty(note))
             {
-                Label noteLabel = CreateLabel(note, 14, MyraSkin.TextSecondary, TextHorizontalAlignment.Left, contentWidth);
+                Label noteLabel = CreateLabel(note, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary, TextHorizontalAlignment.Left, contentWidth);
                 noteLabel.Wrap = true;
                 panel.Widgets.Add(noteLabel);
             }

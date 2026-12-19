@@ -43,21 +43,21 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private const int DetailPanelWidth = 340;
         private const int ScrollBarWidth = 18;
-        private const int FilterButtonWidth = 46;
-        private const int FilterButtonHeight = 24;
-        private const int OnlyBuildableWidth = 84;
-        private const int RowHeight = 52;
+        private const int FilterButtonWidth = 48;
+        private const int FilterButtonHeight = 26;
+        private const int OnlyBuildableWidth = 96;
+        private const int RowHeight = 58;
         private const int RowSpacing = 4;
         private const int ThumbWidth = 64;
         private const int ThumbHeight = ThumbWidth * 91 / 165;
-        private const int StatusColumnWidth = 86;
+        private const int StatusColumnWidth = 94;
 
         private const int DetailPictureWidth = 110;
         private const int DetailPictureHeight = DetailPictureWidth * 91 / 165;
-        private const int CostCardHeight = 46;
+        private const int CostCardHeight = 50;
         private const int CostCardSpacing = 4;
-        private const int StatRowHeight = 26;
-        private const int ActionAreaHeight = 76;
+        private const int StatRowHeight = 28;
+        private const int ActionAreaHeight = 82;
         private const int ActionButtonWidth = 110;
         private const int DragThreshold = 6;
         private const int NoLimit = 9999;
@@ -214,42 +214,43 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 }
                 if (archLimitReached)
                 {
-                    AddBlocker("本城上限", $"已达本城数量上限（{archCount}/{level.ArchitectureLimit}）");
+                    AddBlocker("本城上限", $"已达本城数量上限（{archCount} / {level.ArchitectureLimit}）");
                 }
                 if (factionLimitReached)
                 {
-                    AddBlocker("势力上限", $"已达势力数量上限（{factionCount}/{level.FactionLimit}）");
+                    AddBlocker("势力上限", $"已达势力数量上限（{factionCount} / {level.FactionLimit}）");
                 }
                 if (conditionsFailed)
                 {
-                    AddBlocker("条件未满", "建造条件未满足");
+                    var failed = SummarizeFailedConditions(level.Conditions, this.architecture);
+                    AddBlocker("条件未满", failed.Count > 0 ? string.Join("；", failed) : "建造条件未满足");
                 }
                 if (spaceInsufficient)
                 {
-                    AddBlocker("空间不足", $"剩余空间不足（需 {level.PositionOccupied}，余 {this.architecture.FacilityPositionLeft}）");
+                    AddBlocker("空间不足", $"空间不足（余{this.architecture.FacilityPositionLeft} / 需{level.PositionOccupied}）");
                 }
                 if (techInsufficient)
                 {
-                    AddBlocker("技术不足", $"技术不足（需 {level.TechnologyNeeded}，当前 {this.architecture.Technology}）");
+                    AddBlocker("技术不足", $"技术不足（{this.architecture.Technology} / {level.TechnologyNeeded}）");
                 }
                 if (pointInsufficient)
                 {
-                    AddBlocker("技巧不足", $"势力技巧不足（需 {pointCost}，当前 {this.availableTechniquePoint}）");
+                    AddBlocker("技巧不足", $"技巧不足（{this.availableTechniquePoint} / {pointCost}）");
                 }
                 if (fundInsufficient)
                 {
-                    AddBlocker("资金不足", $"资金不足（需 {fundCost:#,0}，当前 {this.architecture.Fund:#,0}）");
+                    AddBlocker("资金不足", $"资金不足（{this.architecture.Fund:#,0} / {fundCost:#,0}）");
                 }
                 if (isBuildingOther)
                 {
                     string buildingName = this.buildingLevel != null ? this.buildingLevel.Name : "设施";
                     if (this.architecture.IsUpgradingFacility)
                     {
-                        AddBlocker("升级中", $"当前正在升级「{buildingName}」，完工或停工后方可新建");
+                        AddBlocker("升级中", $"正在升级「{buildingName}」");
                     }
                     else
                     {
-                        AddBlocker("建造中", $"当前正在建造「{buildingName}」，完工或停工后方可新建");
+                        AddBlocker("建造中", $"正在建造「{buildingName}」");
                     }
                 }
 
@@ -347,8 +348,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            title.Widgets.Add(CreateCenterLabel("新建设施", 24, MyraSkin.TextTitle));
-            Label sub = CreateCenterLabel(this.architecture.Name, 16, MyraSkin.TextSecondary);
+            title.Widgets.Add(CreateCenterLabel("新建设施", MyraSkin.FontSizeTitle, MyraSkin.TextTitle));
+            Label sub = CreateCenterLabel(this.architecture.Name, MyraSkin.FontSizeBody, MyraSkin.TextSecondary);
             sub.VerticalAlignment = VerticalAlignment.Bottom;
             title.Widgets.Add(sub);
             if (this.buildingLevel != null)
@@ -389,7 +390,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 int daysLeft = this.architecture.BuildingDaysLeft * Session.Parameters.DayInTurn;
                 string actionWord = this.architecture.IsUpgradingFacility ? "正在升级" : "正在建造";
                 string targetName = this.buildingLevel.Level > 1 ? $"{this.buildingLevel.Name} Lv{this.buildingLevel.Level}" : this.buildingLevel.Name;
-                Label notice = CreateLabel($"{actionWord}「{targetName}」（余 {daysLeft} 天）", 14, MyraSkin.TextWarning);
+                Label notice = CreateLabel($"{actionWord}「{targetName}」（余 {daysLeft} 天）", MyraSkin.FontSizeCaption, MyraSkin.TextWarning);
                 notice.HorizontalAlignment = HorizontalAlignment.Right;
                 notice.VerticalAlignment = VerticalAlignment.Center;
                 bar.Widgets.Add(notice);
@@ -404,9 +405,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Spacing = 6,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            Label l = CreateLabel(title, 14, MyraSkin.TextSecondary);
+            Label l = CreateLabel(title, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
             l.VerticalAlignment = VerticalAlignment.Center;
-            Label v = CreateLabel(value, 16, valueColor);
+            Label v = CreateLabel(value, MyraSkin.FontSizeBody, valueColor);
             v.VerticalAlignment = VerticalAlignment.Center;
             pair.Widgets.Add(l);
             pair.Widgets.Add(v);
@@ -428,8 +429,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 Height = PanelTitleHeight
             };
-            titleRow.Widgets.Add(CreateLabel("设施列表", 16, MyraSkin.TextTitle));
-            this.listCountLabel = CreateLabel("", 14, MyraSkin.TextSecondary);
+            titleRow.Widgets.Add(CreateLabel("设施列表", MyraSkin.FontSizePrimary, MyraSkin.TextTitle));
+            this.listCountLabel = CreateLabel("", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
             this.listCountLabel.HorizontalAlignment = HorizontalAlignment.Right;
             this.listCountLabel.VerticalAlignment = VerticalAlignment.Center;
             titleRow.Widgets.Add(this.listCountLabel);
@@ -451,7 +452,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             filters.Widgets.Add(this.CreateFilterButton(ArchitectureDetailDialog.GetTypeName(FacilityType.Military), FacilityType.Military));
             filterRow.Widgets.Add(filters);
 
-            this.onlyBuildableLabel = CreateCenterLabel("仅看可建", 13, MyraSkin.TextPrimary);
+            this.onlyBuildableLabel = CreateCenterLabel("仅看可建", MyraSkin.FontSizeCaption, MyraSkin.TextPrimary);
             this.onlyBuildableButton = new Button
             {
                 Content = this.onlyBuildableLabel,
@@ -501,7 +502,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Height = PanelTitleHeight,
                 Widgets =
                 {
-                    CreateLabel("设施详情", 16, MyraSkin.TextTitle)
+                    CreateLabel("设施详情", MyraSkin.FontSizePrimary, MyraSkin.TextTitle)
                 }
             });
 
@@ -536,11 +537,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.actionHintLabel = new Label
             {
                 Text = "",
-                Font = TextManager.GetFont(13),
+                Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                 TextColor = MyraSkin.TextWarning,
                 Wrap = true,
                 Width = this.detailInnerWidth,
-                Height = 36,
+                Height = 42,
                 VerticalAlignment = VerticalAlignment.Center
             };
             actionArea.Widgets.Add(this.actionHintLabel);
@@ -575,7 +576,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             var button = new Button
             {
-                Content = CreateCenterLabel(text, 14, MyraSkin.TextPrimary),
+                Content = CreateCenterLabel(text, MyraSkin.FontSizeCaption, MyraSkin.TextPrimary),
                 Width = FilterButtonWidth,
                 Height = FilterButtonHeight,
                 Tag = type
@@ -628,7 +629,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (shown.Count == 0)
             {
                 string emptyText = this.onlyBuildable ? "当前没有可直接建造的设施" : "没有此类设施";
-                Label empty = CreateLabel(emptyText, 15, MyraSkin.TextSecondary);
+                Label empty = CreateLabel(emptyText, MyraSkin.FontSizeBody, MyraSkin.TextSecondary);
                 empty.Margin = new Thickness(6, 10, 0, 0);
                 this.rowsPanel.Widgets.Add(empty);
             }
@@ -666,13 +667,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             Color nameColor = candidate.CanBuildNow ? MyraSkin.TextPrimary
                 : candidate.MeetsFacilityRules ? MyraSkin.TextSecondary
                 : MyraSkin.TextDisabled;
-            line1.Widgets.Add(CreateLabel(candidate.DisplayName, 15, nameColor));
-            Label typeLabel = CreateLabel(ArchitectureDetailDialog.GetTypeName(candidate.Type), 12, MyraSkin.TextSecondary);
+            line1.Widgets.Add(CreateLabel(candidate.DisplayName, MyraSkin.FontSizeBody, nameColor));
+            Label typeLabel = CreateLabel(ArchitectureDetailDialog.GetTypeName(candidate.Type), MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
             typeLabel.VerticalAlignment = VerticalAlignment.Bottom;
             line1.Widgets.Add(typeLabel);
             if (candidate.ArchCount > 0)
             {
-                Label ownedLabel = CreateLabel($"已有×{candidate.ArchCount}", 12, MyraSkin.TextHighlight);
+                Label ownedLabel = CreateLabel($"已有×{candidate.ArchCount}", MyraSkin.FontSizeMicro, MyraSkin.TextHighlight);
                 ownedLabel.VerticalAlignment = VerticalAlignment.Bottom;
                 line1.Widgets.Add(ownedLabel);
             }
@@ -686,16 +687,16 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             int fundCost = this.architecture.GetFacilityFundCost(level);
             int pointCost = this.architecture.GetFacilityPointCost(level);
-            line2.Widgets.Add(CreateLabel("资金 " + fundCost.ToString("#,0"), 13, candidate.FundInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
-            line2.Widgets.Add(CreateLabel("空间 " + level.PositionOccupied, 13, candidate.SpaceInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
-            line2.Widgets.Add(CreateLabel("工期 " + candidate.ActualDaysText + "天", 13, MyraSkin.TextSecondary));
+            line2.Widgets.Add(CreateLabel("资金 " + fundCost.ToString("#,0"), MyraSkin.FontSizeMicro, candidate.FundInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
+            line2.Widgets.Add(CreateLabel("空间 " + level.PositionOccupied, MyraSkin.FontSizeMicro, candidate.SpaceInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
+            line2.Widgets.Add(CreateLabel("工期 " + candidate.ActualDaysText + "天", MyraSkin.FontSizeMicro, MyraSkin.TextSecondary));
             if (pointCost > 0)
             {
-                line2.Widgets.Add(CreateLabel("技巧 " + pointCost, 13, candidate.PointInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
+                line2.Widgets.Add(CreateLabel("技巧 " + pointCost, MyraSkin.FontSizeMicro, candidate.PointInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
             }
             if (level.TechnologyNeeded > 0)
             {
-                line2.Widgets.Add(CreateLabel("技术 " + level.TechnologyNeeded, 13, candidate.TechInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
+                line2.Widgets.Add(CreateLabel("技术 " + level.TechnologyNeeded, MyraSkin.FontSizeMicro, candidate.TechInsufficient ? MyraSkin.TextHostile : MyraSkin.TextSecondary));
             }
             middle.Widgets.Add(line2);
             row.Widgets.Add(middle);
@@ -707,7 +708,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var statusLabel = new Label
             {
                 Text = statusText,
-                Font = TextManager.GetFont(13),
+                Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                 TextColor = statusColor,
                 Width = StatusColumnWidth,
                 TextAlign = TextHorizontalAlignment.Right,
@@ -786,8 +787,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 VerticalAlignment = VerticalAlignment.Center
             };
             int nameWidth = Math.Max(100, textWidth - DetailPictureWidth - 10);
-            names.Widgets.Add(CreateLabel("设施 · " + ArchitectureDetailDialog.GetTypeName(candidate.Type), 13, MyraSkin.TextSecondary));
-            names.Widgets.Add(CreateWrappedLabel(candidate.DisplayName, 20, MyraSkin.TextTitle, nameWidth));
+            names.Widgets.Add(CreateLabel("设施 · " + ArchitectureDetailDialog.GetTypeName(candidate.Type), MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
+            names.Widgets.Add(CreateWrappedLabel(candidate.DisplayName, MyraSkin.FontSizeSection, MyraSkin.TextTitle, nameWidth));
             header.Widgets.Add(names);
             this.detailPanel.Widgets.Add(header);
 
@@ -830,7 +831,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 else
                 {
                     this.detailPanel.Widgets.Add(CreateDetailHeader("效果", textWidth));
-                    this.detailPanel.Widgets.Add(CreateWrappedLabel("· 可以容纳 " + level.ConcubineCapacity + " 名美女", 14, MyraSkin.TextPrimary, textWidth));
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel("· 可以容纳 " + level.ConcubineCapacity + " 名美女", MyraSkin.FontSizeBody, MyraSkin.TextPrimary, textWidth));
                 }
             }
 
@@ -898,6 +899,70 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
         }
 
+        /// <summary>
+        /// 按 OR 分支整理未满足的前置条件：单分支（且）逐条列出；多分支（或）保留「或」语义并合并“城池为”等重复前缀
+        /// </summary>
+        private static List<string> SummarizeFailedConditions(IReadOnlyList<Condition> conditions, Architecture architecture)
+        {
+            var branches = new List<List<(string Name, bool Passed)>>();
+            var current = new List<(string Name, bool Passed)>();
+            foreach (var item in EvaluateConditions(conditions, architecture))
+            {
+                if (item.Value == null)
+                {
+                    if (current.Count > 0)
+                    {
+                        branches.Add(current);
+                        current = new List<(string Name, bool Passed)>();
+                    }
+                    continue;
+                }
+                current.Add((item.Key, item.Value.Value));
+            }
+            if (current.Count > 0)
+            {
+                branches.Add(current);
+            }
+            if (branches.Count == 0)
+            {
+                return new List<string>();
+            }
+            if (branches.Count == 1)
+            {
+                return branches[0].Where(x => !x.Passed).Select(x => x.Name).Distinct().ToList();
+            }
+
+            var branchTexts = new List<string>();
+            foreach (var branch in branches)
+            {
+                var failed = branch.Where(x => !x.Passed).Select(x => x.Name).Distinct().ToList();
+                if (failed.Count == 0)
+                {
+                    continue;
+                }
+                string expr = string.Join("且", failed);
+                if (!branchTexts.Contains(expr))
+                {
+                    branchTexts.Add(expr);
+                }
+            }
+            if (branchTexts.Count == 0)
+            {
+                return new List<string>();
+            }
+            if (branchTexts.Count == 1)
+            {
+                return branchTexts;
+            }
+            // 多条“城池为X 或 城池为Y”精简为“城池为X或Y”
+            const string cityPrefix = "城池为";
+            if (branchTexts.All(x => x.StartsWith(cityPrefix) && !x.Contains("且") && x.Length > cityPrefix.Length))
+            {
+                return new List<string> { cityPrefix + string.Join("或", branchTexts.Select(x => x.Substring(cityPrefix.Length))) };
+            }
+            return new List<string> { string.Join(" 或 ", branchTexts) };
+        }
+
         internal sealed class UpgradeCheckResult
         {
             public FacilityKindLevel NextLevel;
@@ -950,29 +1015,31 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             bool conditionsFailed = !Condition.CheckConditionList(nextLevel.Conditions, architecture);
 
             var blockers = new List<string>();
-            if (populationBlocked) blockers.Add("本城无人口，不可升级人口相关设施");
+            if (populationBlocked) blockers.Add("本城无人口");
             if (noSpaceTotal) blockers.Add("本城无设施空间");
             if (conditionsFailed)
             {
-                var failedConditions = EvaluateConditions(nextLevel.Conditions, architecture)
-                    .Where(x => x.Value == false)
-                    .Select(x => x.Key)
-                    .ToList();
-                blockers.Add(failedConditions.Count > 0
-                    ? $"升级条件未满足（{string.Join("、", failedConditions)}）"
-                    : "升级条件未满足");
+                var failedConditions = SummarizeFailedConditions(nextLevel.Conditions, architecture);
+                if (failedConditions.Count > 0)
+                {
+                    blockers.AddRange(failedConditions);
+                }
+                else
+                {
+                    blockers.Add("升级前置条件未满足");
+                }
             }
-            if (spaceInsufficient) blockers.Add($"剩余空间不足（需新增 {extraSpace}，余 {architecture.FacilityPositionLeft}）");
-            if (techInsufficient) blockers.Add($"技术不足（需 {nextLevel.TechnologyNeeded}，当前 {architecture.Technology}）");
-            if (pointInsufficient) blockers.Add($"势力技巧不足（需 {pointCost}，当前 {availablePoints}）");
-            if (fundInsufficient) blockers.Add($"资金不足（需 {fundCost:#,0}，当前 {architecture.Fund:#,0}）");
+            if (spaceInsufficient) blockers.Add($"空间不足（余{architecture.FacilityPositionLeft} / 需+{extraSpace}）");
+            if (techInsufficient) blockers.Add($"技术不足（{architecture.Technology} / {nextLevel.TechnologyNeeded}）");
+            if (pointInsufficient) blockers.Add($"技巧不足（{availablePoints} / {pointCost}）");
+            if (fundInsufficient) blockers.Add($"资金不足（{architecture.Fund:#,0} / {fundCost:#,0}）");
             if (isBuildingOther)
             {
                 string currentName = common.AllFacilityKindLevels.TryGetValue(architecture.BuildingFacility, out FacilityKindLevel bLevel)
                     ? bLevel.Name
                     : "设施";
                 string verb = architecture.IsUpgradingFacility ? "升级" : "建造";
-                blockers.Add($"当前正在{verb}「{currentName}」，完工或停工后方可升级");
+                blockers.Add($"正在{verb}「{currentName}」");
             }
 
             bool canUpgradeNow = architecture.CanUpgradeFacility(facility);
@@ -1058,8 +1125,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            titlePanel.Widgets.Add(CreateCenterLabel("升级设施", 22, MyraSkin.TextTitle));
-            Label sub = CreateCenterLabel(architecture.Name, 15, MyraSkin.TextSecondary);
+            titlePanel.Widgets.Add(CreateCenterLabel("升级设施", MyraSkin.FontSizeTitle, MyraSkin.TextTitle));
+            Label sub = CreateCenterLabel(architecture.Name, MyraSkin.FontSizeBody, MyraSkin.TextSecondary);
             sub.VerticalAlignment = VerticalAlignment.Bottom;
             titlePanel.Widgets.Add(sub);
             titleRow.Widgets.Add(titlePanel);
@@ -1105,11 +1172,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Spacing = 4,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            names.Widgets.Add(CreateLabel("设施 · " + ArchitectureDetailDialog.GetTypeName(type), 13, MyraSkin.TextSecondary));
+            names.Widgets.Add(CreateLabel("设施 · " + ArchitectureDetailDialog.GetTypeName(type), MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             string upgradeHeaderTitle = facility.Name != nextLevel.Name
                 ? $"{facility.Name} Lv{facility.Level} → {nextLevel.Name} Lv{nextLevel.Level}"
                 : $"{facility.Name}  Lv{facility.Level} → Lv{nextLevel.Level}";
-            names.Widgets.Add(CreateWrappedLabel(upgradeHeaderTitle, 20, MyraSkin.TextTitle, scrollTextWidth - DetailPictureWidth - 12));
+            names.Widgets.Add(CreateWrappedLabel(upgradeHeaderTitle, MyraSkin.FontSizeSection, MyraSkin.TextTitle, scrollTextWidth - DetailPictureWidth - 12));
             header.Widgets.Add(names);
             content.Widgets.Add(header);
 
@@ -1143,7 +1210,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             else if (nextLevel.ConcubineCapacity > 0)
             {
                 content.Widgets.Add(CreateDetailHeader("效果", scrollTextWidth));
-                content.Widgets.Add(CreateWrappedLabel("· 可以容纳 " + nextLevel.ConcubineCapacity + " 名美女", 14, MyraSkin.TextPrimary, scrollTextWidth));
+                content.Widgets.Add(CreateWrappedLabel("· 可以容纳 " + nextLevel.ConcubineCapacity + " 名美女", MyraSkin.FontSizeBody, MyraSkin.TextPrimary, scrollTextWidth));
             }
 
             AddConditions(content, "升级条件", EvaluateConditions(nextLevel.Conditions, architecture), scrollTextWidth);
@@ -1179,11 +1246,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             actionArea.Widgets.Add(new Label
             {
                 Text = hintText,
-                Font = TextManager.GetFont(13),
+                Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                 TextColor = hintColor,
                 Wrap = true,
                 Width = innerWidth,
-                Height = 36,
+                Height = 42,
                 VerticalAlignment = VerticalAlignment.Center
             });
 
@@ -1237,7 +1304,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Height = CostCardHeight,
                     Background = new FrameBrush(MyraSkin.ListRowColor, LineColor * 0.7f, false)
                 };
-                card.Widgets.Add(CreateCellContent(item.Title, item.Value, 14, item.ValueColor));
+                card.Widgets.Add(CreateCellContent(item.Title, item.Value, MyraSkin.FontSizeBody, item.ValueColor));
                 row.Widgets.Add(card);
             }
             return row;
@@ -1253,11 +1320,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Width = width,
                     Height = StatRowHeight
                 };
-                Label name = CreateLabel(stat.Name, 14, MyraSkin.TextSecondary);
+                Label name = CreateLabel(stat.Name, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
                 name.VerticalAlignment = VerticalAlignment.Center;
                 row.Widgets.Add(name);
 
-                Label val = CreateLabel(stat.Value, 14, stat.ValueColor);
+                Label val = CreateLabel(stat.Value, MyraSkin.FontSizeCaption, stat.ValueColor);
                 val.HorizontalAlignment = HorizontalAlignment.Right;
                 val.VerticalAlignment = VerticalAlignment.Center;
                 row.Widgets.Add(val);
@@ -1293,7 +1360,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Background = new SolidBrush(new Color(50, 66, 76))
             };
-            Label label = CreateCenterLabel(level.Name, 12, MyraSkin.TextSecondary);
+            Label label = CreateCenterLabel(level.Name, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
             placeholder.Widgets.Add(label);
             return placeholder;
         }

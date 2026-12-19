@@ -375,15 +375,15 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var row = new Panel
             {
                 Width = ContentWidth,
-                Height = 22
+                Height = 24
             };
-            Label titleLabel = CreateLabel(title, 17, MyraSkin.TextTitle, HorizontalAlignment.Left);
+            Label titleLabel = CreateLabel(title, MyraSkin.FontSizePrimary, MyraSkin.TextTitle, HorizontalAlignment.Left);
             titleLabel.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(titleLabel);
 
             if (!string.IsNullOrEmpty(rightText))
             {
-                Label summaryLabel = CreateLabel(rightText, 14, rightColor ?? MyraSkin.TextSecondary, HorizontalAlignment.Right);
+                Label summaryLabel = CreateLabel(rightText, MyraSkin.FontSizeCaption, rightColor ?? MyraSkin.TextSecondary, HorizontalAlignment.Right);
                 summaryLabel.VerticalAlignment = VerticalAlignment.Center;
                 row.Widgets.Add(summaryLabel);
             }
@@ -415,8 +415,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Width = width,
                 Spacing = 4
             };
-            col.Widgets.Add(CreateLabel(title, 14, MyraSkin.TextSecondary, HorizontalAlignment.Left));
-            col.Widgets.Add(CreateLabel(value, 22, valueColor, HorizontalAlignment.Left));
+            col.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary, HorizontalAlignment.Left));
+            col.Widgets.Add(CreateLabel(value, MyraSkin.FontSizeHeading, valueColor, HorizontalAlignment.Left));
             return col;
         }
 
@@ -496,7 +496,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             Label label = new Label
             {
                 Text = text,
-                Font = TextManager.GetFont(14),
+                Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                 TextColor = textColor,
                 Wrap = true,
                 Width = ContentWidth - 2 * CardPaddingX,

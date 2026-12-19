@@ -40,15 +40,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private const int TerrainGroupHeaderHeight = 28;
         private const int TerrainCardsPerRow = 4;
         private const int TerrainCardSpacing = 8;
-        private const int TerrainCardHeight = 76;
-        private const int RouteNodeHeight = 50;
+        private const int TerrainCardHeight = 80;
+        private const int RouteNodeHeight = 54;
         private const int RouteNodeSpacing = 10;
         private const int RouteGap = 22;
         // 设施图按城池详情里的165×91等比缩小
         private const int FacilityPictureWidth = 110;
         private const int FacilityPictureHeight = 61;
-        // 兵种图方框与内部兵模尺寸
-        private const int MilitaryKindPictureSize = 80;
+        // 兵种详情兵模尺寸
         private const int MilitaryKindSpriteSize = 70;
         private const int ResourceRowIconSize = 20;
         private const int ResourceDetailIconSize = 48;
@@ -56,9 +55,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private const int LinkHeight = 26;
         private const int FlowSpacing = 6;
 
-        private const int ChipFontSize = 14;
+        private const int ChipFontSize = MyraSkin.FontSizeCaption;
         private const int ChipPaddingX = 9;
-        private const int ChipHeight = 26;
+        private const int ChipHeight = 28;
         private const int ChipSpacing = 6;
         // 放不下的效果在末尾写“+N”，给它留的宽度
         private const int ChipMoreWidth = 30;
@@ -370,7 +369,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 string quotaText = player != null
                     ? $"{ResourceTradeHelper.GetFactionPoolUsed(player, quotaPool)} / {ResourceTradeHelper.GetFactionPoolQuota(player, quotaPool)} 队（{info.PoolName}，L1+{info.PerL1}/L2+{info.PerL2}）"
                     : $"{info.PoolName}（{info.ResourceHint} L1+{info.PerL1}/L2+{info.PerL2}）";
-                stats.Add(("战略配额", quotaText));
+                stats.Add(("资源编制", quotaText));
             }
             page.Widgets.Add(CreateStatList(stats, width));
             AddConditions(page, "编成条件", Unchecked(kind.CreateConditions), width);
@@ -421,10 +420,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Spacing = 8,
                     Height = TerrainGroupHeaderHeight
                 };
-                var titleLabel = CreateLabel(title, 15, color);
+                var titleLabel = CreateLabel(title, MyraSkin.FontSizeBody, color);
                 titleLabel.VerticalAlignment = VerticalAlignment.Center;
                 header.Widgets.Add(titleLabel);
-                var noteLabel = CreateLabel(note, 13, MyraSkin.TextSecondary);
+                var noteLabel = CreateLabel(note, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
                 noteLabel.VerticalAlignment = VerticalAlignment.Center;
                 header.Widgets.Add(noteLabel);
                 page.Widgets.Add(header);
@@ -489,13 +488,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var name = CreateLabel(terrain.Name, 14, MyraSkin.TextPrimary);
+            var name = CreateLabel(terrain.Name, MyraSkin.FontSizeCaption, MyraSkin.TextPrimary);
             name.HorizontalAlignment = HorizontalAlignment.Center;
             content.Widgets.Add(name);
-            var rate = CreateLabel("×" + FormatRate(terrain.Rate), 22, rateColor);
+            var rate = CreateLabel("×" + FormatRate(terrain.Rate), MyraSkin.FontSizeHeading, rateColor);
             rate.HorizontalAlignment = HorizontalAlignment.Center;
             content.Widgets.Add(rate);
-            var adaptability = CreateLabel("适性 " + terrain.Adaptability, 12, MyraSkin.TextSecondary);
+            var adaptability = CreateLabel("适性 " + terrain.Adaptability, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
             adaptability.HorizontalAlignment = HorizontalAlignment.Center;
             content.Widgets.Add(adaptability);
             var card = new Panel
@@ -522,7 +521,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 AddNote(page, "此兵种不能升级，也不由其他兵种升级而来。", width);
                 return page;
             }
-            page.Widgets.Add(CreateLabel(onSelect != null ? "升级路线 · 点击节点查看该兵种" : "升级路线", 13, MyraSkin.TextSecondary));
+            page.Widgets.Add(CreateLabel(onSelect != null ? "升级路线 · 点击节点查看该兵种" : "升级路线", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             page.Widgets.Add(CreateSpacer(6));
 
             // 节点宽度总按三列算，少一列时右边空着，节点大小不随兵种变
@@ -597,10 +596,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var nameLabel = CreateLabel(name, 15, current ? Accent : MyraSkin.TextPrimary);
+            var nameLabel = CreateLabel(name, MyraSkin.FontSizeBody, current ? Accent : MyraSkin.TextPrimary);
             nameLabel.HorizontalAlignment = HorizontalAlignment.Center;
             content.Widgets.Add(nameLabel);
-            var noteLabel = CreateLabel(note, 12, MyraSkin.TextSecondary);
+            var noteLabel = CreateLabel(note, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
             noteLabel.HorizontalAlignment = HorizontalAlignment.Center;
             content.Widgets.Add(noteLabel);
             if (current || onClick == null)
@@ -737,7 +736,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private static void FillTreasure(VerticalStackPanel panel, Treasure treasure, int width)
         {
-            panel.Widgets.Add(CreateLabel("宝物", 13, MyraSkin.TextSecondary));
+            panel.Widgets.Add(CreateLabel("宝物", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             var header = new HorizontalStackPanel
             {
                 Spacing = 14
@@ -756,7 +755,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 VerticalAlignment = VerticalAlignment.Center
             };
             names.Widgets.Add(CreateWrappedLabel(treasure.Name, 26, MyraSkin.TextPrimary, width - TreasurePictureSize - 14));
-            names.Widgets.Add(CreateLabel("价值 " + treasure.Worth, 14, Accent));
+            names.Widgets.Add(CreateLabel("价值 " + treasure.Worth, MyraSkin.FontSizeCaption, Accent));
             header.Widgets.Add(names);
             panel.Widgets.Add(header);
             if (!string.IsNullOrWhiteSpace(treasure.Description))
@@ -834,7 +833,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             panel.Widgets.Add(CreateDetailHeader("受封势力 · " + factions.Count + "家", width));
             if (factions.Count == 0)
             {
-                panel.Widgets.Add(CreateLabel("无", 14, MyraSkin.TextSecondary));
+                panel.Widgets.Add(CreateLabel("无", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             }
             else
             {
@@ -896,9 +895,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Renderable = new ArchitectureDetailDialog.TextureImage(picture, FacilityPictureWidth, FacilityPictureHeight, premultiply: true),
                     Width = FacilityPictureWidth,
                     Height = FacilityPictureHeight,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Border = new SolidBrush(GoldDim),
-                    BorderThickness = new Thickness(1)
+                    VerticalAlignment = VerticalAlignment.Center
                 });
                 textWidth = width - FacilityPictureWidth - 12;
             }
@@ -907,7 +904,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Spacing = 4,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            names.Widgets.Add(CreateLabel("设施 · " + ArchitectureDetailDialog.GetTypeName(type), 13, MyraSkin.TextSecondary));
+            names.Widgets.Add(CreateLabel("设施 · " + ArchitectureDetailDialog.GetTypeName(type), MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             names.Widgets.Add(CreateWrappedLabel(GetFacilityName(level), 24, MyraSkin.TextPrimary, textWidth));
             header.Widgets.Add(names);
             panel.Widgets.Add(header);
@@ -1119,9 +1116,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Renderable = new ArchitectureDetailDialog.TextureImage(iconPath, ResourceDetailIconSize, ResourceDetailIconSize, filtering: TextureFiltering.Linear, premultiply: true),
                     Width = ResourceDetailIconSize,
                     Height = ResourceDetailIconSize,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Border = new SolidBrush(GoldDim),
-                    BorderThickness = new Thickness(1)
+                    VerticalAlignment = VerticalAlignment.Center
                 });
                 textWidth = width - ResourceDetailIconSize - 12;
             }
@@ -1142,8 +1137,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 : ownedCount > 0
                     ? MyraSkin.TextWarning
                     : MyraSkin.TextSecondary;
-            names.Widgets.Add(CreateLabel(caption, 13, captionColor));
-            names.Widgets.Add(CreateWrappedLabel(resource.Name, 24, MyraSkin.TextPrimary, textWidth));
+            names.Widgets.Add(CreateLabel(caption, MyraSkin.FontSizeCaption, captionColor));
+            names.Widgets.Add(CreateWrappedLabel(resource.Name, MyraSkin.FontSizeTitle, MyraSkin.TextPrimary, textWidth));
             header.Widgets.Add(names);
             panel.Widgets.Add(header);
 
@@ -1177,7 +1172,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             panel.Widgets.Add(CreateDetailHeader("产地城池 · " + architectures.Count, width));
             if (architectures.Count == 0)
             {
-                panel.Widgets.Add(CreateLabel("无", 14, MyraSkin.TextSecondary));
+                panel.Widgets.Add(CreateLabel("无", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             }
             else
             {
@@ -1300,7 +1295,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     VerticalAlignment = VerticalAlignment.Center,
                     Background = new FrameBrush(ChipColor, LineColor, false)
                 };
-                holder.Widgets.Add(CreateLabel(tag, 12, MyraSkin.TextSecondary));
+                holder.Widgets.Add(CreateLabel(tag, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary));
                 cell.Widgets.Add(holder);
             }
             return cell;
@@ -1331,7 +1326,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             if (list.Count == 0)
             {
-                cell.Widgets.Add(CreateLabel("—", 14, MyraSkin.TextDisabled));
+                cell.Widgets.Add(CreateLabel("—", MyraSkin.FontSizeCaption, MyraSkin.TextDisabled));
                 return cell;
             }
             SpriteFontBase font = TextManager.GetFont(ChipFontSize);
@@ -1344,7 +1339,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 int reserve = i < list.Count - 1 ? ChipSpacing + ChipMoreWidth : 0;
                 if (i > 0 && used + ChipSpacing + chipWidth + reserve > width)
                 {
-                    cell.Widgets.Add(CreateLabel("+" + (list.Count - i), 14, MyraSkin.TextSecondary));
+                    cell.Widgets.Add(CreateLabel("+" + (list.Count - i), MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                     break;
                 }
                 cell.Widgets.Add(CreateChip(name, value, list[i].Restricted));
@@ -1385,12 +1380,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             if (!string.IsNullOrWhiteSpace(caption))
             {
-                panel.Widgets.Add(CreateLabel(caption, 13, MyraSkin.TextSecondary));
+                panel.Widgets.Add(CreateLabel(caption, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             }
             panel.Widgets.Add(CreateWrappedLabel(name, 30, color, width));
         }
 
-        // 兵种详情顶部：左边框内放兵模图，右边放类别和名称，没有兵模图时退回纯文字
+        // 兵种详情顶部：左边放兵模图，右边放类别和名称，没有兵模图时退回纯文字
         private static void AddMilitaryKindDetailTop(VerticalStackPanel panel, MilitaryKind kind, string caption, string name, int width)
         {
             var header = new HorizontalStackPanel
@@ -1401,25 +1396,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             int textWidth = width;
             if (!string.IsNullOrEmpty(spritePath))
             {
-                var frame = new Panel
-                {
-                    Width = MilitaryKindPictureSize,
-                    Height = MilitaryKindPictureSize,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Background = new SolidBrush(ChipColor),
-                    Border = new SolidBrush(GoldDim),
-                    BorderThickness = new Thickness(1)
-                };
-                frame.Widgets.Add(new Image
+                header.Widgets.Add(new Image
                 {
                     Renderable = new MilitaryLevelUpDialog.TroopSpriteImage(spritePath, MilitaryKindSpriteSize, active: true),
                     Width = MilitaryKindSpriteSize,
                     Height = MilitaryKindSpriteSize,
-                    HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 });
-                header.Widgets.Add(frame);
-                textWidth = width - MilitaryKindPictureSize - 12;
+                textWidth = width - MilitaryKindSpriteSize - 12;
             }
             var names = new VerticalStackPanel
             {
@@ -1428,9 +1412,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             if (!string.IsNullOrWhiteSpace(caption))
             {
-                names.Widgets.Add(CreateLabel(caption, 13, MyraSkin.TextSecondary));
+                names.Widgets.Add(CreateLabel(caption, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             }
-            names.Widgets.Add(CreateWrappedLabel(name, 24, MyraSkin.TextPrimary, textWidth));
+            names.Widgets.Add(CreateWrappedLabel(name, MyraSkin.FontSizeTitle, MyraSkin.TextPrimary, textWidth));
             header.Widgets.Add(names);
             panel.Widgets.Add(header);
         }
@@ -1442,7 +1426,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 return;
             }
-            panel.Widgets.Add(CreateWrappedLabel(text, 14, MyraSkin.TextSecondary, width));
+            panel.Widgets.Add(CreateWrappedLabel(text, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary, width));
         }
 
         // 效果：两级，段标题（要满足的全部限定）→ 效果，名称在左、数值在右，每条下面一条分隔线。
@@ -1470,7 +1454,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 if (grouped)
                 {
                     panel.Widgets.Add(CreateSpacer(i > 0 ? 12 : 4));
-                    panel.Widgets.Add(CreateWrappedLabel(GetSectionTitle(sections[i]), 14, CaptionColor, width));
+                    panel.Widgets.Add(CreateWrappedLabel(GetSectionTitle(sections[i]), MyraSkin.FontSizeCaption, CaptionColor, width));
                 }
                 foreach (Influence influence in sections[i].Effects)
                 {
@@ -1678,10 +1662,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 Width = width
             };
-            var name = CreateLabel(stat.Name, 14, MyraSkin.TextSecondary);
+            var name = CreateLabel(stat.Name, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
             name.VerticalAlignment = VerticalAlignment.Center;
             cell.Widgets.Add(name);
-            var value = CreateLabel(stat.Value, 15, MyraSkin.TextPrimary);
+            var value = CreateLabel(stat.Value, MyraSkin.FontSizeBody, MyraSkin.TextPrimary);
             value.HorizontalAlignment = HorizontalAlignment.Right;
             value.VerticalAlignment = VerticalAlignment.Center;
             cell.Widgets.Add(value);

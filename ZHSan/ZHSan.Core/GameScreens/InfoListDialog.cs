@@ -128,8 +128,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         // 详情内容和滚动条之间再空一点，右对齐的数值才不会贴着滚动条
         private const int DetailScrollGap = 14;
 
-        private const int HeaderHeight = 30;
-        private const int HeaderFontSize = 14;
+        private const int HeaderHeight = 32;
+        private const int HeaderFontSize = MyraSkin.FontSizeCaption;
         private const int ListSpacing = 6;
         private const int RowHeight = 44;
         private const int CellSpacing = 12;
@@ -141,13 +141,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private const int PagerButtonWidth = 90;
 
         private const int PillHeight = 30;
-        private const int PillFontSize = 16;
+        private const int PillFontSize = MyraSkin.FontSizeBody;
         // 页签文字两边留的空
         private const int PillPadding = 34;
         private const int PillSpacing = 10;
 
         private const int ViewTabHeight = 32;
-        private const int ViewTabFontSize = 16;
+        private const int ViewTabFontSize = MyraSkin.FontSizeBody;
         private const int ViewTabPadding = 24;
         private const int ViewTabLineSpacing = 2;
         private const int ViewTabUnderline = 2;
@@ -792,7 +792,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             pager.Widgets.Add(this.CreateTextButton("‹ 上一页", HorizontalAlignment.Left, () => this.TurnPage(-1), out this.prevLabel));
             this.pagerLabel = new Label
             {
-                Font = TextManager.GetFont(14),
+                Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
                 TextColor = MyraSkin.TextSecondary,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
@@ -1081,7 +1081,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.detail.Widgets.Clear();
             if (item == null)
             {
-                this.detail.Widgets.Add(CreateLabel("没有可显示的项", 14, MyraSkin.TextSecondary));
+                this.detail.Widgets.Add(CreateLabel("没有可显示的项", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
             }
             else
             {

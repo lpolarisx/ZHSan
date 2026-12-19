@@ -36,7 +36,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private const int BannerHeight = 46;
         private const int DetailPanelWidth = 356;
         private const int ScrollBarWidth = 18;
-        private const int RowHeight = 52;
+        private const int RowHeight = 58;
         private const int RowSpacing = 4;
 
         private static readonly Color DividerColor = new Color(58, 76, 86);
@@ -225,12 +225,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Height = TitleRowHeight
             };
 
-            var title = CreateLabel($"工兵构筑 · {this.troop.DisplayName}", 20, MyraSkin.TextTitle);
+            var title = CreateLabel($"工兵构筑 · {this.troop.DisplayName}", MyraSkin.FontSizeTitle, MyraSkin.TextTitle);
             title.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(title);
 
-            var closeBtn = MyraSkin.CreateButton("关闭", 74, out var closeLbl);
-            closeLbl.Font = TextManager.GetFont(14);
+            var closeBtn = MyraSkin.CreateButton("关闭", 74, out _);
             closeBtn.HorizontalAlignment = HorizontalAlignment.Right;
             closeBtn.VerticalAlignment = VerticalAlignment.Center;
             closeBtn.Click += (_, _) => this.Close();
@@ -310,13 +309,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 int refund = (int)(this.troop.ConstructFundSpent * EngineerBlueprint.CancelRefundRate);
                 var msg = CreateLabel(
                     $"正在构筑「{this.troop.ConstructingKindName}」· 剩余 {this.troop.ConstructDaysLeft}/{this.troop.ConstructTotalDays} 天（施工期防×0.45、不可反击、火伤×2）",
-                    14,
+                    MyraSkin.FontSizeCaption,
                     MyraSkin.TextWarning);
                 msg.VerticalAlignment = VerticalAlignment.Center;
                 banner.Widgets.Add(msg);
 
-                var cancelBtn = MyraSkin.CreateButton($"取消施工(+{refund:#,0})", 168, out var cancelLbl);
-                cancelLbl.Font = TextManager.GetFont(14);
+                var cancelBtn = MyraSkin.CreateButton($"取消施工(+{refund:#,0})", 176, out var cancelLbl);
+                cancelLbl.Font = TextManager.GetFont(MyraSkin.FontSizeCaption);
                 cancelLbl.TextColor = MyraSkin.TextWarning;
                 cancelBtn.HorizontalAlignment = HorizontalAlignment.Right;
                 cancelBtn.VerticalAlignment = VerticalAlignment.Center;
@@ -334,7 +333,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 string upgradeTip = upgradeBp != null && Session.Current.Scenario.GameCommonData.AllMilitaryKinds.TryGetValue(upgradeBp.TargetKindId, out var nextKind)
                     ? $" · 可原地升级为「{nextKind.Name}」"
                     : "";
-                var msg = CreateLabel($"当前已展开「{this.troop.Army.Kind.Name}」{upgradeTip}", 14, MyraSkin.TextFriendly);
+                var msg = CreateLabel($"当前已展开「{this.troop.Army.Kind.Name}」{upgradeTip}", MyraSkin.FontSizeCaption, MyraSkin.TextFriendly);
                 msg.VerticalAlignment = VerticalAlignment.Center;
                 banner.Widgets.Add(msg);
 
@@ -345,8 +344,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     VerticalAlignment = VerticalAlignment.Center
                 };
 
-                var dismantleBtn = MyraSkin.CreateButton(refund > 0 ? $"拆毁收装(+{refund:#,0})" : "拆毁收装", 156, out var dismantleLbl);
-                dismantleLbl.Font = TextManager.GetFont(14);
+                var dismantleBtn = MyraSkin.CreateButton(refund > 0 ? $"拆毁收装(+{refund:#,0})" : "拆毁收装", 166, out var dismantleLbl);
+                dismantleLbl.Font = TextManager.GetFont(MyraSkin.FontSizeCaption);
                 dismantleLbl.TextColor = MyraSkin.TextHighlight;
                 dismantleBtn.Click += (_, _) =>
                 {
@@ -374,7 +373,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var filterRow = new Panel
             {
                 Width = this.listPanelWidth - 2 * PanelPadding,
-                Height = 26
+                Height = 30
             };
 
             var leftBtns = new HorizontalStackPanel
@@ -383,9 +382,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            this.filterAllBtn = CreateSmallFilterButton("全部", 52, () => { this.filter = null; this.RefreshFilterAppearance(); this.RefreshRows(); });
-            this.filterSiegeBtn = CreateSmallFilterButton("攻城器械", 76, () => { this.filter = EngineerBlueprintCategory.SiegeEngine; this.RefreshFilterAppearance(); this.RefreshRows(); });
-            this.filterFortBtn = CreateSmallFilterButton("野战工事", 76, () => { this.filter = EngineerBlueprintCategory.FieldFortification; this.RefreshFilterAppearance(); this.RefreshRows(); });
+            this.filterAllBtn = CreateSmallFilterButton("全部", 56, () => { this.filter = null; this.RefreshFilterAppearance(); this.RefreshRows(); });
+            this.filterSiegeBtn = CreateSmallFilterButton("攻城器械", 84, () => { this.filter = EngineerBlueprintCategory.SiegeEngine; this.RefreshFilterAppearance(); this.RefreshRows(); });
+            this.filterFortBtn = CreateSmallFilterButton("野战工事", 84, () => { this.filter = EngineerBlueprintCategory.FieldFortification; this.RefreshFilterAppearance(); this.RefreshRows(); });
             leftBtns.Widgets.Add(this.filterAllBtn);
             leftBtns.Widgets.Add(this.filterSiegeBtn);
             leftBtns.Widgets.Add(this.filterFortBtn);
@@ -397,17 +396,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            this.listCountLabel = CreateLabel("", 13, MyraSkin.TextSecondary);
+            this.listCountLabel = CreateLabel("", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
             this.listCountLabel.VerticalAlignment = VerticalAlignment.Center;
             rightGroup.Widgets.Add(this.listCountLabel);
 
-            this.onlyBuildableLabel = CreateLabel("仅看可建", 13, MyraSkin.TextPrimary);
+            this.onlyBuildableLabel = CreateLabel("仅看可建", MyraSkin.FontSizeCaption, MyraSkin.TextPrimary);
             this.onlyBuildableLabel.HorizontalAlignment = HorizontalAlignment.Center;
             this.onlyBuildableLabel.VerticalAlignment = VerticalAlignment.Center;
             this.onlyBuildableBtn = new Button
             {
-                Width = 76,
-                Height = 24,
+                Width = 84,
+                Height = 28,
                 Content = this.onlyBuildableLabel,
                 Background = new SolidBrush(FilterColor),
                 OverBackground = new SolidBrush(FilterOverColor),
@@ -433,7 +432,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var viewer = new ScrollViewer
             {
                 Width = this.listPanelWidth - 2 * PanelPadding,
-                Height = panelHeight - 2 * PanelPadding - 26 - 8,
+                Height = panelHeight - 2 * PanelPadding - 30 - 8,
                 ShowHorizontalScrollBar = false,
                 Content = this.rowsPanel
             };
@@ -453,7 +452,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
 
             int innerWidth = DetailPanelWidth - 2 * PanelPadding;
-            int actionAreaHeight = 62;
+            int actionAreaHeight = 66;
             int scrollHeight = Math.Max(160, panelHeight - 2 * PanelPadding - actionAreaHeight - 8);
 
             this.detailPanel = new VerticalStackPanel
@@ -479,7 +478,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 VerticalAlignment = VerticalAlignment.Bottom
             };
 
-            this.actionHintLabel = CreateLabel("", 12, MyraSkin.TextSecondary);
+            this.actionHintLabel = CreateLabel("", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
             this.actionHintLabel.HorizontalAlignment = HorizontalAlignment.Center;
             actionBox.Widgets.Add(this.actionHintLabel);
 
@@ -570,14 +569,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 leftCol.Widgets.Add(topLine);
 
                 string costSummary = $"军资 {c.FundCost:#,0}" + (c.Blueprint.FoodDaysCost > 0 ? $" · {c.Blueprint.FoodDaysCost}天粮" : "") + $" · {c.Days}天";
-                leftCol.Widgets.Add(CreateLabel(costSummary, 12, MyraSkin.TextSecondary));
+                leftCol.Widgets.Add(CreateLabel(costSummary, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary));
                 rowContent.Widgets.Add(leftCol);
 
                 string statusText = c.CanBuild
                     ? (c.IsUpgrade ? "可升级" : "可构筑")
                     : (c.Blockers.Count > 0 ? ShortenBlocker(c.Blockers[0]) : "不可建");
                 Color statusColor = c.CanBuild ? MyraSkin.TextFriendly : MyraSkin.TextHostile;
-                var statusLabel = CreateLabel(statusText, 13, statusColor);
+                var statusLabel = CreateLabel(statusText, MyraSkin.FontSizeCaption, statusColor);
                 statusLabel.HorizontalAlignment = HorizontalAlignment.Right;
                 statusLabel.VerticalAlignment = VerticalAlignment.Center;
                 rowContent.Widgets.Add(statusLabel);
@@ -612,7 +611,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var c = this.selected;
             if (c == null)
             {
-                this.detailPanel.Widgets.Add(CreateLabel("暂无符合筛选条件的蓝图", 14, MyraSkin.TextSecondary));
+                this.detailPanel.Widgets.Add(CreateLabel("暂无符合筛选条件的蓝图", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 this.actionButton.Enabled = false;
                 MyraSkin.SetButtonLook(this.actionButton, MyraButtonLook.Disabled);
                 this.actionHintLabel.Text = "";
@@ -620,7 +619,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
 
             var header = new HorizontalStackPanel { Spacing = 8 };
-            header.Widgets.Add(CreateLabel(c.TargetKind.Name, 20, MyraSkin.TextTitle));
+            header.Widgets.Add(CreateLabel(c.TargetKind.Name, MyraSkin.FontSizeSection, MyraSkin.TextTitle));
             header.Widgets.Add(CreateTag(
                 c.Blueprint.Category == EngineerBlueprintCategory.SiegeEngine ? "攻城器械" : "野战工事",
                 c.Blueprint.Category == EngineerBlueprintCategory.SiegeEngine ? MyraSkin.TextWarning : SkillNameColor));
@@ -632,7 +631,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (!string.IsNullOrEmpty(c.Blueprint.RoleSummary))
             {
-                this.detailPanel.Widgets.Add(CreateWrappedLabel(c.Blueprint.RoleSummary, 13, MyraSkin.TextPrimary, this.detailInnerWidth));
+                this.detailPanel.Widgets.Add(CreateWrappedLabel(c.Blueprint.RoleSummary, MyraSkin.FontSizeCaption, MyraSkin.TextPrimary, this.detailInnerWidth));
             }
 
             // 消耗卡片
@@ -659,29 +658,29 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (c.Modifiers.Count > 0)
             {
-                this.detailPanel.Widgets.Add(CreateLabel("现场加成", 14, MyraSkin.TextTitle));
+                this.detailPanel.Widgets.Add(CreateLabel("现场加成", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
                 foreach (var mod in c.Modifiers)
                 {
-                    this.detailPanel.Widgets.Add(CreateWrappedLabel("· " + mod, 13, MyraSkin.TextFriendly, this.detailInnerWidth));
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel("· " + mod, MyraSkin.FontSizeCaption, MyraSkin.TextFriendly, this.detailInnerWidth));
                 }
             }
 
             if (c.TargetKind.Influences != null && c.TargetKind.Influences.Count > 0)
             {
-                this.detailPanel.Widgets.Add(CreateLabel("附带特性", 14, MyraSkin.TextTitle));
+                this.detailPanel.Widgets.Add(CreateLabel("附带特性", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
                 foreach (var inf in c.TargetKind.Influences.Take(5))
                 {
                     string desc = string.IsNullOrWhiteSpace(inf.Description) ? inf.Name : $"{inf.Name}：{inf.Description}";
-                    this.detailPanel.Widgets.Add(CreateWrappedLabel("· " + desc, 12, MyraSkin.TextSecondary, this.detailInnerWidth));
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel("· " + desc, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary, this.detailInnerWidth));
                 }
             }
 
-            this.detailPanel.Widgets.Add(CreateLabel("构筑校验", 14, MyraSkin.TextTitle));
+            this.detailPanel.Widgets.Add(CreateLabel("构筑校验", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             if (c.CanBuild)
             {
                 this.detailPanel.Widgets.Add(CreateWrappedLabel(
                     "已满足全部条件，开工后本回合结束并进入施工期（防御×0.45、不可反击、火伤×2），请确保友军掩护。",
-                    13,
+                    MyraSkin.FontSizeCaption,
                     MyraSkin.TextFriendly,
                     this.detailInnerWidth));
             }
@@ -689,7 +688,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 foreach (var b in c.Blockers)
                 {
-                    this.detailPanel.Widgets.Add(CreateWrappedLabel("× " + b, 13, MyraSkin.TextHostile, this.detailInnerWidth));
+                    this.detailPanel.Widgets.Add(CreateWrappedLabel("× " + b, MyraSkin.FontSizeCaption, MyraSkin.TextHostile, this.detailInnerWidth));
                 }
             }
 
@@ -706,8 +705,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private static Widget CreateInlineStat(string label, string value, Color valueColor)
         {
             var panel = new HorizontalStackPanel { Spacing = 5 };
-            panel.Widgets.Add(CreateLabel(label, 13, MyraSkin.TextSecondary));
-            panel.Widgets.Add(CreateLabel(value, 14, valueColor));
+            panel.Widgets.Add(CreateLabel(label, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
+            panel.Widgets.Add(CreateLabel(value, MyraSkin.FontSizeCaption, valueColor));
             return panel;
         }
 
@@ -716,21 +715,21 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             return new Panel
             {
                 Width = width,
-                Height = 44,
+                Height = 48,
                 Background = new FrameBrush(MyraSkin.ListRowColor, DividerColor, false),
-                Widgets = { CreateCellContent(title, value, 15, valueColor) }
+                Widgets = { CreateCellContent(title, value, MyraSkin.FontSizeBody, valueColor) }
             };
         }
 
         private static Button CreateSmallFilterButton(string text, int width, Action onClick)
         {
-            var lbl = CreateLabel(text, 13, MyraSkin.TextPrimary);
+            var lbl = CreateLabel(text, MyraSkin.FontSizeCaption, MyraSkin.TextPrimary);
             lbl.HorizontalAlignment = HorizontalAlignment.Center;
             lbl.VerticalAlignment = VerticalAlignment.Center;
             var btn = new Button
             {
                 Width = width,
-                Height = 24,
+                Height = 28,
                 Content = lbl,
                 Background = new SolidBrush(FilterColor),
                 OverBackground = new SolidBrush(FilterOverColor),

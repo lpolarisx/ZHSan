@@ -16,6 +16,7 @@ using Platforms;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using static GameManager.MyraWidgets;
 
 namespace WorldOfTheThreeKingdoms.GameScreens
@@ -38,32 +39,36 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private const int PanelTitleHeight = 28;
         private const int TitleRowHeight = 34;
 
-        private const int LeftColumnWidth = 224;
+        private const int LeftColumnWidth = 240;
         private const int RightPanelWidth = ContentWidth - LeftColumnWidth - SectionSpacing;
         private const int LeftInnerWidth = LeftColumnWidth - 2 * PanelPadding;
         private const int RightInnerWidth = RightPanelWidth - 2 * PanelPadding;
         private const int ScrollBarWidth = 18;
         private const int TabButtonWidth = 84;
 
-        private const int MilitaryRowHeight = 52;
-        private const int BranchCardHeight = 122;
+        private const int MilitaryRowHeight = 56;
+        private const int BranchCardHeight = 126;
         private const int BranchCardSpacing = 8;
         private const int SpriteDisplaySize = 80;
-        private const int ActionBarHeight = 40;
+        private const int ActionBarHeight = 44;
         private const int ConfirmButtonWidth = 112;
 
         // 升级路线页树形节点与底部快览栏尺寸
-        private const int TreeNodeHeight = 44;
-        private const int TreeNodeSpacingY = 8;
-        private const int TreeColGap = 20;
-        private const int TreeSpriteSize = 32;
-        private const int TreePreviewHeight = 124;
+        private const int TreeNodeHeight = 72;
+        private const int TreeNodeSpacingY = 6;
+        private const int TreeNodeMinWidth = 114;
+        private const int TreeSideMargin = 4;
+        private const int TreeColGap = 16;
+        private const int TreeSpriteSize = 60;
+        private const int TreePreviewHeight = 144;
+        private const int CombatMethodInfluenceKindId = 320;
 
         private const int DragThreshold = 6;
 
         private static readonly Color SoftDividerColor = new Color(58, 76, 86, 150);
         private static readonly Color TreeLineColor = new Color(76, 98, 110);
         private static readonly Color StripFillColor = new Color(20, 30, 38);
+        private static readonly Color SubStripFillColor = new Color(15, 24, 31);
         private static readonly Color CardIdleFill = new Color(24, 36, 44);
         private static readonly Color CardHoverFill = new Color(34, 52, 64);
         private static readonly Color CardSelectedFill = new Color(22, 54, 74);
@@ -88,6 +93,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private Panel mask;
         private Widget root;
+        private MyraPopover popover;
         private Label listTitleLabel;
         private VerticalStackPanel militaryListPanel;
         private ScrollViewer militaryListViewer;
@@ -176,6 +182,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = MyraSkin.PanelBackground
             };
+            this.popover = new MyraPopover(this.mask, dialog)
+            {
+                PlaceBelow = true
+            };
 
             dialog.Widgets.Add(this.BuildTitle());
 
@@ -188,6 +198,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             dialog.Widgets.Add(body);
 
             this.mask.Widgets.Add(dialog);
+            this.mask.Widgets.Add(this.popover.Widget);
 
             this.RefreshLeftList();
             this.RefreshRightPanel();
@@ -253,7 +264,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 int readyCnt = directChecks.Count(x => x.CanUpgradeNow);
                 if (directChecks.Count > 1 && readyCnt < directChecks.Count)
                 {
-                    badge = $"{readyCnt}/{directChecks.Count}可升";
+                    badge = $"{readyCnt} / {directChecks.Count}可升";
                     badgeColor = MyraSkin.TextWarning;
                 }
                 else
@@ -314,7 +325,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 Height = TitleRowHeight
             };
-            Label title = CreateLabel($"{this.architecture.Name} · 编队升级", 22, MyraSkin.TextTitle);
+            Label title = CreateLabel($"{this.architecture.Name} · 编队升级", MyraSkin.FontSizeTitle, MyraSkin.TextTitle);
             title.HorizontalAlignment = HorizontalAlignment.Center;
             title.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(title);
@@ -341,7 +352,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 Height = PanelTitleHeight
             };
-            this.listTitleLabel = CreateLabel("待升级编队", 17, MyraSkin.TextTitle);
+            this.listTitleLabel = CreateLabel("待升级编队", MyraSkin.FontSizePrimary, MyraSkin.TextTitle);
             this.listTitleLabel.VerticalAlignment = VerticalAlignment.Top;
             titleRow.Widgets.Add(this.listTitleLabel);
             panel.Widgets.Add(titleRow);
@@ -370,7 +381,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             int rowWidth = LeftInnerWidth - ScrollBarWidth;
             if (this.militaryItems.Count == 0)
             {
-                this.militaryListPanel.Widgets.Add(CreateWrappedLabel("当前没有待升级编队。", 14, MyraSkin.TextSecondary, rowWidth));
+                this.militaryListPanel.Widgets.Add(CreateWrappedLabel("当前没有待升级编队。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary, rowWidth));
                 return;
             }
 
@@ -423,11 +434,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var line1 = new Panel();
             line1.Widgets.Add(CreateLabel(
                 m.Name,
-                15,
+                MyraSkin.FontSizeBody,
                 isSelected ? MyraSkin.TextHighlight : item.HasReadyTarget ? MyraSkin.TextPrimary : MyraSkin.TextSecondary));
             if (!string.IsNullOrEmpty(item.StatusBadge))
             {
-                Label badgeLbl = CreateLabel(item.StatusBadge, 12, item.StatusColor);
+                Label badgeLbl = CreateLabel(item.StatusBadge, MyraSkin.FontSizeMicro, item.StatusColor);
                 badgeLbl.HorizontalAlignment = HorizontalAlignment.Right;
                 badgeLbl.VerticalAlignment = VerticalAlignment.Center;
                 line1.Widgets.Add(badgeLbl);
@@ -435,11 +446,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             content.Widgets.Add(line1);
 
             var line2 = new Panel();
-            line2.Widgets.Add(CreateLabel($"兵 {m.Quantity:#,0}", 12, MyraSkin.TextSecondary));
+            line2.Widgets.Add(CreateLabel($"兵 {m.Quantity:#,0}", MyraSkin.FontSizeMicro, MyraSkin.TextSecondary));
             string expText = item.DirectChecks.Count > 0
-                ? $"经 {m.Experience}/{m.Kind.LevelUpExperience}"
+                ? $"经 {m.Experience} / {m.Kind.LevelUpExperience}"
                 : $"经 {m.Experience}";
-            Label expLbl = CreateLabel(expText, 12, MyraSkin.TextSecondary);
+            Label expLbl = CreateLabel(expText, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
             expLbl.HorizontalAlignment = HorizontalAlignment.Right;
             line2.Widgets.Add(expLbl);
             content.Widgets.Add(line2);
@@ -485,6 +496,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             Point savedTreeScroll = preserveTreeScroll && this.treeScrollViewer != null
                 ? this.treeScrollViewer.ScrollPosition
                 : Point.Zero;
+            this.popover?.Hide();
             this.treeScrollViewer = null;
             this.rightContainer.Widgets.Clear();
             this.dragViewers.RemoveAll(v => v != this.militaryListViewer);
@@ -501,7 +513,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (item == null)
             {
-                stack.Widgets.Add(CreateWrappedLabel("当前城池暂无待升级编队。", 14, MyraSkin.TextSecondary, RightInnerWidth));
+                stack.Widgets.Add(CreateWrappedLabel("当前城池暂无待升级编队。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary, RightInnerWidth));
                 this.rightContainer.Widgets.Add(stack);
                 return;
             }
@@ -539,8 +551,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (item != null)
             {
                 Military m = item.Military;
-                string meta = $"{m.Name}  ·  兵力 {m.Quantity:#,0}/{m.MaxScale:#,0}  ·  经验 {m.Experience}" + (item.DirectChecks.Count > 0 ? $"/{m.Kind.LevelUpExperience}" : "");
-                Label metaLbl = CreateLabel(meta, 13, MyraSkin.TextSecondary);
+                string meta = $"{m.Name}  ·  兵力 {m.Quantity:#,0} / {m.MaxScale:#,0}  ·  经验 {m.Experience}" + (item.DirectChecks.Count > 0 ? $" / {m.Kind.LevelUpExperience}" : "");
+                Label metaLbl = CreateLabel(meta, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
                 metaLbl.HorizontalAlignment = HorizontalAlignment.Right;
                 metaLbl.VerticalAlignment = VerticalAlignment.Center;
                 headerRow.Widgets.Add(metaLbl);
@@ -552,7 +564,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private Button CreateTabButton(string title, int index)
         {
             bool isSelected = this.activeTabIndex == index;
-            SpriteFontBase font = TextManager.GetFont(17);
+            SpriteFontBase font = TextManager.GetFont(MyraSkin.FontSizePrimary);
             int width = Math.Max(TabButtonWidth, (int)Math.Ceiling(font.MeasureString(title).X) + 28);
 
             var label = new Label
@@ -688,7 +700,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             Color nameColor = isSelected
                 ? MyraSkin.TextHighlight
                 : canUpgrade ? MyraSkin.TextPrimary : MyraSkin.TextSecondary;
-            Label nameLbl = CreateLabel(target.Name, 15, nameColor);
+            Label nameLbl = CreateLabel(target.Name, MyraSkin.FontSizeBody, nameColor);
             nameLbl.HorizontalAlignment = HorizontalAlignment.Center;
             content.Widgets.Add(nameLbl);
 
@@ -713,7 +725,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
             if (!string.IsNullOrEmpty(cornerText))
             {
-                Label cornerLbl = CreateLabel(cornerText, 11, cornerColor);
+                Label cornerLbl = CreateLabel(cornerText, MyraSkin.FontSizeMicro, cornerColor);
                 cornerLbl.HorizontalAlignment = HorizontalAlignment.Right;
                 cornerLbl.VerticalAlignment = VerticalAlignment.Top;
                 cornerLbl.Margin = new Thickness(0, 5, 7, 0);
@@ -766,24 +778,44 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             TargetCheck directCheck = item.DirectChecks.FirstOrDefault(x => x.Target == target);
             bool isDirect = directCheck != null;
 
-            var headRow = new HorizontalStackPanel { Spacing = 8 };
-            headRow.Widgets.Add(CreateLabel(target.Name, 17, MyraSkin.TextHighlight));
-            Label typeLbl = CreateLabel(target.TypeName, 13, MyraSkin.TextSecondary);
-            typeLbl.VerticalAlignment = VerticalAlignment.Bottom;
-            headRow.Widgets.Add(typeLbl);
-
+            var (tags, prose) = ParseKindDescription(target);
+            var combatMethods = ExtractCombatMethods(target);
+            var tagWidgets = new List<Widget>();
+            foreach (string t in tags)
+            {
+                tagWidgets.Add(CreateKindTag(t, isBlocked: false, onDarkStrip: false));
+            }
+            foreach (CombatMethod cm in combatMethods)
+            {
+                tagWidgets.Add(this.CreateCombatMethodTag(cm, onDarkStrip: false));
+            }
             if (isDirect && !directCheck.CanUpgradeNow)
             {
-                Label blockedLbl = CreateLabel("· 当前不可升级", 13, MyraSkin.TextHostile);
-                blockedLbl.VerticalAlignment = VerticalAlignment.Bottom;
-                headRow.Widgets.Add(blockedLbl);
+                tagWidgets.Add(CreateKindTag("当前不可升级", isBlocked: true, onDarkStrip: false));
             }
-            panel.Widgets.Add(headRow);
 
-            string desc = target.Description?.Trim();
-            if (!string.IsNullOrEmpty(desc))
+            // 有上方兵种卡片时去掉重复的「刀兵 步兵」标题行，仅保留精简标签与战法标签；已满阶无卡片时仍显示兵种名
+            if (!isDirect)
             {
-                panel.Widgets.Add(CreateWrappedLabel(desc, 12, CaptionColor, width));
+                var headRow = new HorizontalStackPanel { Spacing = 6 };
+                Label nameLbl = CreateLabel(target.Name, MyraSkin.FontSizeLead, MyraSkin.TextHighlight);
+                nameLbl.VerticalAlignment = VerticalAlignment.Center;
+                nameLbl.Margin = new Thickness(0, 0, 10, 0);
+                headRow.Widgets.Add(nameLbl);
+                foreach (Widget chip in tagWidgets)
+                {
+                    headRow.Widgets.Add(chip);
+                }
+                panel.Widgets.Add(headRow);
+            }
+            else if (tagWidgets.Count > 0)
+            {
+                panel.Widgets.Add(CreateWidgetTagFlow(tagWidgets, width));
+            }
+
+            if (!string.IsNullOrEmpty(prose))
+            {
+                panel.Widgets.Add(CreateWrappedLabel(prose, MyraSkin.FontSizeCaption, CaptionColor, width));
             }
 
             panel.Widgets.Add(this.CreateMetricBar(m, target, isDirect, width));
@@ -793,26 +825,27 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 AddCompactConditions(panel, "升级条件", directCheck.ConditionItems, width);
                 if (!string.IsNullOrEmpty(directCheck.ResourceGuidance))
                 {
-                    panel.Widgets.Add(CreateWrappedLabel(directCheck.ResourceGuidance, 13, MyraSkin.TextWarning, width));
+                    panel.Widgets.Add(CreateWrappedLabel(directCheck.ResourceGuidance, MyraSkin.FontSizeCaption, MyraSkin.TextWarning, width));
                 }
             }
             else if (item.DirectChecks.Count == 0)
             {
-                panel.Widgets.Add(CreateWrappedLabel("该编队已升至顶阶兵种。", 13, MyraSkin.TextFriendly, width));
+                panel.Widgets.Add(CreateWrappedLabel("该编队已升至顶阶兵种。", MyraSkin.FontSizeCaption, MyraSkin.TextFriendly, width));
             }
 
             var traits = GetAttackTraits(target);
             if (traits.Count > 0)
             {
                 var traitRow = new HorizontalStackPanel { Spacing = 8 };
-                traitRow.Widgets.Add(CreateLabel("攻击特性", 13, MyraSkin.TextTitle));
-                traitRow.Widgets.Add(CreateWrappedLabel(string.Join("  ·  ", traits), 13, MyraSkin.TextPrimary, width - 66));
+                traitRow.Widgets.Add(CreateLabel("攻击特性", MyraSkin.FontSizeCaption, MyraSkin.TextTitle));
+                traitRow.Widgets.Add(CreateWrappedLabel(string.Join("  ·  ", traits), MyraSkin.FontSizeBody, MyraSkin.TextPrimary, width - 74));
                 panel.Widgets.Add(traitRow);
             }
 
-            if (target.Influences != null && target.Influences.Count > 0)
+            var passiveInfs = target.Influences?.Where(x => !IsCombatMethodUnlock(x)).ToList();
+            if (passiveInfs != null && passiveInfs.Count > 0)
             {
-                AddCompactInfluences(panel, target.Influences, width);
+                AddCompactInfluences(panel, passiveInfs, width);
             }
         }
 
@@ -848,7 +881,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 (lastTitle, lastVal, MyraSkin.TextHighlight)
             };
 
-            const int barHeight = 46;
+            const int barHeight = 52;
             int colWidth = (width - (cols.Length - 1)) / cols.Length;
 
             var bar = new HorizontalStackPanel
@@ -874,14 +907,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 var cell = new VerticalStackPanel
                 {
                     Width = colWidth,
-                    Spacing = 2,
+                    Spacing = 3,
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                Label t = CreateLabel(cols[i].Title, 11, MyraSkin.TextSecondary);
+                Label t = CreateLabel(cols[i].Title, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
                 t.HorizontalAlignment = HorizontalAlignment.Center;
                 cell.Widgets.Add(t);
 
-                Label v = CreateLabel(cols[i].Value, 13, cols[i].Color);
+                Label v = CreateLabel(cols[i].Value, MyraSkin.FontSizeBody, cols[i].Color);
                 v.HorizontalAlignment = HorizontalAlignment.Center;
                 cell.Widgets.Add(v);
 
@@ -937,7 +970,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 hintColor = directCheck.BlockedOnlyByExp ? MyraSkin.TextWarning : MyraSkin.TextHostile;
             }
 
-            Label hintLabel = CreateWrappedLabel(hintText, 13, hintColor, RightInnerWidth - ConfirmButtonWidth - 12);
+            Label hintLabel = CreateWrappedLabel(hintText, MyraSkin.FontSizeCaption, hintColor, RightInnerWidth - ConfirmButtonWidth - 12);
             hintLabel.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(hintLabel);
 
@@ -983,7 +1016,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Spacing = 8
             };
 
-            int treeViewportHeight = Math.Max(200, this.innerBodyHeight - TreePreviewHeight - 17);
+            int treeViewportHeight = Math.Max(180, this.innerBodyHeight - TreePreviewHeight - 17);
             stack.Widgets.Add(this.BuildRouteTreeCanvas(item, treeViewportHeight, initialScroll));
 
             stack.Widgets.Add(new Panel
@@ -1085,13 +1118,47 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             bool needsScroll = contentHeight > viewportHeight;
             int canvasWidth = needsScroll ? RightInnerWidth - ScrollBarWidth : RightInnerWidth;
 
-            int nodeWidth = (canvasWidth - (colCount - 1) * TreeColGap) / Math.Max(1, colCount);
-            if (colCount <= 3)
+            // 按全树最宽节点紧贴测宽并统一全树等宽，既保持四列整齐韵律，又消除多余右侧留白
+            SpriteFontBase nameFont = TextManager.GetFont(MyraSkin.FontSizeCaption);
+            SpriteFontBase subFont = TextManager.GetFont(MyraSkin.FontSizeMicro);
+            int maxNeededWidth = TreeNodeMinWidth;
+            var nodeInfoCache = new Dictionary<RouteTreeNode, TreeNodeDisplay>();
+            void MeasureNodeWidths(RouteTreeNode node)
             {
-                nodeWidth = Math.Min(nodeWidth, 186);
+                TreeNodeDisplay info = this.BuildTreeNodeDisplay(item, node.Kind, node.Depth, ancestors.Count);
+                nodeInfoCache[node] = info;
+                float textW = nameFont.MeasureString(node.Kind.Name).X;
+                if (!string.IsNullOrEmpty(info.SubText))
+                {
+                    textW = Math.Max(textW, subFont.MeasureString(info.SubText).X);
+                }
+                if (!string.IsNullOrEmpty(info.SubText2))
+                {
+                    textW = Math.Max(textW, subFont.MeasureString(info.SubText2).X);
+                }
+                int leftPad = info.IsCurrent ? 6 : 4;
+                int needed = leftPad + TreeSpriteSize + 5 + (int)Math.Ceiling(textW) + 7;
+                if (needed > maxNeededWidth)
+                {
+                    maxNeededWidth = needed;
+                }
+                foreach (RouteTreeNode child in node.Children)
+                {
+                    MeasureNodeWidths(child);
+                }
             }
-            int totalTreeWidth = colCount * nodeWidth + (colCount - 1) * TreeColGap;
-            int startX = Math.Max(0, (canvasWidth - totalTreeWidth) / 2);
+            MeasureNodeWidths(rootNode);
+
+            int usableWidth = canvasWidth - 2 * TreeSideMargin;
+            int maxUniformWidth = (usableWidth - Math.Max(0, colCount - 1) * TreeColGap) / Math.Max(1, colCount);
+            int nodeWidth = Math.Min(maxNeededWidth, maxUniformWidth);
+
+            int maxColGap = colCount >= 4 ? 56 : (colCount == 3 ? 76 : 88);
+            int colGap = colCount > 1
+                ? MathHelper.Clamp((usableWidth - colCount * nodeWidth) / (colCount - 1), TreeColGap, maxColGap)
+                : 0;
+            int totalTreeWidth = colCount * nodeWidth + (colCount - 1) * colGap;
+            int startX = Math.Max(TreeSideMargin, (canvasWidth - totalTreeWidth) / 2);
             int verticalOffset = needsScroll ? 0 : Math.Max(0, (viewportHeight - (leafCounter * (TreeNodeHeight + TreeNodeSpacingY) - TreeNodeSpacingY + 16)) / 2);
 
             var canvas = new Panel
@@ -1104,8 +1171,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             void DrawEdges(RouteTreeNode node)
             {
                 if (node.Children.Count == 0) return;
-                int fromX = startX + node.Depth * (nodeWidth + TreeColGap) + nodeWidth;
-                int toX = startX + (node.Depth + 1) * (nodeWidth + TreeColGap);
+                int fromX = startX + node.Depth * (nodeWidth + colGap) + nodeWidth;
+                int toX = startX + (node.Depth + 1) * (nodeWidth + colGap);
                 int trunkX = (fromX + toX) / 2;
                 int parentY = node.CenterY + verticalOffset;
 
@@ -1132,9 +1199,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             void DrawNodes(RouteTreeNode node)
             {
-                int x = startX + node.Depth * (nodeWidth + TreeColGap);
+                int x = startX + node.Depth * (nodeWidth + colGap);
                 int y = node.CenterY + verticalOffset - TreeNodeHeight / 2;
-                Place(canvas, this.CreateTreeNodeWidget(item, node.Kind, node.Depth, ancestors.Count, nodeWidth), x, y);
+                Place(canvas, this.CreateTreeNodeWidget(node.Kind, nodeInfoCache[node], nodeWidth), x, y);
                 foreach (RouteTreeNode child in node.Children)
                 {
                     DrawNodes(child);
@@ -1164,7 +1231,31 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             return this.treeScrollViewer;
         }
 
-        private Widget CreateTreeNodeWidget(MilitaryItem item, MilitaryKind kind, int depth, int currentDepth, int width)
+        private readonly struct TreeNodeDisplay
+        {
+            public readonly bool IsCurrent;
+            public readonly bool IsDirect;
+            public readonly bool IsSelected;
+            public readonly bool SpriteActive;
+            public readonly string SubText;
+            public readonly string SubText2;
+            public readonly Color SubColor;
+            public readonly Color SubColor2;
+
+            public TreeNodeDisplay(bool isCurrent, bool isDirect, bool isSelected, bool spriteActive, string subText, string subText2, Color subColor, Color subColor2)
+            {
+                this.IsCurrent = isCurrent;
+                this.IsDirect = isDirect;
+                this.IsSelected = isSelected;
+                this.SpriteActive = spriteActive;
+                this.SubText = subText;
+                this.SubText2 = subText2;
+                this.SubColor = subColor;
+                this.SubColor2 = subColor2;
+            }
+        }
+
+        private TreeNodeDisplay BuildTreeNodeDisplay(MilitaryItem item, MilitaryKind kind, int depth, int currentDepth)
         {
             bool isCurrent = kind == item.Military.Kind;
             bool isAncestor = depth < currentDepth;
@@ -1172,9 +1263,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             bool isDirect = directCheck != null;
             bool isSelected = this.selectedRouteKind == kind;
 
-            // 副行：突出实时状态或战略资源配额，让玩家扫一眼就能分辨哪条终阶缺矿
+            // 副行：突出实时状态或战略资源编制；攻防分行排布以配合紧凑窄卡 + 48px 大兵模
             string subText;
+            string subText2 = null;
             Color subColor;
+            Color subColor2 = MyraSkin.TextSecondary;
             bool spriteActive = true;
 
             if (isCurrent)
@@ -1190,11 +1283,18 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
             else if (isDirect)
             {
-                string poolTag = GetPoolShortTag(kind.ID);
+                var pool = ResourceTradeHelper.GetMilitaryQuotaPool(kind.ID);
                 if (directCheck.CanUpgradeNow)
                 {
-                    subText = string.IsNullOrEmpty(poolTag) ? "可升级" : $"可升 · {poolTag}";
+                    subText = "可升级";
                     subColor = MyraSkin.TextFriendly;
+                    if (pool != ResourceMilitaryPool.None && this.architecture.BelongedFaction != null)
+                    {
+                        int used = ResourceTradeHelper.GetFactionPoolUsed(this.architecture.BelongedFaction, pool);
+                        int quota = ResourceTradeHelper.GetFactionPoolQuota(this.architecture.BelongedFaction, pool);
+                        subText2 = $"{GetPoolShortTag(kind.ID)} {used} / {quota}";
+                        subColor2 = MyraSkin.TextFriendly;
+                    }
                 }
                 else
                 {
@@ -1212,17 +1312,24 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     int quota = ResourceTradeHelper.GetFactionPoolQuota(this.architecture.BelongedFaction, pool);
                     bool samePool = ResourceTradeHelper.GetMilitaryQuotaPool(item.Military.RealKindID) == pool;
                     bool ok = quota > 0 && (samePool ? used <= quota : used < quota);
-                    subText = $"{GetPoolShortTag(kind.ID)} {used}/{quota}";
+                    subText = $"{GetPoolShortTag(kind.ID)} {used} / {quota}";
                     subColor = ok ? MyraSkin.TextFriendly : (quota <= 0 ? MyraSkin.TextHostile : MyraSkin.TextWarning);
                     spriteActive = ok;
                 }
                 else
                 {
-                    subText = $"攻{kind.Offence} 防{kind.Defence}";
+                    subText = $"攻 {kind.Offence}";
+                    subText2 = $"防 {kind.Defence}";
                     subColor = MyraSkin.TextSecondary;
+                    subColor2 = MyraSkin.TextSecondary;
                 }
             }
 
+            return new TreeNodeDisplay(isCurrent, isDirect, isSelected, spriteActive, subText, subText2, subColor, subColor2);
+        }
+
+        private Widget CreateTreeNodeWidget(MilitaryKind kind, TreeNodeDisplay info, int width)
+        {
             var nodePanel = new Panel
             {
                 Width = width,
@@ -1230,7 +1337,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
 
             // 当前编队用左侧 3px 金竖条标识；选中查看的节点用底部 2px 金线标识，延续无外框质感
-            if (isCurrent)
+            if (info.IsCurrent)
             {
                 nodePanel.Widgets.Add(new Panel
                 {
@@ -1240,7 +1347,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     Background = new SolidBrush(MyraSkin.TextHighlight)
                 });
             }
-            if (isSelected)
+            if (info.IsSelected)
             {
                 nodePanel.Widgets.Add(new Panel
                 {
@@ -1253,33 +1360,37 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             var row = new HorizontalStackPanel
             {
-                Spacing = 6,
-                Left = isCurrent ? 7 : 6,
+                Spacing = 5,
+                Left = info.IsCurrent ? 6 : 4,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            Widget sprite = CreateTroopSpriteWidget(kind, TreeSpriteSize, spriteActive);
+            Widget sprite = CreateTroopSpriteWidget(kind, TreeSpriteSize, info.SpriteActive);
             sprite.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(sprite);
 
             var textStack = new VerticalStackPanel
             {
-                Spacing = 1,
+                Spacing = info.SubText2 != null ? 0 : 2,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            Color nameColor = isSelected || isCurrent
+            Color nameColor = info.IsSelected || info.IsCurrent
                 ? MyraSkin.TextHighlight
-                : spriteActive ? MyraSkin.TextPrimary : MyraSkin.TextSecondary;
-            textStack.Widgets.Add(CreateLabel(kind.Name, 13, nameColor));
-            textStack.Widgets.Add(CreateLabel(subText, 11, subColor));
+                : info.SpriteActive ? MyraSkin.TextPrimary : MyraSkin.TextSecondary;
+            textStack.Widgets.Add(CreateLabel(kind.Name, MyraSkin.FontSizeCaption, nameColor));
+            textStack.Widgets.Add(CreateLabel(info.SubText, MyraSkin.FontSizeMicro, info.SubColor));
+            if (info.SubText2 != null)
+            {
+                textStack.Widgets.Add(CreateLabel(info.SubText2, MyraSkin.FontSizeMicro, info.SubColor2));
+            }
             row.Widgets.Add(textStack);
             nodePanel.Widgets.Add(row);
 
-            Color fill = isSelected
+            Color fill = info.IsSelected
                 ? CardSelectedFill
-                : isCurrent ? CardHoverFill : (spriteActive ? CardIdleFill : CardBlockedFill);
-            Color hover = isSelected
+                : info.IsCurrent ? CardHoverFill : (info.SpriteActive ? CardIdleFill : CardBlockedFill);
+            Color hover = info.IsSelected
                 ? CardSelectedFill
-                : (spriteActive ? CardHoverFill : CardBlockedHoverFill);
+                : (info.SpriteActive ? CardHoverFill : CardBlockedHoverFill);
 
             var button = new Button
             {
@@ -1295,7 +1406,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 if (this.dragDistance > DragThreshold) return;
                 this.selectedRouteKind = kind;
-                if (isDirect)
+                if (info.IsDirect)
                 {
                     this.selectedUpgradeKind = kind;
                 }
@@ -1304,7 +1415,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             return button;
         }
 
-        // 路线页底部快览条：展示当前点选节点的攻防、资源配额状态与核心特技，并支持一键跳回升级页
+        // 路线页底部快览条：无滚动条，4 行定高结构化展示（标题+标签+按钮 / 四列属性带 / 配额与编制 / 优先新增特性）
         private Widget BuildRoutePreviewPanel(MilitaryItem item)
         {
             Military m = item.Military;
@@ -1320,83 +1431,73 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Background = new SolidBrush(StripFillColor)
             };
 
-            int textWidth = isDirect ? RightInnerWidth - 134 : RightInnerWidth - 24;
+            int innerWidth = RightInnerWidth - 24;
             var infoStack = new VerticalStackPanel
             {
-                Width = textWidth,
-                Spacing = 4,
+                Width = innerWidth,
+                Spacing = 5,
                 VerticalAlignment = VerticalAlignment.Center
             };
 
-            // 行 1：兵种名 + 类型 + 简介
-            var row1 = new HorizontalStackPanel { Spacing = 8 };
-            row1.Widgets.Add(CreateLabel(kind.Name, 16, MyraSkin.TextHighlight));
-            Label typeLbl = CreateLabel(kind.TypeName, 12, MyraSkin.TextSecondary);
-            typeLbl.VerticalAlignment = VerticalAlignment.Bottom;
-            row1.Widgets.Add(typeLbl);
-
-            string desc = kind.Description?.Trim();
-            if (!string.IsNullOrEmpty(desc))
+            // 行 1（30px）：兵种名（去掉重复兵种大类文字）+ 无边框定位/升级标签 + 右侧跳转按钮
+            var row1 = new Panel
             {
-                Label descLbl = CreateLabel(desc, 12, CaptionColor);
-                descLbl.VerticalAlignment = VerticalAlignment.Bottom;
-                row1.Widgets.Add(descLbl);
-            }
-            infoStack.Widgets.Add(row1);
+                Width = innerWidth,
+                Height = 30
+            };
 
-            // 行 2：核心数值速览
-            string expNeed = kind.CanLevelUp && kind.LevelUpKindID.Count > 0 ? $"  ·  升下阶需 {kind.LevelUpExperience} 经" : "  ·  顶阶";
-            string statsLine = $"攻 {kind.Offence} ({FormatDelta(kind.Offence - m.Kind.Offence)})  ·  防 {kind.Defence} ({FormatDelta(kind.Defence - m.Kind.Defence)})  ·  行动 {kind.Movability} / 射程 {kind.OffenceRadius}  ·  千兵月粮 {FormatShort(kind.EffectiveFoodPer1000Soldiers)} / 月饷 {FormatShort(kind.EffectiveFundPer1000Soldiers)}{expNeed}";
-            infoStack.Widgets.Add(CreateWrappedLabel(statsLine, 12, MyraSkin.TextPrimary, textWidth));
-
-            // 行 3：战略资源配额 / 编制上限与可执行资源指引
-            Faction faction = this.architecture.BelongedFaction;
-            var pool = ResourceTradeHelper.GetMilitaryQuotaPool(kind.ID);
-            int curCount = faction?.Militaries.Count(x => x != null && x.RealKindID == kind.ID) ?? 0;
-            string reqLine;
-            Color reqColor;
-            if (pool != ResourceMilitaryPool.None && faction != null)
+            var row1Left = new HorizontalStackPanel
             {
-                var info = ResourceTradeHelper.GetPoolDisplayInfo(pool);
-                int used = ResourceTradeHelper.GetFactionPoolUsed(faction, pool);
-                int quota = ResourceTradeHelper.GetFactionPoolQuota(faction, pool);
-                bool samePool = ResourceTradeHelper.GetMilitaryQuotaPool(m.RealKindID) == pool;
-                bool ok = quota > 0 && (samePool ? used <= quota : used < quota);
-                string rawGuidance = ok ? null : BuildResourceGuidance(faction, pool)?.Replace("资源提示：", "");
-                string guidance = string.IsNullOrEmpty(rawGuidance) ? "" : "；" + rawGuidance;
-                reqLine = $"{(ok ? "√" : "×")} {info.PoolName}：{used}/{quota} 队（编制 {curCount}/{kind.RecruitLimit}）{guidance}";
-                reqColor = ok ? MyraSkin.TextFriendly : MyraSkin.TextWarning;
-            }
-            else
+                Spacing = 6,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Label nameLbl = CreateLabel(kind.Name, MyraSkin.FontSizeLead, MyraSkin.TextHighlight);
+            nameLbl.VerticalAlignment = VerticalAlignment.Center;
+            nameLbl.Margin = new Thickness(0, 0, 10, 0);
+            row1Left.Widgets.Add(nameLbl);
+
+            int row1Avail = (isDirect ? innerWidth - 110 : innerWidth)
+                - (int)Math.Ceiling(TextManager.GetFont(MyraSkin.FontSizeLead).MeasureString(kind.Name).X)
+                - 18;
+            var (tags, prose) = ParseKindDescription(kind);
+            var combatMethods = ExtractCombatMethods(kind);
+            var routeTagWidgets = new List<Widget>();
+            if (kind == m.Kind)
             {
-                bool limitOk = curCount < kind.RecruitLimit;
-                reqLine = $"{(limitOk ? "√" : "×")} 不占战略资源配额  ·  势力编制 {curCount}/{kind.RecruitLimit} 队";
-                reqColor = limitOk ? MyraSkin.TextFriendly : MyraSkin.TextHostile;
+                routeTagWidgets.Add(CreateKindTag("当前兵种", isBlocked: false, onDarkStrip: true));
             }
-            infoStack.Widgets.Add(CreateWrappedLabel(reqLine, 12, reqColor, textWidth));
-
-            // 行 4：关键兵种特技摘要
-            var infDescs = kind.Influences?
-                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Description))
-                .Select(x => x.Description.Trim())
-                .Take(2)
-                .ToList();
-            if (infDescs != null && infDescs.Count > 0)
+            foreach (string t in tags)
             {
-                string extra = kind.Influences.Count > 2 ? $" 等{kind.Influences.Count}项" : "";
-                infoStack.Widgets.Add(CreateWrappedLabel("特性：" + string.Join("；", infDescs) + extra, 12, MyraSkin.TextSecondary, textWidth));
+                routeTagWidgets.Add(CreateKindTag(t, isBlocked: false, onDarkStrip: true));
             }
+            foreach (CombatMethod cm in combatMethods)
+            {
+                routeTagWidgets.Add(this.CreateCombatMethodTag(cm, onDarkStrip: true));
+            }
+            if (isDirect && !directCheck.CanUpgradeNow)
+            {
+                routeTagWidgets.Add(CreateKindTag(directCheck.ShortBlocker ?? "不可升级", isBlocked: true, onDarkStrip: true));
+            }
+            int usedTagWidth = 0;
+            foreach (Widget chip in routeTagWidgets)
+            {
+                int cw = chip.Measure(new Point(innerWidth, 30)).X;
+                if (usedTagWidth + cw > row1Avail)
+                {
+                    break;
+                }
+                row1Left.Widgets.Add(chip);
+                usedTagWidth += cw + 6;
+            }
+            row1.Widgets.Add(row1Left);
 
-            container.Widgets.Add(infoStack);
-
-            // 若当前选中节点是直接下一阶，右侧提供一键跳回升级页定位该分支的按钮
             if (isDirect)
             {
                 string btnText = directCheck.CanUpgradeNow ? "选此升级" : "查看条件";
                 Button jumpBtn = MyraSkin.CreateButton(btnText, 98, out Label jumpLbl);
                 jumpBtn.HorizontalAlignment = HorizontalAlignment.Right;
                 jumpBtn.VerticalAlignment = VerticalAlignment.Center;
-                jumpLbl.Font = TextManager.GetFont(14);
                 jumpLbl.TextColor = directCheck.CanUpgradeNow ? MyraSkin.TextHighlight : MyraSkin.TextPrimary;
                 jumpBtn.Click += (sender, args) =>
                 {
@@ -1404,10 +1505,514 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.activeTabIndex = 0;
                     this.RefreshRightPanel();
                 };
-                container.Widgets.Add(jumpBtn);
+                row1.Widgets.Add(jumpBtn);
+            }
+            infoStack.Widgets.Add(row1);
+
+            // 行 2（42px）：四列对齐核心属性带（带涨跌配色，与编队升级页风格一致，消灭折行）
+            infoStack.Widgets.Add(CreateRouteMetricBar(m.Kind, kind, innerWidth));
+
+            // 行 3（20px）：资源限制兵种只展示配额（仅在单兵种编制已满时补充），常规兵种只展示势力编制，避免双上限干扰
+            var row3 = new Panel
+            {
+                Width = innerWidth,
+                Height = 20
+            };
+            Faction faction = this.architecture.BelongedFaction;
+            var pool = ResourceTradeHelper.GetMilitaryQuotaPool(kind.ID);
+            int curCount = faction?.Militaries.Count(x => x != null && x.RealKindID == kind.ID) ?? 0;
+            bool limitOk = curCount < kind.RecruitLimit;
+
+            string statusText;
+            Color statusColor;
+            if (pool != ResourceMilitaryPool.None && faction != null)
+            {
+                var info = ResourceTradeHelper.GetPoolDisplayInfo(pool);
+                int used = ResourceTradeHelper.GetFactionPoolUsed(faction, pool);
+                int quota = ResourceTradeHelper.GetFactionPoolQuota(faction, pool);
+                bool samePool = ResourceTradeHelper.GetMilitaryQuotaPool(m.RealKindID) == pool;
+                bool ok = quota > 0 && (samePool ? used <= quota : used < quota);
+                if (!ok)
+                {
+                    statusText = $"× {info.PoolName}：{used} / {quota} 队 · 需{info.ResourceHint}";
+                    statusColor = quota <= 0 ? MyraSkin.TextHostile : MyraSkin.TextWarning;
+                }
+                else if (!limitOk)
+                {
+                    statusText = $"× {info.PoolName}：{used} / {quota} 队 · 势力编制已满（{curCount} / {kind.RecruitLimit} 队）";
+                    statusColor = MyraSkin.TextHostile;
+                }
+                else
+                {
+                    statusText = $"√ {info.PoolName}：{used} / {quota} 队";
+                    statusColor = MyraSkin.TextFriendly;
+                }
+            }
+            else
+            {
+                statusText = limitOk
+                    ? $"√ 势力编制：{curCount} / {kind.RecruitLimit} 队"
+                    : $"× 势力编制已满：{curCount} / {kind.RecruitLimit} 队";
+                statusColor = limitOk ? MyraSkin.TextFriendly : MyraSkin.TextHostile;
+            }
+            Label statusLbl = CreateLabel(statusText, MyraSkin.FontSizeCaption, statusColor);
+            statusLbl.VerticalAlignment = VerticalAlignment.Center;
+            row3.Widgets.Add(statusLbl);
+            infoStack.Widgets.Add(row3);
+
+            // 行 4（20px）：展示兵种自身被动特性（战法已独立至行 1 标签），悬停可看全部特性明细
+            infoStack.Widgets.Add(this.CreateRouteTraitRow(m.Kind, kind, prose, innerWidth));
+
+            container.Widgets.Add(infoStack);
+            return container;
+        }
+
+        private static Widget CreateRouteMetricBar(MilitaryKind cur, MilitaryKind kind, int width)
+        {
+            int offDelta = kind.Offence - cur.Offence;
+            int defDelta = kind.Defence - cur.Defence;
+            string offVal = kind == cur ? kind.Offence.ToString() : $"{kind.Offence} ({FormatDelta(offDelta)})";
+            string defVal = kind == cur ? kind.Defence.ToString() : $"{kind.Defence} ({FormatDelta(defDelta)})";
+
+            var cols = new (string Title, string Value, Color Color)[]
+            {
+                ("攻击", offVal, DeltaColor(offDelta)),
+                ("防御", defVal, DeltaColor(defDelta)),
+                ("行动 / 射程", $"{kind.Movability} / {kind.OffenceRadius}", MyraSkin.TextPrimary),
+                ("千兵月粮 / 饷", $"{FormatShort(kind.EffectiveFoodPer1000Soldiers)} / {FormatShort(kind.EffectiveFundPer1000Soldiers)}", MyraSkin.TextSecondary)
+            };
+
+            const int barHeight = 42;
+            int colWidth = (width - (cols.Length - 1)) / cols.Length;
+
+            var bar = new HorizontalStackPanel
+            {
+                Width = width,
+                Height = barHeight,
+                Background = new SolidBrush(SubStripFillColor)
+            };
+
+            for (int i = 0; i < cols.Length; i++)
+            {
+                if (i > 0)
+                {
+                    bar.Widgets.Add(new Panel
+                    {
+                        Width = 1,
+                        Height = barHeight - 14,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Background = new SolidBrush(SoftDividerColor)
+                    });
+                }
+
+                var cell = new VerticalStackPanel
+                {
+                    Width = colWidth,
+                    Spacing = 1,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Label t = CreateLabel(cols[i].Title, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
+                t.HorizontalAlignment = HorizontalAlignment.Center;
+                cell.Widgets.Add(t);
+
+                Label v = CreateLabel(cols[i].Value, MyraSkin.FontSizeCaption, cols[i].Color);
+                v.HorizontalAlignment = HorizontalAlignment.Center;
+                cell.Widgets.Add(v);
+
+                bar.Widgets.Add(cell);
             }
 
-            return container;
+            return bar;
+        }
+
+        private Widget CreateRouteTraitRow(MilitaryKind cur, MilitaryKind kind, string prose, int width)
+        {
+            var row = new HorizontalStackPanel
+            {
+                Width = width,
+                Height = 20,
+                Spacing = 8,
+                Background = Transparent
+            };
+
+            // 战法解锁条目（Kind.ID == 320）已独立移至第 1 行交互标签，此处仅展示兵种自身被动特性
+            var allInfs = kind.Influences?
+                .Where(x => x != null && !IsCombatMethodUnlock(x) && !string.IsNullOrWhiteSpace(x.Description))
+                .Select(x => (Id: x.ID, Desc: x.Description.Trim()))
+                .ToList() ?? new List<(int Id, string Desc)>();
+
+            SpriteFontBase font = TextManager.GetFont(MyraSkin.FontSizeCaption);
+            if (allInfs.Count == 0)
+            {
+                string titleText = "兵种简介";
+                Label titleLbl = CreateLabel(titleText, MyraSkin.FontSizeCaption, MyraSkin.TextTitle);
+                titleLbl.VerticalAlignment = VerticalAlignment.Center;
+                row.Widgets.Add(titleLbl);
+
+                int avail = width - (int)Math.Ceiling(font.MeasureString(titleText).X) - 10;
+                string body = string.IsNullOrEmpty(prose) ? "无特殊兵种特性" : TrimToWidth(prose, font, avail);
+                Label bodyLbl = CreateLabel(body, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
+                bodyLbl.VerticalAlignment = VerticalAlignment.Center;
+                row.Widgets.Add(bodyLbl);
+                return row;
+            }
+
+            var curIds = new HashSet<int>(cur.Influences?.Where(x => x != null && !IsCombatMethodUnlock(x)).Select(x => x.ID) ?? Enumerable.Empty<int>());
+            var newInfs = kind == cur
+                ? new List<(int Id, string Desc)>()
+                : allInfs.Where(x => !curIds.Contains(x.Id)).ToList();
+
+            bool showingNew = newInfs.Count > 0;
+            string labelTitle = showingNew ? "新增特性" : "兵种特性";
+            Color labelColor = showingNew ? MyraSkin.TextFriendly : MyraSkin.TextTitle;
+            Label headLbl = CreateLabel(labelTitle, MyraSkin.FontSizeCaption, labelColor);
+            headLbl.VerticalAlignment = VerticalAlignment.Center;
+            row.Widgets.Add(headLbl);
+
+            int textAvail = width - (int)Math.Ceiling(font.MeasureString(labelTitle).X) - 10;
+            var source = showingNew
+                ? newInfs.Select(x => x.Desc).ToList()
+                : allInfs.Select(x => x.Desc).ToList();
+
+            string fitted = FitTraitSummary(source, allInfs.Count, showingNew, font, textAvail);
+            Label textLbl = CreateLabel(HighlightEffect(fitted, MyraSkin.TextPrimary), MyraSkin.FontSizeCaption, MyraSkin.TextPrimary);
+            textLbl.VerticalAlignment = VerticalAlignment.Center;
+            row.Widgets.Add(textLbl);
+
+            if (this.popover != null && allInfs.Count > 0)
+            {
+                Action<VerticalStackPanel, int> fillTraits = (p, w) => FillPassiveTraitsPopover(p, kind, allInfs, curIds, kind != cur, w);
+                row.MouseEntered += (s, e) => headLbl.TextColor = MyraSkin.TextHighlight;
+                row.MouseLeft += (s, e) => headLbl.TextColor = labelColor;
+                row.TouchDown += (s, e) => this.popover.Show(row, fillTraits);
+                this.popover.Attach(row, fillTraits);
+            }
+            return row;
+        }
+
+        private static float MeasureHighlightedWidth(string text, SpriteFontBase font)
+        {
+            if (string.IsNullOrEmpty(text)) return 0f;
+            int valueTokens = Regex.Matches(text, @"\d+(?:\.\d+)?%?").Count;
+            return font.MeasureString(text).X + valueTokens * font.MeasureString("  ").X;
+        }
+
+        private static string FitTraitSummary(IReadOnlyList<string> traits, int totalCount, bool showingNew, SpriteFontBase font, int maxWidth)
+        {
+            if (traits.Count == 0) return "";
+            var picked = new List<string>();
+            for (int i = 0; i < traits.Count; i++)
+            {
+                bool hasMore = i < traits.Count - 1;
+                string suffix = hasMore
+                    ? $" 等{totalCount}项"
+                    : (showingNew && totalCount > traits.Count ? $"（共{totalCount}项）" : "");
+                string candidate = string.Join(" · ", picked.Concat(new[] { traits[i] })) + suffix;
+                if (MeasureHighlightedWidth(candidate, font) <= maxWidth)
+                {
+                    picked.Add(traits[i]);
+                }
+                else if (picked.Count == 0)
+                {
+                    string onlySuffix = totalCount > 1 ? $" 等{totalCount}项" : "";
+                    int suffixW = (int)Math.Ceiling(MeasureHighlightedWidth(onlySuffix, font));
+                    return TrimToWidth(traits[i], font, Math.Max(60, maxWidth - suffixW)) + onlySuffix;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            if (picked.Count < traits.Count)
+            {
+                return string.Join(" · ", picked) + $" 等{totalCount}项";
+            }
+            if (showingNew && totalCount > traits.Count)
+            {
+                string withTotal = string.Join(" · ", picked) + $"（共{totalCount}项）";
+                if (MeasureHighlightedWidth(withTotal, font) <= maxWidth)
+                {
+                    return withTotal;
+                }
+            }
+            return string.Join(" · ", picked);
+        }
+
+        private static string TrimToWidth(string text, SpriteFontBase font, int maxWidth)
+        {
+            if (string.IsNullOrEmpty(text) || font.MeasureString(text).X <= maxWidth)
+            {
+                return text ?? "";
+            }
+            for (int len = text.Length - 1; len > 1; len--)
+            {
+                string candidate = text.Substring(0, len) + "…";
+                if (font.MeasureString(candidate).X <= maxWidth)
+                {
+                    return candidate;
+                }
+            }
+            return text.Substring(0, 1) + "…";
+        }
+
+        private static (List<string> Tags, string Prose) ParseKindDescription(MilitaryKind kind)
+        {
+            var tags = new List<string>();
+            string desc = kind?.Description?.Trim() ?? "";
+            if (!string.IsNullOrEmpty(desc))
+            {
+                foreach (Match m in Regex.Matches(desc, "【([^】]+)】"))
+                {
+                    string t = m.Groups[1].Value.Trim();
+                    int idx = t.IndexOf("进阶兵种：", StringComparison.Ordinal);
+                    if (idx < 0) idx = t.IndexOf("进阶兵种:", StringComparison.Ordinal);
+                    if (idx >= 0)
+                    {
+                        t = t.Substring(idx + 5).Trim();
+                    }
+                    if (!string.IsNullOrEmpty(t) && !tags.Contains(t))
+                    {
+                        tags.Add(t);
+                    }
+                }
+            }
+            string prose = string.IsNullOrEmpty(desc)
+                ? ""
+                : Regex.Replace(desc, "【[^】]+】", "").Trim();
+            return (tags, prose);
+        }
+
+        private static bool IsCombatMethodUnlock(GameObjects.Influences.Influence influence)
+        {
+            return influence?.Kind != null && influence.Kind.ID == CombatMethodInfluenceKindId;
+        }
+
+        private static List<CombatMethod> ExtractCombatMethods(MilitaryKind kind)
+        {
+            var result = new List<CombatMethod>();
+            if (kind?.Influences == null) return result;
+            var allMethods = Session.Current?.Scenario?.GameCommonData?.AllCombatMethods;
+            if (allMethods == null) return result;
+
+            foreach (var inf in kind.Influences)
+            {
+                if (!IsCombatMethodUnlock(inf)) continue;
+                if (int.TryParse(inf.Parameter, out int cmId)
+                    && allMethods.TryGetValue(cmId, out CombatMethod cm)
+                    && cm != null
+                    && !result.Contains(cm))
+                {
+                    result.Add(cm);
+                }
+            }
+            return result;
+        }
+
+        private Widget CreateCombatMethodTag(CombatMethod cm, bool onDarkStrip)
+        {
+            const int chipHeight = 24;
+            Color fillColor = onDarkStrip ? PopoverColor : MyraSkin.ListRowColor;
+            var chip = new HorizontalStackPanel
+            {
+                Height = chipHeight,
+                Background = new SolidBrush(fillColor)
+            };
+            chip.Widgets.Add(new Panel
+            {
+                Width = 2,
+                Height = chipHeight,
+                Background = new SolidBrush(SkillNameColor * 0.9f)
+            });
+            var textHolder = new Panel
+            {
+                Height = chipHeight,
+                Padding = new Thickness(8, 0, 10, 0)
+            };
+            Label lbl = CreateLabel($"战法 · {cm.Name}", MyraSkin.FontSizeCaption, SkillNameColor);
+            lbl.VerticalAlignment = VerticalAlignment.Center;
+            textHolder.Widgets.Add(lbl);
+            chip.Widgets.Add(textHolder);
+
+            if (this.popover != null)
+            {
+                Action<VerticalStackPanel, int> fill = (p, w) => FillCombatMethodPopover(p, cm, w);
+                chip.MouseEntered += (s, e) => chip.Background = new SolidBrush(CardHoverFill);
+                chip.MouseLeft += (s, e) => chip.Background = new SolidBrush(fillColor);
+                chip.TouchDown += (s, e) => this.popover.Show(chip, fill);
+                this.popover.Attach(chip, fill);
+            }
+            return chip;
+        }
+
+        private static void FillCombatMethodPopover(VerticalStackPanel panel, CombatMethod cm, int width)
+        {
+            var header = new Panel { Width = width };
+            header.Widgets.Add(CreateLabel($"战法 · {cm.Name}", MyraSkin.FontSizeBody, SkillNameColor));
+            Label costLbl = CreateLabel($"消耗战意 {cm.Combativity}", MyraSkin.FontSizeCaption, MyraSkin.TextHighlight);
+            costLbl.HorizontalAlignment = HorizontalAlignment.Right;
+            costLbl.VerticalAlignment = VerticalAlignment.Center;
+            header.Widgets.Add(costLbl);
+            panel.Widgets.Add(header);
+
+            panel.Widgets.Add(new Panel
+            {
+                Width = width,
+                Height = 1,
+                Background = new SolidBrush(SoftDividerColor)
+            });
+
+            var effects = cm.Influences?
+                .Where(x => x != null && !string.IsNullOrWhiteSpace(x.Description))
+                .Select(x => x.Description.Trim())
+                .ToList();
+            if (effects != null && effects.Count > 0)
+            {
+                foreach (string desc in effects)
+                {
+                    panel.Widgets.Add(CreateWrappedLabel("· " + HighlightEffect(desc, MyraSkin.TextPrimary), MyraSkin.FontSizeCaption, MyraSkin.TextPrimary, width));
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(cm.Description))
+            {
+                panel.Widgets.Add(CreateWrappedLabel(HighlightEffect(cm.Description.Trim(), MyraSkin.TextPrimary), MyraSkin.FontSizeCaption, MyraSkin.TextPrimary, width));
+            }
+
+            if (cm.ArchitectureTarget)
+            {
+                panel.Widgets.Add(CreateLabel("可对建筑施放", MyraSkin.FontSizeMicro, MyraSkin.TextSecondary));
+            }
+        }
+
+        private static void FillPassiveTraitsPopover(
+            VerticalStackPanel panel,
+            MilitaryKind kind,
+            IReadOnlyList<(int Id, string Desc)> allInfs,
+            HashSet<int> curIds,
+            bool highlightNew,
+            int width)
+        {
+            var header = new Panel { Width = width };
+            header.Widgets.Add(CreateLabel($"{kind.Name} · 兵种特性", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
+            Label countLbl = CreateLabel($"共 {allInfs.Count} 项", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
+            countLbl.HorizontalAlignment = HorizontalAlignment.Right;
+            countLbl.VerticalAlignment = VerticalAlignment.Center;
+            header.Widgets.Add(countLbl);
+            panel.Widgets.Add(header);
+
+            panel.Widgets.Add(new Panel
+            {
+                Width = width,
+                Height = 1,
+                Background = new SolidBrush(SoftDividerColor)
+            });
+
+            var ordered = highlightNew
+                ? allInfs.OrderByDescending(x => !curIds.Contains(x.Id)).ToList()
+                : allInfs.ToList();
+            foreach (var inf in ordered)
+            {
+                bool isNew = highlightNew && !curIds.Contains(inf.Id);
+                Color textColor = isNew ? MyraSkin.TextPrimary : MyraSkin.TextSecondary;
+                string prefix = isNew ? "＋ " : "· ";
+                panel.Widgets.Add(CreateWrappedLabel(prefix + HighlightEffect(inf.Desc, textColor), MyraSkin.FontSizeCaption, textColor, width));
+            }
+        }
+
+        private static Widget CreateWidgetTagFlow(IReadOnlyList<Widget> chips, int maxWidth)
+        {
+            const int spacing = 6;
+            var flow = new VerticalStackPanel
+            {
+                Spacing = spacing,
+                Width = maxWidth
+            };
+            HorizontalStackPanel row = null;
+            int usedWidth = 0;
+            foreach (Widget chip in chips)
+            {
+                int cw = chip.Measure(new Point(maxWidth, int.MaxValue)).X;
+                if (row == null || (usedWidth > 0 && usedWidth + spacing + cw > maxWidth))
+                {
+                    row = new HorizontalStackPanel { Spacing = spacing };
+                    flow.Widgets.Add(row);
+                    usedWidth = 0;
+                }
+                row.Widgets.Add(chip);
+                usedWidth += (usedWidth > 0 ? spacing : 0) + cw;
+            }
+            return flow;
+        }
+
+        // 无边框深底块 + 左侧 2px 细语义色条，与城池详情定位标签视觉完全统一
+        private static Widget CreateKindTag(string text, bool isBlocked, bool onDarkStrip)
+        {
+            const int chipHeight = 24;
+            Color accentColor;
+            Color textColor;
+            if (isBlocked)
+            {
+                accentColor = MyraSkin.TextHostile;
+                textColor = MyraSkin.TextHostile;
+            }
+            else if (text == "顶阶" || text == "当前兵种")
+            {
+                accentColor = MyraSkin.TextHighlight;
+                textColor = MyraSkin.TextHighlight;
+            }
+            else if (text.Contains("经验升级"))
+            {
+                accentColor = LineColor;
+                textColor = MyraSkin.TextPrimary;
+            }
+            else if (text.StartsWith("相关"))
+            {
+                accentColor = LineColor;
+                textColor = MyraSkin.TextSecondary;
+            }
+            else
+            {
+                textColor = MyraSkin.TextTitle;
+                if (text.Contains("攻击") || text.Contains("暴击") || text.Contains("攻城") || text.Contains("武器"))
+                {
+                    accentColor = MyraSkin.TextHostile;
+                }
+                else if (text.Contains("防御") || text.Contains("平衡"))
+                {
+                    accentColor = MyraSkin.TextFriendly;
+                }
+                else if (text.Contains("机动") || text.Contains("射程") || text.Contains("范围") || text.Contains("适性"))
+                {
+                    accentColor = SkillNameColor;
+                }
+                else
+                {
+                    accentColor = MyraSkin.TextHighlight;
+                }
+            }
+
+            Color fillColor = onDarkStrip ? PopoverColor : MyraSkin.ListRowColor;
+            var chip = new HorizontalStackPanel
+            {
+                Height = chipHeight,
+                Background = new SolidBrush(fillColor)
+            };
+            chip.Widgets.Add(new Panel
+            {
+                Width = 2,
+                Height = chipHeight,
+                Background = new SolidBrush(accentColor * 0.85f)
+            });
+            var textHolder = new Panel
+            {
+                Height = chipHeight,
+                Padding = new Thickness(8, 0, 10, 0)
+            };
+            Label lbl = CreateLabel(text, MyraSkin.FontSizeCaption, textColor);
+            lbl.VerticalAlignment = VerticalAlignment.Center;
+            textHolder.Widgets.Add(lbl);
+            chip.Widgets.Add(textHolder);
+            return chip;
         }
 
         #endregion
@@ -1416,20 +2021,20 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private static void AddCompactConditions(VerticalStackPanel panel, string title, IReadOnlyList<KeyValuePair<string, bool?>> conditions, int width)
         {
-            panel.Widgets.Add(CreateLabel(title, 13, MyraSkin.TextTitle));
+            panel.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeCaption, MyraSkin.TextTitle));
             if (conditions == null || conditions.Count == 0)
             {
-                panel.Widgets.Add(CreateLabel("√ 满足全部升级条件", 13, MyraSkin.TextFriendly));
+                panel.Widgets.Add(CreateLabel("√ 满足全部升级条件", MyraSkin.FontSizeCaption, MyraSkin.TextFriendly));
                 return;
             }
             foreach (var cond in conditions)
             {
                 Color markColor = cond.Value == null ? MyraSkin.TextDisabled : cond.Value.Value ? MyraSkin.TextFriendly : MyraSkin.TextHostile;
                 var row = new HorizontalStackPanel { Spacing = 6 };
-                Label mark = CreateLabel(cond.Value == null ? "－" : cond.Value.Value ? "√" : "×", 13, markColor);
-                mark.Width = 14;
+                Label mark = CreateLabel(cond.Value == null ? "－" : cond.Value.Value ? "√" : "×", MyraSkin.FontSizeBody, markColor);
+                mark.Width = 16;
                 row.Widgets.Add(mark);
-                row.Widgets.Add(CreateWrappedLabel(cond.Key, 13, cond.Value == false ? MyraSkin.TextPrimary : MyraSkin.TextSecondary, width - 20));
+                row.Widgets.Add(CreateWrappedLabel(cond.Key, MyraSkin.FontSizeCaption, cond.Value == false ? MyraSkin.TextHostile : MyraSkin.TextSecondary, width - 22));
                 panel.Widgets.Add(row);
             }
         }
@@ -1439,11 +2044,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var list = influences.Where(x => x != null && !string.IsNullOrWhiteSpace(x.Description)).ToList();
             if (list.Count == 0) return;
 
-            panel.Widgets.Add(CreateLabel("兵种特性", 13, MyraSkin.TextTitle));
+            panel.Widgets.Add(CreateLabel("兵种特性", MyraSkin.FontSizeCaption, MyraSkin.TextTitle));
             foreach (var inf in list)
             {
                 string text = "· " + HighlightEffect(inf.Description, MyraSkin.TextPrimary);
-                panel.Widgets.Add(CreateWrappedLabel(text, 13, MyraSkin.TextPrimary, width));
+                panel.Widgets.Add(CreateWrappedLabel(text, MyraSkin.FontSizeBody, MyraSkin.TextPrimary, width));
             }
         }
 
@@ -1492,16 +2097,16 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 if (poolOk)
                 {
                     string extra = samePool ? "同池进阶不额外占名额" : $"余 {quota - used} 队";
-                    items.Add(new KeyValuePair<string, bool?>($"{info.PoolName}：{used}/{quota} 队（{extra}）", true));
+                    items.Add(new KeyValuePair<string, bool?>($"{info.PoolName}：{used} / {quota} 队（{extra}）", true));
                 }
                 else
                 {
                     string shortTag = "缺" + GetPoolShortTag(target.ID);
                     string reason = quota <= 0
-                        ? $"{info.PoolName}未解锁（0/0 队，需开发 {info.ResourceHint}，L1+{info.PerL1}/L2+{info.PerL2}）"
-                        : $"{info.PoolName}已满（{used}/{quota} 队，需扩建或新增 {info.ResourceHint}）";
+                        ? $"{info.PoolName}未解锁（0 / 0 队，需开发 {info.ResourceHint}，L1+{info.PerL1}/L2+{info.PerL2}）"
+                        : $"{info.PoolName}已满（{used} / {quota} 队，需扩建或新增 {info.ResourceHint}）";
                     items.Add(new KeyValuePair<string, bool?>(reason, false));
-                    AddBlocker(shortTag, quota <= 0 ? $"缺{GetPoolShortTag(target.ID)}配额" : $"{info.PoolName}已满({used}/{quota})");
+                    AddBlocker(shortTag, quota <= 0 ? $"缺{GetPoolShortTag(target.ID)}编制" : $"{info.PoolName}已满（{used} / {quota}）");
                     resourceGuidance = BuildResourceGuidance(faction, targetPool);
                 }
             }
@@ -1518,14 +2123,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 }
             }
             bool limitOk = curSameKind < target.RecruitLimit;
-            items.Add(new KeyValuePair<string, bool?>(
-                limitOk
-                    ? $"势力编制上限：{curSameKind} / {target.RecruitLimit} 队"
-                    : $"已达该兵种势力上限（{curSameKind} / {target.RecruitLimit} 队）",
-                limitOk));
+            if (targetPool == ResourceMilitaryPool.None || faction == null || !limitOk)
+            {
+                items.Add(new KeyValuePair<string, bool?>(
+                    limitOk
+                        ? $"势力编制上限：{curSameKind} / {target.RecruitLimit} 队"
+                        : $"已达该兵种势力上限（{curSameKind} / {target.RecruitLimit} 队）",
+                    limitOk));
+            }
             if (!limitOk)
             {
-                AddBlocker("编制已满", $"编制上限已满({curSameKind}/{target.RecruitLimit})");
+                AddBlocker("编制已满", $"编制上限已满（{curSameKind} / {target.RecruitLimit}）");
             }
 
             bool targetCondOk = target.CheckConditions(this.architecture);
@@ -1731,7 +2339,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Height = size,
                 Background = new SolidBrush(StripFillColor)
             };
-            Label lbl = CreateLabel(kind?.TypeName ?? "兵", Math.Max(11, size / 3), MyraSkin.TextSecondary);
+            Label lbl = CreateLabel(kind?.TypeName ?? "兵", Math.Max(MyraSkin.FontSizeMicro, size / 3), MyraSkin.TextSecondary);
             lbl.HorizontalAlignment = HorizontalAlignment.Center;
             lbl.VerticalAlignment = VerticalAlignment.Center;
             placeholder.Widgets.Add(lbl);
@@ -1779,6 +2387,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 return;
             }
+            this.popover?.HideIfOutside(position.Value);
             foreach (ScrollViewer viewer in this.dragViewers)
             {
                 if (MyraWidgets.IsShown(viewer) && viewer.ContainsGlobalPoint(position.Value))
@@ -1802,6 +2411,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.dragDistance += Math.Abs(delta);
             if (this.dragDistance > DragThreshold)
             {
+                this.popover?.Hide();
                 Point scroll = this.dragViewer.ScrollPosition;
                 scroll.Y = MathHelper.Clamp(scroll.Y - delta, 0, this.dragViewer.ScrollMaximum.Y);
                 this.dragViewer.ScrollPosition = scroll;

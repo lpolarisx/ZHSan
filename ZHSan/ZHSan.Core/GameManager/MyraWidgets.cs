@@ -21,7 +21,7 @@ namespace GameManager
         /// <summary>
         /// 分区标题行的高度
         /// </summary>
-        public const int SectionTitleHeight = 30;
+        public const int SectionTitleHeight = 32;
 
         // 卡片、边框、进度条的配色，文字颜色用MyraSkin的
         public static readonly Color CardColor = MyraSkin.ListRowColor;
@@ -80,15 +80,15 @@ namespace GameManager
                 Spacing = 8,
                 Height = SectionTitleHeight
             };
-            Label label = CreateLabel(title, 18, MyraSkin.TextPrimary);
+            Label label = CreateLabel(title, MyraSkin.FontSizeSection, MyraSkin.TextPrimary);
             label.VerticalAlignment = VerticalAlignment.Top;
             row.Widgets.Add(label);
             countLabel = null;
             if (count != null)
             {
-                countLabel = CreateLabel(count, 13, MyraSkin.TextSecondary);
+                countLabel = CreateLabel(count, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
                 countLabel.VerticalAlignment = VerticalAlignment.Top;
-                countLabel.Margin = new Thickness(0, 5, 0, 0);
+                countLabel.Margin = new Thickness(0, 4, 0, 0);
                 row.Widgets.Add(countLabel);
             }
             return row;
@@ -103,7 +103,7 @@ namespace GameManager
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            Label label = CreateLabel(title, 12, MyraSkin.TextSecondary);
+            Label label = CreateLabel(title, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
             label.HorizontalAlignment = HorizontalAlignment.Center;
             content.Widgets.Add(label);
             Label number = CreateLabel(value, valueFontSize, valueColor);
@@ -120,7 +120,7 @@ namespace GameManager
                 Padding = new Thickness(8, 1, 8, 1),
                 Background = new FrameBrush(color * 0.16f, color, false)
             };
-            tag.Widgets.Add(CreateLabel(text, 13, color));
+            tag.Widgets.Add(CreateLabel(text, MyraSkin.FontSizeCaption, color));
             return tag;
         }
 
@@ -204,7 +204,7 @@ namespace GameManager
             {
                 Padding = new Thickness(0, 10, 0, 0)
             };
-            holder.Widgets.Add(CreateWrappedLabel(title, 13, MyraSkin.TextTitle, width));
+            holder.Widgets.Add(CreateWrappedLabel(title, MyraSkin.FontSizeCaption, MyraSkin.TextTitle, width));
             return holder;
         }
 
@@ -469,12 +469,12 @@ namespace GameManager
                     {
                         panel.Widgets.Add(CreateSectionDivider());
                     }
-                    panel.Widgets.Add(CreateWrappedLabel(GetSectionTitle(sections[i]), 13, CaptionColor, width));
+                    panel.Widgets.Add(CreateWrappedLabel(GetSectionTitle(sections[i]), MyraSkin.FontSizeCaption, CaptionColor, width));
                 }
                 foreach (Influence influence in sections[i].Effects)
                 {
                     string text = "· " + HighlightEffect(influence.Description, MyraSkin.TextPrimary);
-                    panel.Widgets.Add(Indent(CreateWrappedLabel(text, 14, MyraSkin.TextPrimary, width - indent), indent));
+                    panel.Widgets.Add(Indent(CreateWrappedLabel(text, MyraSkin.FontSizeBody, MyraSkin.TextPrimary, width - indent), indent));
                 }
             }
         }
@@ -506,7 +506,7 @@ namespace GameManager
             panel.Widgets.Add(CreateDetailHeader(title, width));
             if (list.Count == 0)
             {
-                panel.Widgets.Add(CreateLabel("无", 13, MyraSkin.TextSecondary));
+                panel.Widgets.Add(CreateLabel("无", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             foreach (var condition in list)
@@ -516,10 +516,10 @@ namespace GameManager
                 {
                     Spacing = 6
                 };
-                var mark = CreateLabel(condition.Value == null ? "－" : condition.Value.Value ? "√" : "×", 14, color);
-                mark.Width = 14;
+                var mark = CreateLabel(condition.Value == null ? "－" : condition.Value.Value ? "√" : "×", MyraSkin.FontSizeBody, color);
+                mark.Width = 16;
                 row.Widgets.Add(mark);
-                row.Widgets.Add(CreateWrappedLabel(condition.Key, 13, condition.Value == false ? MyraSkin.TextSecondary : MyraSkin.TextPrimary, width - 20));
+                row.Widgets.Add(CreateWrappedLabel(condition.Key, MyraSkin.FontSizeCaption, condition.Value == false ? MyraSkin.TextSecondary : MyraSkin.TextPrimary, width - 22));
                 panel.Widgets.Add(row);
             }
         }
@@ -621,7 +621,7 @@ namespace GameManager
     /// </summary>
     public class MyraPopover
     {
-        public const int Width = 300;
+        public const int Width = 340;
         public const int Padding = 18;
         private const int Gap = 8;
 

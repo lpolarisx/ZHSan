@@ -202,11 +202,11 @@ namespace GameObjects.FactionDetail
         {
             return pool switch
             {
-                ResourceMilitaryPool.IronEliteInfantry => ("顶阶重步配额", "铁矿（冶铁坊/铁官署）", 4, 8),
-                ResourceMilitaryPool.HorseHeavyCavalry => ("重骑系配额", "良马（牧马场/御马苑）", 4, 8),
-                ResourceMilitaryPool.TimberWarship => ("斗舰编队配额", "木材（伐木场/材木署）", 5, 10),
-                ResourceMilitaryPool.CrossbowElite => ("顶阶强弩配额", "铜矿/生漆（采铜场/采漆坊）", 4, 8),
-                ResourceMilitaryPool.LeatherSkirmisher => ("精锐皮甲/胡骑配额", "皮革（制革坊/革甲坊）", 4, 8),
+                ResourceMilitaryPool.IronEliteInfantry => ("重甲步兵编制", "铁矿（冶铁坊/铁官署）", 4, 8),
+                ResourceMilitaryPool.HorseHeavyCavalry => ("重装骑兵编制", "良马（牧马场/御马苑）", 4, 8),
+                ResourceMilitaryPool.TimberWarship => ("斗舰编制", "木材（伐木场/材木署）", 5, 10),
+                ResourceMilitaryPool.CrossbowElite => ("精锐强弩编制", "铜矿/生漆（采铜场/采漆坊）", 4, 8),
+                ResourceMilitaryPool.LeatherSkirmisher => ("皮甲精锐编制", "皮革（制革坊/革甲坊）", 4, 8),
                 _ => ("", "", 0, 0)
             };
         }
