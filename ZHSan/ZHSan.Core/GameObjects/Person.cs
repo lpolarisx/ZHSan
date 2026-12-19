@@ -4840,13 +4840,15 @@ namespace GameObjects
             string skillString = "";
             foreach (var skill in Session.Current.Scenario.GameCommonData.AllSkills.Values)
             {
-                if (Skills.ContainsKey(skill.ID) && skill.CanLearn(this) && GameObject.Random((skill.Level * 2) + 8) >= ((skill.Level + num) * 2 - Session.Parameters.LearnSkillSuccessRate))
+                if (!HasSkill(skill.ID) && skill.CanLearn(this) && GameObject.Random((skill.Level * 2) + 8) >= ((skill.Level + num) * 2 - Session.Parameters.LearnSkillSuccessRate))
                 {
-                    AddSkill(skill);
-                    Influence.ApplyInfluenceListToPerson(skill.Influences.Values, this, Applier.Skill, skill.ID);
-                    skillString = skillString + "•" + skill.Name;
-                    num++;
-                    ExtensionInterface.call("StudySkill", new Object[] { Session.Current.Scenario, this, skill });
+                    if (AddSkill(skill))
+                    {
+                        Influence.ApplyInfluenceListToPerson(skill.Influences.Values, this, Applier.Skill, skill.ID);
+                        skillString = skillString + "•" + skill.Name;
+                        num++;
+                        ExtensionInterface.call("StudySkill", new Object[] { Session.Current.Scenario, this, skill });
+                    }
                 }
             }
 
@@ -5182,7 +5184,7 @@ namespace GameObjects
         public List<Title> GetTitleList() => Titles.ToList();
 
         public List<Title> GetStudyTitleList() =>
-            Session.Current.Scenario.GameCommonData.AllTitles.Values
+            Session.Current.Scenario.GetStudyableTitles()
                 .Where(title => !RealTitles.Contains(title) && title.CanLearn(this))
                 .ToList();
 
@@ -7700,7 +7702,16 @@ namespace GameObjects
         {
             get
             {
-                return this.StudyableTitleCount > 0;
+                var studyable = Session.Current.Scenario.GetStudyableTitles();
+                for (int i = 0; i < studyable.Count; i++)
+                {
+                    var title = studyable[i];
+                    if (!RealTitles.Contains(title) && title.CanLearn(this))
+                    {
+                        return true;
+                    }
+                }
+                return false;
             }
         }
 

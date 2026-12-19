@@ -1816,7 +1816,7 @@ namespace GameObjects
                         cachedManualAutoLearnTitles.Add(t);
                     }
                 }
-                else if (!t.ManualAward)
+                else if (!t.ManualAward && !t.HasUnresolvedLearnCondition && !t.Conditions.Any(c => c.Kind?.ID == 900))
                 {
                     cachedStudyableTitles.Add(t);
                 }

@@ -1008,6 +1008,7 @@ namespace PersonDetailPlugin
                 {
                     this.loyaltyValueLabel.Text = p.BelongedFaction == null ? "----" : p.Loyalty.ToString();
                 }
+                Session.MainGame?.mainGameScreen?.RequestStudyNotificationCheck();
             });
         }
 

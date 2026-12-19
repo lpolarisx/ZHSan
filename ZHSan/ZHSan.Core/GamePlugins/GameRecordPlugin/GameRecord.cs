@@ -54,12 +54,13 @@ namespace GameRecordPlugin
                 this.Positions.RemoveRange(index, this.Positions.Count - index);
                 this.PositionRectangles.RemoveRange(index, this.PositionRectangles.Count - index);
             }
-            if (Session.MainGame.mainGameScreen != null)
+            DateTime now = DateTime.Now;
+            if (Session.MainGame.mainGameScreen != null && (now - this.ButtonDrawingTime).TotalMilliseconds >= 150)
             {
                 Session.MainGame.mainGameScreen.PlayNormalSound(this.PopSoundFile);
             }
             this.ButtonDrawingColor = Color.Lime;
-            this.ButtonDrawingTime = DateTime.Now;
+            this.ButtonDrawingTime = now;
         }
 
         public void AddDisableRects()
