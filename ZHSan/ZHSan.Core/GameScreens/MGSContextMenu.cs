@@ -487,7 +487,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     break;
 
                 case ContextMenuResult.Military_LevelUp:
-                    this.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Military, FrameFunction.GetLevelUpMilitaries, false, true, true, false, CurrentArchitecture.GetLevelUpMilitaryList(), null, "选择编队", "");
+                    MilitaryLevelUpDialog.Show(CurrentArchitecture);
                     break;
 
                 case ContextMenuResult.Routeway_Design:  //粮道手动设计

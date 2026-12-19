@@ -47,6 +47,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         // 设施图按城池详情里的165×91等比缩小
         private const int FacilityPictureWidth = 110;
         private const int FacilityPictureHeight = 61;
+        // 兵种图方框与内部兵模尺寸
+        private const int MilitaryKindPictureSize = 80;
+        private const int MilitaryKindSpriteSize = 70;
         private const int ResourceRowIconSize = 20;
         private const int ResourceDetailIconSize = 48;
         private const int TreasurePictureSize = 96;
@@ -259,10 +262,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         // 上次看的是兵种详情的哪个页签，换兵种时停在同一页
         private static int militaryKindTab;
 
-        // 兵种详情：顶部名称和说明，五个主要数值的卡片，下面分战斗、编成、地形、升级四个页签
+        // 兵种详情：顶部兵模图、名称和说明，五个主要数值的卡片，下面分战斗、编成、地形、升级四个页签
         private static void FillMilitaryKind(VerticalStackPanel panel, MilitaryKind kind, int width, Action<MilitaryKind> onSelect)
         {
-            AddDetailTop(panel, "兵种 · " + kind.TypeName, kind.Name, MyraSkin.TextPrimary, width);
+            AddMilitaryKindDetailTop(panel, kind, "兵种 · " + kind.TypeName, kind.Name, width);
             string note = kind.Description?.Trim() ?? "";
             if (kind.CanLevelUp && kind.LevelUpKindID.Count > 0)
             {
@@ -1385,6 +1388,51 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 panel.Widgets.Add(CreateLabel(caption, 13, MyraSkin.TextSecondary));
             }
             panel.Widgets.Add(CreateWrappedLabel(name, 30, color, width));
+        }
+
+        // 兵种详情顶部：左边框内放兵模图，右边放类别和名称，没有兵模图时退回纯文字
+        private static void AddMilitaryKindDetailTop(VerticalStackPanel panel, MilitaryKind kind, string caption, string name, int width)
+        {
+            var header = new HorizontalStackPanel
+            {
+                Spacing = 12
+            };
+            string spritePath = MilitaryLevelUpDialog.ResolveMoveTexturePath(kind);
+            int textWidth = width;
+            if (!string.IsNullOrEmpty(spritePath))
+            {
+                var frame = new Panel
+                {
+                    Width = MilitaryKindPictureSize,
+                    Height = MilitaryKindPictureSize,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Background = new SolidBrush(ChipColor),
+                    Border = new SolidBrush(GoldDim),
+                    BorderThickness = new Thickness(1)
+                };
+                frame.Widgets.Add(new Image
+                {
+                    Renderable = new MilitaryLevelUpDialog.TroopSpriteImage(spritePath, MilitaryKindSpriteSize, active: true),
+                    Width = MilitaryKindSpriteSize,
+                    Height = MilitaryKindSpriteSize,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                header.Widgets.Add(frame);
+                textWidth = width - MilitaryKindPictureSize - 12;
+            }
+            var names = new VerticalStackPanel
+            {
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            if (!string.IsNullOrWhiteSpace(caption))
+            {
+                names.Widgets.Add(CreateLabel(caption, 13, MyraSkin.TextSecondary));
+            }
+            names.Widgets.Add(CreateWrappedLabel(name, 24, MyraSkin.TextPrimary, textWidth));
+            header.Widgets.Add(names);
+            panel.Widgets.Add(header);
         }
 
         // 小字说明，空的不加，免得留出一行空白
