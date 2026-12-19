@@ -503,8 +503,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
 
         public void StopThreads()
         {
-            var mapThreads = MapThreads;
-            MapThreads = null;
+            PlatformTask[] mapThreads;
+            lock (this.mapThreadsLock)
+            {
+                mapThreads = MapThreads;
+                MapThreads = null;
+            }
             if (mapThreads != null)
             {
                 foreach (var mapThread in mapThreads)
@@ -522,7 +526,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
             freeTilesMemory();
         }
 
-        PlatformTask[] MapThreads;
+        private readonly object mapThreadsLock = new object();
+        volatile PlatformTask[] MapThreads;
 
         //地图块加载完成后由默认地图块淡入到真实地图块的时长
         private const double MapTileFadeSeconds = 0.15;
@@ -624,10 +629,62 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
             }
         }
 
+        /// <summary>
+        /// 启动地图瓦片后台加载线程，可在载入界面期间提前预热当前视野的瓦片
+        /// </summary>
+        public void StartLoadingThreads()
+        {
+            if (Session.Current.Scenario?.ScenarioMap?.MapName != null)
+            {
+                ProcessMapTileTextureSync();
+            }
+        }
+
+        /// <summary>
+        /// 当前视野内需要显示的地图瓦片是否已全部加载完成
+        /// </summary>
+        public bool AreDisplayingMapTilesLoaded()
+        {
+            if (Session.Current.Scenario?.ScenarioMap?.MapName == null)
+            {
+                return true;
+            }
+
+            var displaying = this.DisplayingMapTiles;
+            if (displaying == null)
+            {
+                return true;
+            }
+
+            lock (displaying)
+            {
+                for (int i = 0; i < displaying.Count; i++)
+                {
+                    var ma = displaying[i];
+                    if (ma == null || ma.TileTexture == null)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
         private void ProcessMapTileTextureSync()
         {
-            if (MapThreads == null)
+            if (MapThreads != null)
             {
+                return;
+            }
+
+            lock (this.mapThreadsLock)
+            {
+                if (MapThreads != null)
+                {
+                    return;
+                }
+
                 //解码在后台线程并行进行，材质上传仍由主线程每帧统一处理
                 int count = Math.Max(2, Math.Min(4, Environment.ProcessorCount - 1));
                 var mapThreads = new PlatformTask[count];
@@ -1080,15 +1137,24 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
                 int mapW = Session.Current.Scenario.ScenarioMap.MapDimensions.X;
                 int mapH = Session.Current.Scenario.ScenarioMap.MapDimensions.Y;
                 int step = Session.Current.Scenario.ScenarioMap.NumberOfSquaresInEachTile;
-                for (int i = screen.TopLeftPosition.X; i <= screen.BottomRightPosition.X + step; i += step)
+                if (step > 0 && mapW > 0 && mapH > 0)
                 {
-                    if (i < 0 || i >= mapW) continue;
-                    int tx = i / step;
-                    for (int j = screen.TopLeftPosition.Y; j <= screen.BottomRightPosition.Y + step; j += step)
+                    int minGridX = Math.Max(0, screen.TopLeftPosition.X);
+                    int maxGridX = Math.Min(screen.BottomRightPosition.X, mapW - 1);
+                    int minGridY = Math.Max(0, screen.TopLeftPosition.Y);
+                    int maxGridY = Math.Min(screen.BottomRightPosition.Y, mapH - 1);
+                    if (minGridX <= maxGridX && minGridY <= maxGridY)
                     {
-                        if (j >= 0 && j < mapH)
+                        int startTx = minGridX / step;
+                        int endTx = Math.Min(this.MapTiles.GetLength(0) - 1, maxGridX / step);
+                        int startTy = minGridY / step;
+                        int endTy = Math.Min(this.MapTiles.GetLength(1) - 1, maxGridY / step);
+                        for (int tx = startTx; tx <= endTx; tx++)
                         {
-                            scratchDisplayingMapTiles.Add(this.MapTiles[tx, j / step]);
+                            for (int ty = startTy; ty <= endTy; ty++)
+                            {
+                                scratchDisplayingMapTiles.Add(this.MapTiles[tx, ty]);
+                            }
                         }
                     }
                 }

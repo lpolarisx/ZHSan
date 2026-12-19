@@ -3008,14 +3008,15 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (cloudLayer.IsVisible)
             {
+                float dt = Convert.ToSingle(gameTime.ElapsedGameTime.TotalSeconds);
                 if (!cloudLayer.IsStart && !cloudLayer.IsFinished)
                 {
-                    if (!this.mainMapLayer.DisplayingMapTiles.Exists(ma => ma == null || ma.TileTexture == null))
+                    if (this.mainMapLayer.AreDisplayingMapTilesLoaded() || cloudLayer.AdvanceWait(dt))
                     {
                         cloudLayer.IsStart = true;
                     }
                 }
-                cloudLayer.Update(Convert.ToSingle(gameTime.ElapsedGameTime.TotalSeconds));
+                cloudLayer.Update(dt);
             }
 
             if (dantiaoLayer == null)

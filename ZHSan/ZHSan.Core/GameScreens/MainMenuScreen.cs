@@ -155,9 +155,18 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         readonly int[] AvailableUIScales = new int[] { 100, 150, 200 };
         ButtonTexture btnSmallUIScale = null;
         ButtonTexture btnLargeUIScale = null;
-        // 界面缩放放在左边一列的最底下，游戏速度的下一行，标签和加减号与上面几行对齐
+        // 设置页统一字号与行距，左右两列按同一行网等距排列，全部落在内框暗区(110..629)内
+        const float SettingTextScale = 0.7f;
+        const int SettingRowStartY = 115;
+        const int SettingRowStep = 37;
+        const int SettingTextOffsetY = 3;
+        private static int SettingRowY(int row) => SettingRowStartY + row * SettingRowStep;
+
+        // 界面缩放放在第一列最底行（第13行），标签与上方文字左对齐，加减号与上方滑块对齐
         const int UIScaleLeft = 195;
-        const int UIScaleTop = 670;
+        const int UIScaleTop = SettingRowStartY + 13 * SettingRowStep;
+        const int UIScaleMinusX = 420;
+        const int UIScalePlusX = 554;
 
         //public ButtonTexture btnTextureAlpha = null;
 
@@ -455,9 +464,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             lbSettingList.Add(lbOne);
 
-            // 游戏设置-就绪按钮
+            // 游戏设置-就绪按钮（放在设置面板外框下方，避免遮挡右侧最底行选项）
             btSettingList = new List<ButtonTexture>();
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\ReadyButton", "Cancel", new Vector2(800 + 180, 615));
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\ReadyButton", "Cancel", new Vector2(800 + 180, 674));
             btOne.OnButtonPress += (sender, e) =>
             {
                 UnCheckTextBoxs();
@@ -469,7 +478,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375, 188))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375, SettingRowY(2)))
             {
                 ID = "简体中文"
             };
@@ -481,7 +490,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375 + 120, 188))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375 + 120, SettingRowY(2)))
             {
                 ID = "传统中文"
             };
@@ -493,7 +502,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375, 188 + 43))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375, SettingRowY(3)))
             {
                 ID = "窗口模式"
             };
@@ -506,7 +515,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375 + 120, 188 + 43))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375 + 120, SettingRowY(3)))
             {
                 ID = "全屏模式"
             };
@@ -1768,10 +1777,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             //int height = 85;
 
+            // 右侧前两行(0、1行)留空，供左侧可能包含多个选项的 MOD 与头像包横向排布
             int left = 50 + 620;
-            height = 84;
-            heightBase = 188;
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(2)))
             {
                 ID = "CommonSound"
             };
@@ -1799,7 +1807,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             //frame.CanvasBottomPadding = 50;
             frame_about.AddContentContorl(new TextContent(new Vector2(100, 0), String.Join(System.Environment.NewLine, Platform.Current.LoadTexts(@"Content\AboutLines.txt")), frame_about, Color.White, true, 1f, 0f));
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left + 300, heightBase))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left + 300, SettingRowY(2)))
             {
                 ID = "ShowChallengeAnimation"
             };
@@ -1819,7 +1827,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase + height * 0.5f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(3)))
             {
                 ID = "BattleSound"
             };
@@ -1839,7 +1847,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase + height * 1.0f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(4)))
             {
                 ID = "TroopVoice"
             };
@@ -1859,7 +1867,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase + height * 1.5f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(5)))
             {
                 ID = "MapSmoke"
             };
@@ -1879,7 +1887,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase + height * 2f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(6)))
             {
                 ID = "ArmyAnimation"
             };
@@ -1899,7 +1907,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase + height * 2.5f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(7)))
             {
                 ID = "AttackStop"
             };
@@ -1919,7 +1927,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase + height * 3f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(8)))
             {
                 ID = "ClickConfirm"
             };
@@ -1939,7 +1947,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase + height * 3.5f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(9)))
             {
                 ID = "NoneNoticeSmall"
             };
@@ -1959,7 +1967,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase + height * 4f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(10)))
             {
                 ID = "NoticePopulationMove"
             };
@@ -1979,7 +1987,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase + height * 4.5f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(11)))
             {
                 ID = "NoticePopulationMove1000"
             };
@@ -1999,7 +2007,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, heightBase + height * 5f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(12)))
             {
                 ID = "OutFocus"
             };
@@ -2024,7 +2032,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 var mod = mods[i];
 
-                btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375 + 120 * i, 120))
+                btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375 + 120 * i, SettingRowY(0)))
                 {
                     ID = "MOD" + mod.ID
                 };
@@ -2059,7 +2067,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             for (var i = 0; i < portraitPacks.Count; i++)
             {
-                btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375 + 120 * i, 155))
+                btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(375 + 120 * i, SettingRowY(1)))
                 {
                     ID = portraitTextureType + portraitPacks[i]
                 };
@@ -2087,21 +2095,21 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             #endregion
 
-            nstMusic = new NumericSetTextureF(0, 100, 100, null, new Vector2(420, 330), true)
+            nstMusic = new NumericSetTextureF(0, 100, 100, null, new Vector2(420, SettingRowY(5)), true)
             {
                 IntMode = true,
                 DisNumber = false,
                 NowNumber = Setting.Current.MusicVolume
             };
 
-            nstSound = new NumericSetTextureF(0, 100, 100, null, new Vector2(420, 380), true)
+            nstSound = new NumericSetTextureF(0, 100, 100, null, new Vector2(420, SettingRowY(6)), true)
             {
                 IntMode = true,
                 DisNumber = false,
                 NowNumber = Setting.Current.SoundVolume
             };
 
-            nstDialogTime = new NumericSetTextureF(0, 20, 20, null, new Vector2(420, 427), true)
+            nstDialogTime = new NumericSetTextureF(0, 20, 20, null, new Vector2(420, SettingRowY(7)), true)
             {
                 IntMode = true,
                 DisNumber = false,
@@ -2109,7 +2117,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Unit = 1
             };
 
-            nstBattleSpeed = new NumericSetTextureF(0, 10, 10, null, new Vector2(420, 476), true)
+            nstBattleSpeed = new NumericSetTextureF(0, 10, 10, null, new Vector2(420, SettingRowY(8)), true)
             {
                 IntMode = true,
                 DisNumber = false,
@@ -2117,7 +2125,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Unit = 1
             };
 
-            nstArmySpeed = new NumericSetTextureF(0, 10, 10, null, new Vector2(420, 523), true)
+            nstArmySpeed = new NumericSetTextureF(0, 10, 10, null, new Vector2(420, SettingRowY(9)), true)
             {
                 IntMode = true,
                 DisNumber = false,
@@ -2125,7 +2133,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Unit = 1
             };
 
-            nstShowNumberAddTime = new NumericSetTextureF(0, 10, 10, null, new Vector2(420, 605), true)
+            nstShowNumberAddTime = new NumericSetTextureF(0, 10, 10, null, new Vector2(420, SettingRowY(11)), true)
             {
                 IntMode = true,
                 DisNumber = false,
@@ -2133,7 +2141,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Unit = 1
             };
 
-            nstSpeedUp = new NumericSetTextureF(1, 10, 10, null, new Vector2(420, 635), true)
+            nstSpeedUp = new NumericSetTextureF(1, 10, 10, null, new Vector2(420, SettingRowY(12)), true)
             {
                 IntMode = true,
                 DisNumber = false,
@@ -2141,7 +2149,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 Unit = 1
             };
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(165, heightBase + height * 4.5f))
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(165, SettingRowY(10)))
             {
                 ID = "AutoSave"
             };
@@ -2160,7 +2168,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 }
             };
             btSettingList.Add(btOne);
-            nstAutoSaveTime = new NumericSetTextureF(0, 60, 60, null, new Vector2(420, 570), true)
+            nstAutoSaveTime = new NumericSetTextureF(0, 60, 60, null, new Vector2(420, SettingRowY(10)), true)
             {
                 IntMode = true,
                 DisNumber = false,
@@ -2183,7 +2191,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             btnSmallResolution = new ButtonTexture(@"Content\Textures\Resources\Start\NumberSetS", "Minus", null)
             {
-                Position = new Vector2(407, 280),
+                Position = new Vector2(407, SettingRowY(4)),
                 Scale = 0.8f
             };
             btnSmallResolution.OnButtonPress += (sender, e) =>
@@ -2202,7 +2210,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             btnLargeResolution = new ButtonTexture(@"Content\Textures\Resources\Start\NumberSetS", "Plus", null)
             {
-                Position = new Vector2(560, 280),
+                Position = new Vector2(560, SettingRowY(4)),
                 Scale = 0.8f
             };
             btnLargeResolution.OnButtonPress += (sender, e) =>
@@ -2444,11 +2452,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             return scale + "%";
         }
 
-        // 减号、加号与上面游戏速度的加减号对齐
+        // 界面缩放的减号、加号与上方滑块的减号、加号对齐
         private void LayoutUIScaleRow()
         {
-            btnSmallUIScale.Position = new Vector2(nstSpeedUp.leftTexture.Position.X, UIScaleTop);
-            btnLargeUIScale.Position = new Vector2(nstSpeedUp.rightTexture.Position.X, UIScaleTop);
+            btnSmallUIScale.Position = new Vector2(UIScaleMinusX, UIScaleTop);
+            btnLargeUIScale.Position = new Vector2(UIScalePlusX, UIScaleTop);
         }
 
         private void ChangeUIScale(int step)
@@ -4702,42 +4710,40 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 btSettingList.ForEach(bt => { bt.Scale = 0.8f; bt.Draw(null, Color.White * alpha); });
 
 
-                int height = 84;
-
                 int left = 50 + 620 + 55;
 
-                CacheManager.DrawString(Session.Current.Font, "MOD:", new Vector2(250, 120), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "MOD:", new Vector2(250, SettingRowY(0) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
                 for (int i = 0; i < mods.Count; i++)
                 {
                     var mod = mods[i];
 
-                    CacheManager.DrawString(Session.Current.Font, mod.Name, new Vector2(250 + 160 + 120 * i, 120), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                    CacheManager.DrawString(Session.Current.Font, mod.Name, new Vector2(410 + 120 * i, SettingRowY(0) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
                 }
 
                 #region 头像包CheckBox的标签
 
-                CacheManager.DrawString(Session.Current.Font, "头像包:", new Vector2(250, 155), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "头像包:", new Vector2(250, SettingRowY(1) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
                 for (var i = 0; i < portraitPacks.Count; i++)
                 {
                     var name = portraitPacks[i];
                     var labelStr = String.IsNullOrWhiteSpace(name) ? "原版" : name;
-                    CacheManager.DrawString(Session.Current.Font, labelStr, new Vector2(250 + 160 + 120 * i, 155), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                    CacheManager.DrawString(Session.Current.Font, labelStr, new Vector2(410 + 120 * i, SettingRowY(1) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
                 }
 
                 #endregion
 
-                CacheManager.DrawString(Session.Current.Font, "语言：", new Vector2(250, 188), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "语言：", new Vector2(250, SettingRowY(2) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "简体中文", new Vector2(408, 188), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "简体中文", new Vector2(410, SettingRowY(2) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "繁体中文", new Vector2(528, 188), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "繁体中文", new Vector2(530, SettingRowY(2) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "界面:", new Vector2(250, 188 + 44 + 3), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "界面:", new Vector2(250, SettingRowY(3) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "窗口模式", new Vector2(408, 188 + 44), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "窗口模式", new Vector2(410, SettingRowY(3) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "全屏模式", new Vector2(528, 188 + 44), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "全屏模式", new Vector2(530, SettingRowY(3) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
                 //CacheManager.DrawString(Session.Current.Font, "战斗", new Vector2(50, 120 + 60 * 2), Color.White * alpha);
 
@@ -4745,25 +4751,28 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 if (!Platform.IsMobilePlatForm)
                 {
-                    CacheManager.DrawString(Session.Current.Font, "分辨率：", new Vector2(250, 188 + 44 * 2 + 5), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                    CacheManager.DrawString(Session.Current.Font, "分辨率：", new Vector2(250, SettingRowY(4) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
                     btnSmallResolution.Alpha = alpha;
                     btnSmallResolution.Draw();
 
-                    CacheManager.DrawString(Session.Current.Font, Setting.Current.Resolution, new Vector2(438, 188 + 44 * 2 + 3), Color.White * alpha);
+                    string resText = Setting.Current.Resolution ?? "";
+                    float resLeft = btnSmallResolution.Position.X + btnSmallResolution.Width;
+                    float resWidth = TextManager.MeasureText(resText, SettingTextScale).X;
+                    CacheManager.DrawString(Session.Current.Font, resText, new Vector2(resLeft + (btnLargeResolution.Position.X - resLeft - resWidth) / 2, SettingRowY(4) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
                     btnLargeResolution.Alpha = alpha;
                     btnLargeResolution.Draw();
 
                     this.LayoutUIScaleRow();
-                    CacheManager.DrawString(Session.Current.Font, UIScaleLabel, new Vector2(UIScaleLeft, UIScaleTop), Color.White * alpha, 0f, Vector2.Zero, 0.7f, SpriteEffects.None, 1f);
+                    CacheManager.DrawString(Session.Current.Font, UIScaleLabel, new Vector2(UIScaleLeft, UIScaleTop + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
                     btnSmallUIScale.Alpha = alpha;
                     btnSmallUIScale.Draw();
                     // 数值放在两个按钮正中间
                     string scaleText = UIScaleText(AvailableUIScales[this.GetUIScaleIndex()]);
                     float textLeft = btnSmallUIScale.Position.X + btnSmallUIScale.Width;
-                    float textWidth = TextManager.MeasureText(scaleText, 0.8f).X;
-                    CacheManager.DrawString(Session.Current.Font, scaleText, new Vector2(textLeft + (btnLargeUIScale.Position.X - textLeft - textWidth) / 2, UIScaleTop), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                    float textWidth = TextManager.MeasureText(scaleText, SettingTextScale).X;
+                    CacheManager.DrawString(Session.Current.Font, scaleText, new Vector2(textLeft + (btnLargeUIScale.Position.X - textLeft - textWidth) / 2, UIScaleTop + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
                     btnLargeUIScale.Alpha = alpha;
                     btnLargeUIScale.Draw();
                 }
@@ -4776,87 +4785,58 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 //tbGamerName.Draw();
 
 
-                CacheManager.DrawString(Session.Current.Font, "音乐：", new Vector2(250, 188 + 44 * 3 + 10), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "音乐：", new Vector2(250, SettingRowY(5) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "声音：", new Vector2(250, 188 + 44 * 4 + 11), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
-                nstMusic.Widthchange = -50;
-                nstMusic.Heightchange = -5;
-                nstMusic.leftTexture.Scale = 0.8f;
-                nstMusic.rightTexture.Scale = 0.8f;
-                nstSound.Widthchange = -50;
-                nstSound.Heightchange = -5;
-                nstSound.leftTexture.Scale = 0.8f;
-                nstSound.rightTexture.Scale = 0.8f;
-                nstArmySpeed.Widthchange = -50;
-                nstArmySpeed.Heightchange = -5;
-                nstArmySpeed.leftTexture.Scale = 0.8f;
-                nstArmySpeed.rightTexture.Scale = 0.8f;
-                nstDialogTime.Widthchange = -50;
-                nstDialogTime.Heightchange = -5;
-                nstDialogTime.leftTexture.Scale = 0.8f;
-                nstDialogTime.rightTexture.Scale = 0.8f;
-                nstBattleSpeed.Widthchange = -50;
-                nstBattleSpeed.Heightchange = -5;
-                nstBattleSpeed.leftTexture.Scale = 0.8f;
-                nstBattleSpeed.rightTexture.Scale = 0.8f;
-                nstShowNumberAddTime.Widthchange = -50;
-                nstShowNumberAddTime.Heightchange = -5;
-                nstShowNumberAddTime.leftTexture.Scale = 0.8f;
-                nstShowNumberAddTime.rightTexture.Scale = 0.8f;
-                nstAutoSaveTime.Widthchange = -50;
-                nstAutoSaveTime.Heightchange = -5;
-                nstAutoSaveTime.leftTexture.Scale = 0.8f;
-                nstAutoSaveTime.rightTexture.Scale = 0.8f;
-                nstSpeedUp.Widthchange = -50;
-                nstSpeedUp.Heightchange = -5;
-                nstSpeedUp.leftTexture.Scale = 0.8f;
-                nstSpeedUp.rightTexture.Scale = 0.8f;
-                nstMusic.Draw(alpha);
-                nstSound.Draw(alpha);
+                CacheManager.DrawString(Session.Current.Font, "声音：", new Vector2(250, SettingRowY(6) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
+                var settingSliders = new[] { nstMusic, nstSound, nstArmySpeed, nstDialogTime, nstBattleSpeed, nstAutoSaveTime, nstShowNumberAddTime, nstSpeedUp };
+                foreach (var nst in settingSliders)
+                {
+                    nst.Widthchange = -50;
+                    nst.Heightchange = -5;
+                    nst.leftTexture.Scale = 0.8f;
+                    nst.rightTexture.Scale = 0.8f;
+                    // 滑块内部数值字号与页面文字统一为 SettingTextScale
+                    float sliderScaleRatio = (nst.leftTexture.Height + nst.Heightchange) / nst.leftTexture.Height;
+                    nst.NumberTextScale = SettingTextScale / sliderScaleRatio;
+                    nst.Draw(alpha);
+                }
 
-                nstArmySpeed.Draw(alpha);
-                nstDialogTime.Draw(alpha);
-                nstBattleSpeed.Draw(alpha);
-                nstAutoSaveTime.Draw(alpha);
-                nstShowNumberAddTime.Draw(alpha);
-                nstSpeedUp.Draw(alpha);
+                CacheManager.DrawString(Session.Current.Font, "对话窗显示时间:", new Vector2(195, SettingRowY(7) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "对话窗显示时间:", new Vector2(195, 427), Color.White * alpha, 0f, Vector2.Zero, 0.7f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "战斗速度(越大越慢):", new Vector2(195, SettingRowY(8) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "战斗速度(越大越慢):", new Vector2(195, 476), Color.White * alpha, 0f, Vector2.Zero, 0.7f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "部队移动(越大越慢)", new Vector2(195, SettingRowY(9) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "部队移动(越大越慢)", new Vector2(195, 523), Color.White * alpha, 0f, Vector2.Zero, 0.6f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "自动存档,密度(天數)", new Vector2(195, SettingRowY(10) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "数字显示时间增量", new Vector2(195, 605), Color.White * alpha, 0f, Vector2.Zero, 0.6f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "数字显示时间增量", new Vector2(195, SettingRowY(11) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "游戏速度(重进生效)", new Vector2(195, 635), Color.White * alpha, 0f, Vector2.Zero, 0.7f, SpriteEffects.None, 1f);
-
-                CacheManager.DrawString(Session.Current.Font, "自动存档,密度(天數)", new Vector2(195, 570), Color.White * alpha, 0f, Vector2.Zero, 0.6f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "游戏速度(重进生效)", new Vector2(195, SettingRowY(12) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
 
-                CacheManager.DrawString(Session.Current.Font, "播放一般音效", new Vector2(left, 190), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "播放一般音效", new Vector2(left, SettingRowY(2) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "演示单挑", new Vector2(left + 300, 190), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "演示单挑", new Vector2(left + 300, SettingRowY(2) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "播放战斗音效", new Vector2(left, 190 + height * 0.5f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "播放战斗音效", new Vector2(left, SettingRowY(3) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "播放战斗語音", new Vector2(left, 190 + height * 1.0f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "播放战斗語音", new Vector2(left, SettingRowY(4) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "显示地图烟幕", new Vector2(left, 190 + height * 1.5f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "显示地图烟幕", new Vector2(left, SettingRowY(5) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "显示部队动画", new Vector2(left, 190 + height * 2.0f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "显示部队动画", new Vector2(left, SettingRowY(6) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "被攻击时暂停游戏", new Vector2(left, 190 + height * 2.5f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "被攻击时暂停游戏", new Vector2(left, SettingRowY(7) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "从某列表中选择单一项时单击即确定", new Vector2(left, 190 + height * 3.0f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "从某列表中选择单一项时单击即确定", new Vector2(left, SettingRowY(8) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "不提示小型设施的建设完成", new Vector2(left, 190 + height * 3.5f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "不提示小型设施的建设完成", new Vector2(left, SettingRowY(9) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "提示人口的迁移", new Vector2(left, 190 + height * 4f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "提示人口的迁移", new Vector2(left, SettingRowY(10) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "提示1000人以下的人口迁移", new Vector2(left, 190 + height * 4.5f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "提示1000人以下的人口迁移", new Vector2(left, SettingRowY(11) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "游戏窗体失去焦点时继续运行", new Vector2(left, 190 + height * 5f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+                CacheManager.DrawString(Session.Current.Font, "游戏窗体失去焦点时继续运行", new Vector2(left, SettingRowY(12) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
 
                 //btnTextureAlpha.Alpha = alpha;

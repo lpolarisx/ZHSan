@@ -553,6 +553,8 @@ namespace GameManager
                 mainGameScreen.Initialize();
                 Session.MainGame.mainGameScreen = mainGameScreen;
 
+                // 载入界面尚未关闭时即启动瓦片预加载，避免进入游戏后云层长时间停顿等待首屏瓦片
+                mainGameScreen.mainMapLayer.StartLoadingThreads();
                 mainGameScreen.cloudLayer.Start();
 
                 Session.Current.Scenario.AfterInit();

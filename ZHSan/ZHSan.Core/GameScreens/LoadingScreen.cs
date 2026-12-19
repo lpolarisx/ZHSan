@@ -38,7 +38,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         bool pause = false;
 
         public bool IsLoading = false;
-        public bool IsComplete = false;
+        public volatile bool IsComplete = false;
+        private System.Diagnostics.Stopwatch tilePreloadWatch = null;
+        private const double MaxTilePreloadWaitSeconds = 1.5;
         public event EventHandler LoadScreenEvent;
 
         ButtonTexture btPre, btPlay, btPause, btNext, btLoad, btStart;
@@ -285,14 +287,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         }
                         ClearEvent();
                         IsComplete = true;
-                        if (Mode == "Start")
-                        {
-
-                        }
-                        else
-                        {
-                            Session.MainGame.loadingScreen = null;
-                        }
 #else
                         new Platforms.PlatformTask(() =>
                         {
@@ -309,16 +303,26 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                             ClearEvent();
                             IsComplete = true;
-                            if (Mode == "Start")
-                            {
-
-                            }
-                            else
-                            {
-                                Session.MainGame.loadingScreen = null;
-                            }
                         }).Start();
 #endif
+                    }
+                }
+            }
+
+            if (IsComplete && Mode != "Start")
+            {
+                // 主线程统一关闭载入界面；若有主地图正在预加载首屏瓦片，短暂等待就绪后再切入云层，避免云层停顿
+                var gameScreen = Session.MainGame.mainGameScreen;
+                if (gameScreen == null || gameScreen.mainMapLayer == null || gameScreen.mainMapLayer.AreDisplayingMapTilesLoaded())
+                {
+                    Session.MainGame.loadingScreen = null;
+                }
+                else
+                {
+                    tilePreloadWatch ??= System.Diagnostics.Stopwatch.StartNew();
+                    if (tilePreloadWatch.Elapsed.TotalSeconds >= MaxTilePreloadWaitSeconds)
+                    {
+                        Session.MainGame.loadingScreen = null;
                     }
                 }
             }

@@ -41,7 +41,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
 
         float elapsedTime = 0f;
 
-        float delayTime = 1f;
+        // 等待地图瓦片就绪时的累计时间，超过上限后直接散开云层（未就绪的边角瓦片会以默认图平滑淡入）
+        private const float MaxWaitSeconds = 0.6f;
+        float waitTime = 0f;
 
         Vector2 scale;
 
@@ -98,13 +100,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
         {
             UpdateScale();
             elapsedTime = 0f;
+            waitTime = 0f;
             IsVisible = true;
             IsFinished = false;
             vecsReal = (Vector2[])vecs.Clone();
 
             if (Reverse)
             {
-                delayTime = 0f;
                 cloudAlpha = 0f;
                 IsStart = true;
                 UpdateCloudPositions(1f);
@@ -116,22 +118,16 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
             }
         }
 
+        public bool AdvanceWait(float gameTime)
+        {
+            waitTime += gameTime;
+            return waitTime >= MaxWaitSeconds;
+        }
+
         public void Update(float gameTime)
         {
             if (IsVisible && IsStart)
             {
-                if (!Reverse && delayTime > 0)
-                {
-                    delayTime -= gameTime;
-
-                    if (delayTime <= 0)
-                    {
-                        delayTime = 0;
-                    }
-
-                    return;
-                }
-
                 elapsedTime += gameTime;
 
                 float elapsedTime2 = 0f;
@@ -166,7 +162,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens.ScreenLayers
 
         public void Draw()
         {
-            if (IsVisible && vecsReal != null && cloudAlpha > 0f && (!Reverse || delayTime <= 0))
+            if (IsVisible && vecsReal != null && cloudAlpha > 0f)
             {
                 UpdateScale();
                 float depth = Reverse ? 0.105f : 0.798f;
