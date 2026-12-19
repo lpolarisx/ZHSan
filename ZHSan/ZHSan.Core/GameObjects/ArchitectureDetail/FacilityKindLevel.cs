@@ -1,13 +1,25 @@
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using GameDatas;
+using GameEnums;
 using GameGlobal;
 using GameManager;
 using GameObjects.Conditions;
+using GameObjects.FactionDetail;
 using GameObjects.Influences;
 
 namespace GameObjects.ArchitectureDetail;
+
+public enum FacilityBuildStage
+{
+    Root = 0,
+    Economy = 1,
+    MilitaryDefense = 2,
+    Advanced = 3,
+    Major = 4
+}
 
 public class FacilityKindLevel : GameObject
 {
@@ -256,11 +268,6 @@ public class FacilityKindLevel : GameObject
         }
     }
 
-    /// <summary>
-    /// 是否属于基础经济/供血设施（商税盈利或产粮）
-    /// </summary>
-    public bool IsEconomic => IsProfitable || IsFoodProducing;
-
     public bool HasInfluenceKind(int kindId)
     {
         for (int i = 0; i < Influences.Count; i++)
@@ -271,6 +278,152 @@ public class FacilityKindLevel : GameObject
             }
         }
         return false;
+    }
+
+    public bool HasAnyInfluenceKind(List<int> kindIds)
+    {
+        if (kindIds == null || kindIds.Count == 0) return false;
+        for (int i = 0; i < Influences.Count; i++)
+        {
+            var kind = Influences[i]?.Kind;
+            if (kind != null && FacilityAIConfig.ContainsId(kindIds, kind.ID))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public FacilityType FacilityType => facilityKind?.Type ?? FacilityType.General;
+
+    /// <summary>
+    /// 是否属于基础经济/供血设施（商税盈利或产粮）
+    /// </summary>
+    public bool IsEconomic => IsProfitable || IsFoodProducing;
+
+    /// <summary>
+    /// 是否属于核心经济五件套（仓曹/金曹/工曹/农田系/市集系等，由 IsEconomic + CoreEconOfficeInfluenceIds 驱动）
+    /// </summary>
+    public bool IsCoreEconBundle =>
+        !IsMajorFacility && (IsEconomic || HasAnyInfluenceKind(FactionScaleHelper.FacilityAI.CoreEconOfficeInfluenceIds));
+
+    /// <summary>
+    /// 是否为修复耐久/设施保护/兴建提速类设施（如郡司空/督造署，由 DurabilityRepairInfluenceIds 驱动）
+    /// </summary>
+    public bool IsDurabilityRepairFacility =>
+        !IsMajorFacility && HasAnyInfluenceKind(FactionScaleHelper.FacilityAI.DurabilityRepairInfluenceIds);
+
+    /// <summary>
+    /// 是否为城防城墙类设施（如土城/砖城/坚城/关城壁垒，由 CityWallInfluenceIds 驱动）
+    /// </summary>
+    public bool IsCityWallFacility =>
+        HasAnyInfluenceKind(FactionScaleHelper.FacilityAI.CityWallInfluenceIds);
+
+    /// <summary>
+    /// 是否为非大型的常规行政增筑（如治所→郡府：0 占位、非大型且非人口增筑）
+    /// </summary>
+    public bool IsNonMajorAdminExtension =>
+        IsExtension && !IsMajorFacility && !IsPopulationExpansion;
+
+    /// <summary>
+    /// 是否为人口增筑类设施（数据驱动：0 占位且具备配置中人口上限增筑影响）
+    /// </summary>
+    public bool IsPopulationExpansion =>
+        PositionOccupied == 0 && HasAnyInfluenceKind(FactionScaleHelper.FacilityAI.PopulationExpansionInfluenceIds);
+
+    /// <summary>
+    /// 是否为基础根基设施（数据驱动：0 占位、1 级、非人口增筑且造价不超过根基上限，如治所 Lv1）
+    /// </summary>
+    public bool IsBasicOffice =>
+        PositionOccupied == 0
+        && Level == 1
+        && !IsPopulationExpansion
+        && FundCost <= FactionScaleHelper.FacilityAI.RootExtensionMaxFundCost;
+
+    /// <summary>
+    /// 是否为大型/高成本/奇观设施（阈值走 FactionBalance.json 的 AIStrategy.Facility 配置）
+    /// </summary>
+    public bool IsMajorFacility
+    {
+        get
+        {
+            var cfg = FactionScaleHelper.FacilityAI;
+            return FundCost >= cfg.MajorFacilityFundThreshold
+                || (FactionLimit == 1 && FundCost >= cfg.MajorUniqueFacilityFundThreshold);
+        }
+    }
+
+    /// <summary>
+    /// 是否为核心练兵/城防骨干设施（由配置表 CoreMilitaryInfluenceIds 驱动）
+    /// </summary>
+    public bool IsCoreMilitaryAnchor =>
+        !IsMajorFacility && HasAnyInfluenceKind(FactionScaleHelper.FacilityAI.CoreMilitaryInfluenceIds);
+
+    /// <summary>
+    /// 前线危急时允许在第一阶段应急插队的 1 级军防设施（由配置表 EmergencyDefenseInfluenceIds 与造价上限驱动）
+    /// </summary>
+    public bool IsEmergencyDefenseOrBarracks
+    {
+        get
+        {
+            var cfg = FactionScaleHelper.FacilityAI;
+            return Level == 1
+                && !IsMajorFacility
+                && FundCost <= cfg.EmergencyDefenseMaxFundCost
+                && HasAnyInfluenceKind(cfg.EmergencyDefenseInfluenceIds);
+        }
+    }
+
+    /// <summary>
+    /// 是否属于军事/城防/军工/伤兵恢复类设施（由 FacilityType.Military 与配置表 MilitaryDefenseInfluenceIds 驱动）
+    /// </summary>
+    public bool IsMilitaryOrDefense
+    {
+        get
+        {
+            var cfg = FactionScaleHelper.FacilityAI;
+            if (!IsMajorFacility && FacilityType == FacilityType.Military)
+            {
+                return true;
+            }
+            return HasAnyInfluenceKind(cfg.MilitaryDefenseInfluenceIds);
+        }
+    }
+
+    /// <summary>
+    /// 配置表中按 FacilityKindId 附加的自定义权重倍率（未配置时返回 1.0）
+    /// </summary>
+    public float ConfiguredWeightMultiplier
+    {
+        get
+        {
+            var map = FactionScaleHelper.FacilityAI.KindWeightMultipliers;
+            if (map != null && map.TryGetValue(KindId, out float mult) && mult > 0f)
+            {
+                return mult;
+            }
+            return 1f;
+        }
+    }
+
+    /// <summary>
+    /// AI 设施建设阶段：0=治所根基 -> 1=钱粮经济 -> 2=出兵城防 -> 3=进阶功能 -> 4=大型奇观（支持配置覆写）
+    /// </summary>
+    public FacilityBuildStage AIBuildStage
+    {
+        get
+        {
+            var cfg = FactionScaleHelper.FacilityAI;
+            if (cfg.KindStageOverrides != null && cfg.KindStageOverrides.TryGetValue(KindId, out int overrideStage))
+            {
+                return (FacilityBuildStage)Math.Clamp(overrideStage, 0, (int)FacilityBuildStage.Major);
+            }
+            if (IsBasicOffice) return FacilityBuildStage.Root;
+            if (IsMajorFacility) return FacilityBuildStage.Major;
+            if (IsEconomic || HasAnyInfluenceKind(cfg.EconomySupportInfluenceIds)) return FacilityBuildStage.Economy;
+            if (IsMilitaryOrDefense) return FacilityBuildStage.MilitaryDefense;
+            return FacilityBuildStage.Advanced;
+        }
     }
 
     /// <summary>

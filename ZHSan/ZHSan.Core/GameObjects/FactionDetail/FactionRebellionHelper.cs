@@ -14,9 +14,10 @@ namespace GameObjects.FactionDetail
     public enum RebellionMode
     {
         None = 0,
-        CityUprising = 1,       // 后方/边镇单城或多城联动反叛（宗族/亲密党羽响应）
+        CityUprising = 1,       // 后方/边镇单城或多城联动反叛自立（宗族/亲密党羽响应）
         FieldDefection = 2,     // 前方领兵阵前倒戈投敌
-        FieldMutiny = 3         // 前方大将拥兵反戈夺城自立
+        FieldMutiny = 3,        // 前方大将拥兵反戈夺城自立
+        CityDefection = 4       // 前线/边镇单城或多城直接献城倒戈给临近势力（旧主/亲友/敌国里应外合）
     }
 
     public readonly struct RebellionCandidate
@@ -28,6 +29,7 @@ namespace GameObjects.FactionDetail
         public Troop LeaderTroop { get; init; }
         public Faction DefectionTarget { get; init; }
         public string ReasonTag { get; init; }
+        public bool IsCovertHighRisk { get; init; }
     }
 
     /// <summary>
@@ -44,6 +46,11 @@ namespace GameObjects.FactionDetail
         // 记录玩家势力已发密报预警的高危武将（key: factionId -> (personId -> 已预警月数)）
         private static GameScenario trackedScenario;
         private static readonly Dictionary<int, Dictionary<int, int>> PlayerWarningCounters = new();
+
+        /// <summary>
+        /// 防止反叛/倒戈内部调动人物或任命太守时递归触发“削藩逼反”检定
+        /// </summary>
+        internal static bool IsExecutingRebellion { get; private set; }
 
         public static void ProcessMonthlyRebellions(GameScenario scenario)
         {
@@ -103,9 +110,10 @@ namespace GameObjects.FactionDetail
             candidates.Sort((a, b) => b.DesireScore.CompareTo(a.DesireScore));
             var topCandidates = candidates.Take(Math.Min(3, candidates.Count)).ToList();
 
+            bool isSurprisePlot = false;
             if (isPlayer)
             {
-                // 玩家势力必须先有密报预警缓冲期，且只对高危首谋开放预警
+                // 玩家势力：常规高危人物先触发区域模糊密报缓冲；极高危隐秘里应外合允许低概率跳过密报突发（仍受超长冷却保护）
                 if (!PlayerWarningCounters.TryGetValue(faction.ID, out var map))
                 {
                     map = new Dictionary<int, int>();
@@ -114,6 +122,8 @@ namespace GameObjects.FactionDetail
 
                 var activeHighRiskIds = new HashSet<int>();
                 var readyForRoll = new List<RebellionCandidate>();
+                var surpriseCandidates = new List<RebellionCandidate>();
+                var emittedFuzzyKeys = new HashSet<string>();
                 bool emittedBannerThisMonth = false;
 
                 foreach (var cand in topCandidates)
@@ -123,10 +133,18 @@ namespace GameObjects.FactionDetail
 
                     if (!map.TryGetValue(cand.Leader.ID, out int warnedMonths))
                     {
+                        if (cfg.SurprisePlotEnabled && cand.IsCovertHighRisk && cand.DesireScore >= cfg.SurprisePlotMinDesireScore)
+                        {
+                            surpriseCandidates.Add(cand);
+                        }
                         map[cand.Leader.ID] = 1;
-                        // 每月最多弹窗提示 1 条最高危密报，避免连弹刷屏；其余静默记入大事记
-                        EmitPlayerRebellionWarning(scenario, faction, cand, showBanner: !emittedBannerThisMonth);
-                        emittedBannerThisMonth = true;
+                        string fuzzyKey = $"{cand.BaseCity?.LocationState?.ID ?? cand.Leader.LocationArchitecture?.LocationState?.ID ?? -1}:{(int)cand.Mode}:{cand.DefectionTarget?.ID ?? -1}";
+                        if (!cfg.UseFuzzyRegionalWarning || emittedFuzzyKeys.Add(fuzzyKey))
+                        {
+                            // 每月同州同类型风声只报 1 条且最多弹窗 1 次，杜绝大事记重复刷屏
+                            EmitPlayerRebellionWarning(scenario, faction, cand, cfg, showBanner: !emittedBannerThisMonth);
+                            emittedBannerThisMonth = true;
+                        }
                     }
                     else
                     {
@@ -138,14 +156,25 @@ namespace GameObjects.FactionDetail
                     }
                 }
 
-                // 已经安抚/调离不再高危的人物自动解除预警
+                // 已经真正化解不再高危的人物自动解除预警
                 foreach (int staleId in map.Keys.Where(id => !activeHighRiskIds.Contains(id)).ToList())
                 {
                     map.Remove(staleId);
                 }
 
-                if (readyForRoll.Count == 0) return;
-                topCandidates = readyForRoll;
+                if (readyForRoll.Count > 0)
+                {
+                    topCandidates = readyForRoll;
+                }
+                else if (surpriseCandidates.Count > 0)
+                {
+                    topCandidates = surpriseCandidates;
+                    isSurprisePlot = true;
+                }
+                else
+                {
+                    return;
+                }
             }
 
             RebellionCandidate chosen = PickWeightedCandidate(topCandidates);
@@ -154,6 +183,10 @@ namespace GameObjects.FactionDetail
             if (isPlayer)
             {
                 monthlyChance *= cfg.PlayerProbabilityMultiplier;
+                if (isSurprisePlot)
+                {
+                    monthlyChance *= Math.Clamp(cfg.SurprisePlotChanceMultiplier, 0.1f, 1.0f);
+                }
             }
             monthlyChance = Math.Clamp(monthlyChance, 0f, cfg.MaxMonthlyChancePerFaction);
 
@@ -162,20 +195,7 @@ namespace GameObjects.FactionDetail
                 return;
             }
 
-            bool executed = false;
-            switch (chosen.Mode)
-            {
-                case RebellionMode.FieldDefection:
-                    executed = ExecuteFieldDefection(scenario, faction, chosen, cfg);
-                    break;
-                case RebellionMode.FieldMutiny:
-                    executed = ExecuteFieldMutiny(scenario, faction, chosen, cfg);
-                    break;
-                case RebellionMode.CityUprising:
-                    executed = ExecuteMultiCityUprising(scenario, faction, chosen, cfg);
-                    break;
-            }
-
+            bool executed = ExecuteCandidate(scenario, faction, chosen, cfg);
             if (executed)
             {
                 faction.RebellionCooldownMonths = isPlayer ? cfg.PlayerFactionCooldownMonths : cfg.AIFactionCooldownMonths;
@@ -183,6 +203,32 @@ namespace GameObjects.FactionDetail
                 {
                     map.Remove(chosen.Leader.ID);
                 }
+            }
+        }
+
+        private static bool ExecuteCandidate(GameScenario scenario, Faction faction, RebellionCandidate chosen, RebellionConfig cfg)
+        {
+            if (IsExecutingRebellion) return false;
+            IsExecutingRebellion = true;
+            try
+            {
+                switch (chosen.Mode)
+                {
+                    case RebellionMode.FieldDefection:
+                        return ExecuteFieldDefection(scenario, faction, chosen, cfg);
+                    case RebellionMode.FieldMutiny:
+                        return ExecuteFieldMutiny(scenario, faction, chosen, cfg);
+                    case RebellionMode.CityDefection:
+                        return ExecuteCityDefection(scenario, faction, chosen, cfg);
+                    case RebellionMode.CityUprising:
+                        return ExecuteMultiCityUprising(scenario, faction, chosen, cfg);
+                    default:
+                        return false;
+                }
+            }
+            finally
+            {
+                IsExecutingRebellion = false;
             }
         }
 
@@ -242,6 +288,20 @@ namespace GameObjects.FactionDetail
             bool monarchHoldsEmperor = faction.Architectures.Any(a => a != null && a.huangdisuozai);
             bool hasNonCapitalCity = faction.ArchitectureCount > Math.Max(1, cfg.MinRemainingCitiesForOldFaction);
 
+            // 外部多线敌对/反霸合纵压力：外敌越多，境内异心暗流越易借势抬头
+            int hostileNeighborCount = 0;
+            foreach (var adj in faction.GetAdjecentFactions())
+            {
+                if (adj != null && !adj.Destroyed && !adj.IsAlien && !faction.IsFriendly(adj)
+                    && scenario.GetDiplomaticRelationTruce(faction.ID, adj.ID) <= 0)
+                {
+                    hostileNeighborCount++;
+                }
+            }
+            float externalPressureBonus = Math.Min(
+                cfg.ExternalCoalitionPressureMax,
+                Math.Max(0, hostileNeighborCount - 1) * cfg.ExternalCoalitionPressurePerEnemy);
+
             foreach (var p in factionPersons)
             {
                 if (p == monarch || p.IsCaptive || p.Status != PersonStatus.Normal || p.IsDiplomaticHostage) continue;
@@ -270,6 +330,24 @@ namespace GameObjects.FactionDetail
                 int idealOff = Person.GetIdealOffset(p, monarch);
                 bool ambitiousOpportunist = p.Ambition >= 3 && p.PersonalLoyalty <= 1;
                 bool staunchDissident = idealOff >= 38 && !p.HasStrainTo(monarch) && !p.IsCloseTo(monarch);
+
+                // 灭国收编/新投效消化期判定（入仕不满 NewRecruitDigestionYears 年且非君主亲信）
+                int serviceYears = p.YearJoin > 0 ? Math.Max(0, scenario.Date.Year - p.YearJoin) : 99;
+                bool isNewRecruit = p.YearJoin > 0
+                    && serviceYears <= cfg.NewRecruitDigestionYears
+                    && !p.IsCloseTo(monarch)
+                    && !p.HasStrainTo(monarch);
+                float digestMult = isNewRecruit
+                    ? Math.Clamp((cfg.NewRecruitDigestionYears + 1 - serviceYears) / (float)(cfg.NewRecruitDigestionYears + 1), 0.25f, 1.0f)
+                    : 0f;
+
+                // 预先检测临近敌国是否存在亲密旧主/宗亲/挚友（跨国亲近勾连，用于据城献城倒戈）
+                Faction cityDefectionTarget = null;
+                bool hasDirectBorderBond = false;
+                if (cfg.CityDefectionEnabled && locArch != null && locArch != faction.Capital && !locArch.IsMonarchInCity && hasNonCapitalCity)
+                {
+                    cityDefectionTarget = FindBestCityDefectionNeighbor(scenario, faction, p, locArch, isNewRecruit, hatesMonarch, out hasDirectBorderBond);
+                }
 
                 // 计算倾向分
                 float score = 0f;
@@ -316,15 +394,75 @@ namespace GameObjects.FactionDetail
                 else if (idealOff >= 25) { score += 14f; }
                 else if (idealOff >= 15) { score += 6f; }
 
-                int loyalty = p.Loyalty;
-                if (loyalty < 95)
+                // 新降消化期风险 + 同城旧部扎堆加分
+                if (isNewRecruit)
                 {
-                    score += (95 - loyalty) * 1.3f;
-                    if (loyalty < 82) reasons.Add("离心已显");
+                    score += cfg.NewRecruitBaseRiskScore * digestMult;
+                    bool onFrontOrField = leaderTroop != null || (locArch != null && (locArch.IsActiveFrontLine || locArch.FrontLine));
+                    if (onFrontOrField)
+                    {
+                        score += cfg.NewRecruitFrontlineBonus * digestMult;
+                        reasons.Insert(0, "新降居边");
+                    }
+                    else if (!reasons.Contains("新降未稳"))
+                    {
+                        reasons.Add("新降未稳");
+                    }
                 }
-                else if (!ambitiousOpportunist && !hatesMonarch && !staunchDissident)
+
+                if (locArch != null)
                 {
-                    // 普通高忠诚臣子极难起异心；仅野心低义理、宿仇、或志向剧烈冲突者不受高爵位虚高忠诚掩盖
+                    int clusterCnt = 0;
+                    foreach (var otherP in locArch.Persons)
+                    {
+                        if (otherP == null || otherP == p || otherP == monarch || !otherP.Alive || otherP.Status != PersonStatus.Normal) continue;
+                        if (otherP.IsVeryCloseTo(monarch) || otherP.HasCloseStrainTo(monarch)) continue;
+                        bool bonded = otherP.HasCloseStrainTo(p) || otherP.HasStrainTo(p)
+                            || otherP.Spouse == p || otherP.Brothers.Contains(p)
+                            || otherP.IsCloseTo(p) || otherP.IsVeryCloseTo(p);
+                        bool sameNewWave = isNewRecruit && otherP.YearJoin > 0 && Math.Abs(otherP.YearJoin - p.YearJoin) <= 1
+                            && Person.GetIdealOffset(otherP, p) <= 18;
+                        if (bonded || sameNewWave)
+                        {
+                            clusterCnt++;
+                        }
+                    }
+                    if (clusterCnt > 0)
+                    {
+                        score += Math.Min(18f, clusterCnt * cfg.OldBondClusterBonusPerPerson);
+                    }
+                }
+
+                // 跨国亲密关系勾连加分（隔壁敌国存在旧主/宗亲/挚友）
+                if (cityDefectionTarget != null)
+                {
+                    score += hasDirectBorderBond ? cfg.CrossBorderBondScore : cfg.CrossBorderBondScore * 0.5f;
+                    reasons.Insert(0, hasDirectBorderBond ? "旧谊通邻" : "暗通外敌");
+                }
+
+                // 外部反霸多线压迫传导加分
+                if (externalPressureBonus > 0f && (isNewRecruit || cityDefectionTarget != null || ambitiousOpportunist || hatesMonarch || staunchDissident))
+                {
+                    score += externalPressureBonus;
+                }
+
+                // 忠诚度折算：对高危异心人物（新降/宿仇/跨国勾连/极高野心），临时赏赐忠诚 TempLoyaltyChange 仅按配置折算，不能靠一键赏赐白嫖洗白
+                bool hardToBribe = isNewRecruit || hatesMonarch || ambitiousOpportunist || staunchDissident || hasDirectBorderBond || p.Ambition >= 4;
+                int effectiveLoyalty = p.Loyalty;
+                if (hardToBribe && p.TempLoyaltyChange > 0)
+                {
+                    int ignoredBonus = (int)Math.Round(p.TempLoyaltyChange * (1f - Math.Clamp(cfg.TempLoyaltyResistanceForHighRisk, 0f, 1f)));
+                    effectiveLoyalty = Math.Max(0, effectiveLoyalty - ignoredBonus);
+                }
+
+                if (effectiveLoyalty < 95)
+                {
+                    score += (95 - effectiveLoyalty) * 1.3f;
+                    if (effectiveLoyalty < 82) reasons.Add("离心已显");
+                }
+                else if (!ambitiousOpportunist && !hatesMonarch && !staunchDissident && !isNewRecruit && !hasDirectBorderBond)
+                {
+                    // 普通老臣高忠诚极难起异心；新降/宿仇/跨国旧谊/野心枭雄不被虚高忠诚掩盖
                     score -= 18f;
                 }
 
@@ -336,7 +474,7 @@ namespace GameObjects.FactionDetail
                     if (networkCount >= 2) reasons.Add("党羽众多");
                 }
 
-                // 硬门槛 1：是否具备带头自立/起兵的动机资格（低野心普通将领仅可在阵前倒戈投敌，不可领头称雄自立）
+                // 硬门槛 1：是否具备带头自立/起兵的动机资格（低野心降将虽不可称雄自立，但可据边城献城投靠亲友/旧主！）
                 bool hasUprisingAmbition = HasUprisingAmbition(p, monarch, faction, monarchHoldsEmperor, idealOff, networkCount);
 
                 // 决定可行模式与实权加分
@@ -375,11 +513,11 @@ namespace GameObjects.FactionDetail
                         baseCity = mutinyCity;
                     }
                 }
-                else if (locArch != null && hasNonCapitalCity && hasUprisingAmbition)
+                else if (locArch != null && hasNonCapitalCity && (hasUprisingAmbition || cityDefectionTarget != null))
                 {
                     if (locArch != faction.Capital)
                     {
-                        // 硬门槛 2：城内举事必须握有实权或现实举事基础（主官/佐官/无主官空城/主官同伙/城内党羽串联/权臣派系）
+                        // 硬门槛 2：城内举事/献城必须握有实权或现实举事基础（主官/佐官/无主官空城/主官同伙/城内党羽串联/权臣派系）
                         if (HasCityUprisingPowerBase(p, locArch, monarch, networkCount, out int sameCitySupporters, out bool mayorIsAccomplice))
                         {
                             if (locArch.Mayor == p)
@@ -403,14 +541,26 @@ namespace GameObjects.FactionDetail
                                 score += Math.Min(14f, (float)((dist - 20) * 0.35));
                             }
 
-                            mode = RebellionMode.CityUprising;
-                            baseCity = locArch;
+                            bool preferCityDefection = cfg.CityDefectionEnabled
+                                && cityDefectionTarget != null
+                                && (hasDirectBorderBond || !hasUprisingAmbition || (p.Ambition <= 3 && !p.LeaderPossibility));
+
+                            if (preferCityDefection)
+                            {
+                                mode = RebellionMode.CityDefection;
+                                baseCity = locArch;
+                                defectionTarget = cityDefectionTarget;
+                            }
+                            else if (hasUprisingAmbition)
+                            {
+                                mode = RebellionMode.CityUprising;
+                                baseCity = locArch;
+                            }
                         }
                     }
-                    else
+                    else if (hasUprisingAmbition)
                     {
-                        // 身处都城（如 190 洛阳内的吕布/王允/李傕等）绝不直接吞掉君主都城，
-                        // 但若势力庞大(>=10城)、自身具备党羽或极高野心/威望，且外城有亲信内应或无主官坐镇，可暗中潜出外城举事
+                        // 身处都城绝不直接吞掉君主都城，但权臣可暗中潜出外城举事
                         if (faction.ArchitectureCount >= 10
                             && (ambitiousOpportunist || hatesMonarch || staunchDissident)
                             && (networkCount >= 1 || p.Ambition >= 4 || p.Reputation >= 8000))
@@ -428,6 +578,11 @@ namespace GameObjects.FactionDetail
 
                 if (mode == RebellionMode.None || score < cfg.MinDesireScore) continue;
 
+                // 是否属于极高危隐秘里应外合（新降据边通邻，或高智权谋家深藏不露）
+                bool covertHighRisk = (mode == RebellionMode.CityDefection && (hasDirectBorderBond || isNewRecruit))
+                    || (p.Intelligence >= 82 && (ambitiousOpportunist || hatesMonarch || isNewRecruit))
+                    || (leaderTroop != null && (hasDirectBorderBond || isNewRecruit));
+
                 string tag = reasons.Count > 0 ? reasons[0] : "暗蓄异志";
                 result.Add(new RebellionCandidate
                 {
@@ -437,7 +592,8 @@ namespace GameObjects.FactionDetail
                     BaseCity = baseCity,
                     LeaderTroop = leaderTroop,
                     DefectionTarget = defectionTarget,
-                    ReasonTag = tag
+                    ReasonTag = tag,
+                    IsCovertHighRisk = covertHighRisk
                 });
             }
 
@@ -636,6 +792,210 @@ namespace GameObjects.FactionDetail
                 }
             }
             return bestScore >= 10 ? best : null;
+        }
+
+        /// <summary>
+        /// 为驻守非都城城池的候选人物寻找最适合“献城倒戈”的临近非友好势力（优先旧主/宗亲/配偶/义兄弟/挚友所在邻国）
+        /// </summary>
+        private static Faction FindBestCityDefectionNeighbor(
+            GameScenario scenario,
+            Faction oldFaction,
+            Person officer,
+            Architecture city,
+            bool isNewRecruit,
+            bool hatesMonarch,
+            out bool hasDirectBond)
+        {
+            hasDirectBond = false;
+            if (scenario == null || oldFaction == null || officer == null || city == null) return null;
+
+            var neighbors = new HashSet<Faction>();
+            foreach (var node in city.AIAllLinkNodes.Values)
+            {
+                if (node.Level > 1) break;
+                var nf = node.A?.BelongedFaction;
+                if (nf == null || nf == oldFaction || nf.Destroyed || nf.IsAlien || nf.Capital == null) continue;
+                if (oldFaction.IsFriendly(nf)) continue;
+                if (nf.Leader != null && (officer.Hates(nf.Leader) || nf.Leader.Hates(officer))) continue;
+                neighbors.Add(nf);
+            }
+            if (neighbors.Count == 0) return null;
+
+            Faction best = null;
+            int bestScore = int.MinValue;
+            bool bestHasBond = false;
+
+            foreach (var nf in neighbors)
+            {
+                int bondScore = 0;
+                if (nf.Leader != null)
+                {
+                    if (officer.Spouse == nf.Leader || officer.Brothers.Contains(nf.Leader) || officer.HasCloseStrainTo(nf.Leader))
+                    {
+                        bondScore += 80;
+                    }
+                    else if (officer.IsVeryCloseTo(nf.Leader))
+                    {
+                        bondScore += 65;
+                    }
+                    else if (officer.HasStrainTo(nf.Leader))
+                    {
+                        bondScore += 55;
+                    }
+                    else if (officer.IsCloseTo(nf.Leader) || officer.GetRelation(nf.Leader) >= Session.Parameters.CloseThreshold)
+                    {
+                        bondScore += 45;
+                    }
+                }
+
+                int memberBond = 0;
+                foreach (var ep in nf.Persons)
+                {
+                    if (ep == null || !ep.Alive || ep == nf.Leader) continue;
+                    if (officer.Spouse == ep || officer.Brothers.Contains(ep) || officer.HasCloseStrainTo(ep))
+                    {
+                        memberBond = Math.Max(memberBond, 55);
+                    }
+                    else if (officer.IsVeryCloseTo(ep))
+                    {
+                        memberBond = Math.Max(memberBond, 42);
+                    }
+                    else if (officer.IsCloseTo(ep) || officer.HasStrainTo(ep))
+                    {
+                        memberBond = Math.Max(memberBond, 32);
+                    }
+                }
+                bondScore += memberBond;
+
+                int idealOff = nf.Leader != null ? Person.GetIdealOffset(officer, nf.Leader) : 30;
+                bool directBond = bondScore >= 32;
+                bool opportunisticMatch = (isNewRecruit || hatesMonarch || officer.PersonalLoyalty <= 1)
+                    && idealOff <= 18
+                    && nf.Power >= oldFaction.Power * 0.25;
+
+                if (!directBond && !opportunisticMatch) continue;
+
+                int totalScore = bondScore + Math.Max(-20, 35 - idealOff)
+                    + (nf == oldFaction.MainEnemyFaction ? 15 : 0);
+                if (totalScore > bestScore)
+                {
+                    bestScore = totalScore;
+                    best = nf;
+                    bestHasBond = directBond;
+                }
+            }
+
+            hasDirectBond = bestHasBond;
+            return best;
+        }
+
+        /// <summary>
+        /// 检查城池内是否已有足够己方亲信压阵（君主亲驻，或至少 2 名亲近君主/高义理忠臣且战力压制首谋及其同城党羽）。
+        /// 玩家若先派亲信接防压阵再调离/免职，则 0 概率触发逼反。
+        /// </summary>
+        private static bool HasLoyalistOversight(Architecture city, Person suspect, Person monarch)
+        {
+            if (city == null || monarch == null) return true;
+            if (city.IsMonarchInCity) return true;
+
+            int loyalistCount = 0;
+            long loyalistPower = 0;
+            long suspectPower = Math.Max(10000, suspect?.FightingForce ?? 10000);
+
+            foreach (var q in city.Persons)
+            {
+                if (q == null || !q.Alive || q == suspect || q == monarch || q.NvGuan || q.IsCaptive || q.Status != PersonStatus.Normal) continue;
+                if (IsFollowerCandidateQuick(q, suspect, monarch))
+                {
+                    suspectPower += Math.Max(5000, q.FightingForce);
+                    continue;
+                }
+                bool reliableLoyalist = q.IsVeryCloseTo(monarch) || q.IsCloseTo(monarch)
+                    || q.HasCloseStrainTo(monarch) || q.HasStrainTo(monarch)
+                    || (q.PersonalLoyalty >= 3 && q.Loyalty >= 92 && !q.Hates(monarch));
+                if (reliableLoyalist)
+                {
+                    loyalistCount++;
+                    loyalistPower += Math.Max(8000, q.FightingForce);
+                }
+            }
+
+            return loyalistCount >= 2 && loyalistPower >= suspectPower;
+        }
+
+        /// <summary>
+        /// 粗暴削藩逼反（狗急跳墙）检定：当玩家在未派亲信压阵的情况下强行免去高危实权武将的主官或调离其城池时，
+        /// 若该人物确属高危首谋，有可控概率当场被迫提前发难（据城起兵或献城倒戈），并同样进入全势力超长冷却期。
+        /// 返回 true 表示已当场激变，调用方应中止原本的免职/调动流程。
+        /// </summary>
+        public static bool TryTriggerAbruptRemovalMutiny(GameScenario scenario, Person officer, Architecture city)
+        {
+            if (scenario == null || officer == null || city == null) return false;
+            if (IsExecutingRebellion || scenario.Threading || !Session.GlobalVariables.WujiangYoukenengDuli) return false;
+
+            var cfg = FactionScaleHelper.Rebellion;
+            if (!cfg.Enabled || !cfg.ForcedMutinyOnAbruptRemoval) return false;
+
+            Faction faction = officer.BelongedFaction;
+            if (faction == null || faction.Destroyed || !scenario.IsPlayer(faction)) return false;
+            if (officer == faction.Leader || city == faction.Capital || city.BelongedFaction != faction) return false;
+            if (faction.ArchitectureCount < cfg.MinFactionArchs || faction.RebellionCooldownMonths > 0) return false;
+            if (HasLoyalistOversight(city, officer, faction.Leader)) return false;
+
+            var candidates = EvaluateCandidates(scenario, faction, cfg);
+            RebellionCandidate matched = default;
+            bool found = false;
+            foreach (var c in candidates)
+            {
+                if (c.Leader == officer && c.BaseCity == city
+                    && (c.Mode == RebellionMode.CityUprising || c.Mode == RebellionMode.CityDefection)
+                    && c.DesireScore >= cfg.PlayerWarningDesireScore)
+                {
+                    matched = c;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return false;
+
+            // 仅当人物在本城确有实权（主官/佐官/已成党羽）时才可能仓促起事
+            bool holdsLocalPower = city.Mayor == officer
+                || city.MilitaryDeputy == officer
+                || city.CivilDeputy == officer
+                || matched.DesireScore >= cfg.PlayerWarningDesireScore + 14f;
+            if (!holdsLocalPower) return false;
+
+            int mutinyChance = cfg.AbruptRemovalMutinyBaseChance
+                + (int)Math.Round(Math.Max(0f, matched.DesireScore - cfg.PlayerWarningDesireScore) * 0.6f);
+            mutinyChance = Math.Clamp(mutinyChance, Math.Max(5, cfg.AbruptRemovalMutinyBaseChance), Math.Clamp(cfg.AbruptRemovalMutinyMaxChance, 15, 85));
+
+            if (!GameObject.GetChance(mutinyChance))
+            {
+                return false;
+            }
+
+            var provoked = new RebellionCandidate
+            {
+                Leader = matched.Leader,
+                DesireScore = matched.DesireScore,
+                Mode = matched.Mode,
+                BaseCity = matched.BaseCity,
+                LeaderTroop = matched.LeaderTroop,
+                DefectionTarget = matched.DefectionTarget,
+                ReasonTag = "削权激变",
+                IsCovertHighRisk = matched.IsCovertHighRisk
+            };
+
+            bool executed = ExecuteCandidate(scenario, faction, provoked, cfg);
+            if (executed)
+            {
+                faction.RebellionCooldownMonths = cfg.PlayerFactionCooldownMonths;
+                if (PlayerWarningCounters.TryGetValue(faction.ID, out var map))
+                {
+                    map.Remove(officer.ID);
+                }
+            }
+            return executed;
         }
 
         private static Architecture FindBestMutinyBaseCity(Faction faction, Person leader, Troop troop, List<Person> factionPersons)
@@ -891,13 +1251,193 @@ namespace GameObjects.FactionDetail
         }
 
         /// <summary>
-        /// 形态一：后方/边镇单城或多城联动反叛
+        /// 形态一：后方/边镇单城或多城联动反叛自立
         /// </summary>
         private static bool ExecuteMultiCityUprising(GameScenario scenario, Faction oldFaction, RebellionCandidate cand, RebellionConfig cfg)
         {
             Architecture baseCity = cand.BaseCity;
             if (baseCity == null || baseCity.BelongedFaction != oldFaction || baseCity == oldFaction.Capital) return false;
             return ExecuteUprisingCore(scenario, oldFaction, cand, baseCity, null, cfg);
+        }
+
+        /// <summary>
+        /// 形态四：前线/边镇单城或多城直接献城倒戈给临近势力（结合旧主/亲近人物/反霸邻国）
+        /// </summary>
+        private static bool ExecuteCityDefection(GameScenario scenario, Faction oldFaction, RebellionCandidate cand, RebellionConfig cfg)
+        {
+            Architecture baseCity = cand.BaseCity;
+            Faction targetFaction = cand.DefectionTarget;
+            Person leader = cand.Leader;
+            if (baseCity == null || baseCity.BelongedFaction != oldFaction || baseCity == oldFaction.Capital || baseCity.IsMonarchInCity) return false;
+            if (targetFaction == null || targetFaction.Destroyed || targetFaction == oldFaction || targetFaction.Capital == null) return false;
+            if (oldFaction.ArchitectureCount - 1 < cfg.MinRemainingCitiesForOldFaction) return false;
+
+            var followers = CollectFollowers(leader, oldFaction, baseCity, null, cfg, out var bondNames);
+
+            // 同城或邻城中与目标邻国存在直接血缘/亲密关系的武将也可一并响应献城
+            foreach (var q in oldFaction.Persons.ToList())
+            {
+                if (q == null || !q.Alive || q == leader || q == oldFaction.Leader || followers.Contains(q)) continue;
+                if (q.IsCaptive || q.Status == PersonStatus.Princess || q.IsDiplomaticHostage) continue;
+                if (q.IsVeryCloseTo(oldFaction.Leader) || q.HasCloseStrainTo(oldFaction.Leader)) continue;
+                bool sameOrAdjacentCity = q.LocationArchitecture == baseCity
+                    || (q.LocationArchitecture != null && baseCity.AIAllLinkNodes.TryGetValue(q.LocationArchitecture.ID, out var ln) && ln.Level == 1);
+                if (!sameOrAdjacentCity) continue;
+
+                bool closeToTarget = (targetFaction.Leader != null
+                        && (q.Spouse == targetFaction.Leader || q.Brothers.Contains(targetFaction.Leader) || q.HasCloseStrainTo(targetFaction.Leader) || q.IsVeryCloseTo(targetFaction.Leader)))
+                    || targetFaction.Persons.Any(ep => ep != null && ep.Alive && (q.Spouse == ep || q.Brothers.Contains(ep) || q.HasCloseStrainTo(ep)));
+                if (closeToTarget && GameObject.GetChance(75))
+                {
+                    followers.Add(q);
+                    if (bondNames.Count < 3) bondNames.Add(q.Name);
+                }
+            }
+
+            int maxCities = Math.Min(
+                Math.Max(1, cfg.MaxCityDefectionCities),
+                oldFaction.ArchitectureCount - cfg.MinRemainingCitiesForOldFaction);
+            var seizedCities = new List<Architecture> { baseCity };
+
+            if (maxCities > 1)
+            {
+                var adjCands = new List<(Architecture arch, int sc)>();
+                foreach (var a in oldFaction.Architectures)
+                {
+                    if (a == null || a == oldFaction.Capital || a == baseCity || a.Abandoned || a.IsMonarchInCity) continue;
+                    bool adjBase = baseCity.AIAllLinkNodes.TryGetValue(a.ID, out var ln) && ln.Level == 1;
+                    bool adjTarget = targetFaction.BordersFaction(a, targetFaction)
+                        || a.AIAllLinkNodes.Values.Any(x => x.Level <= 2 && x.A?.BelongedFaction == targetFaction);
+                    if (!adjBase || !adjTarget) continue;
+
+                    int followerCnt = 0;
+                    int loyalCnt = 0;
+                    bool mayorJoined = false;
+                    foreach (var q in a.Persons)
+                    {
+                        if (q == null || !q.Alive || q.IsCaptive || q.Status == PersonStatus.Princess) continue;
+                        if (followers.Contains(q))
+                        {
+                            followerCnt++;
+                            if (a.Mayor == q) mayorJoined = true;
+                        }
+                        else
+                        {
+                            loyalCnt++;
+                        }
+                    }
+                    if (!mayorJoined && !(followerCnt >= 1 && followerCnt >= loyalCnt)) continue;
+                    adjCands.Add((a, (mayorJoined ? 60 : 0) + followerCnt * 18 - loyalCnt * 10));
+                }
+                adjCands.Sort((x, y) => y.sc.CompareTo(x.sc));
+                foreach (var item in adjCands)
+                {
+                    if (seizedCities.Count >= maxCities) break;
+                    seizedCities.Add(item.arch);
+                }
+            }
+
+            var cityOriginalFollowers = new Dictionary<Architecture, List<Person>>();
+            var cityOriginalMayor = new Dictionary<Architecture, Person>();
+            foreach (var arch in seizedCities)
+            {
+                var flist = new List<Person>();
+                foreach (var q in arch.Persons)
+                {
+                    if (q != null && followers.Contains(q)) flist.Add(q);
+                }
+                cityOriginalFollowers[arch] = flist;
+                if (arch.Mayor != null && followers.Contains(arch.Mayor))
+                {
+                    cityOriginalMayor[arch] = arch.Mayor;
+                }
+            }
+
+            // 1. 逐城易帜转交临近目标势力（忠臣由 ResetFaction/撤离安全返回原势力都城）
+            var targetSection = targetFaction.GetSectionForReceivedArchitecture();
+            foreach (var arch in seizedCities)
+            {
+                arch.ResetFaction(targetFaction);
+                targetFaction.AddArchitectureKnownData(arch);
+                targetSection?.AddArchitecture(arch);
+
+                foreach (Point pt in arch.ArchitectureArea.Area)
+                {
+                    Troop onTile = scenario.GetTroopByPositionNoCheck(pt);
+                    if (onTile != null && onTile.BelongedFaction == oldFaction)
+                    {
+                        onTile.Morale = -100;
+                        Troop.CheckTroopRout(onTile);
+                    }
+                }
+            }
+            targetSection?.RefreshSectionName();
+
+            // 2. 转移首谋与响应党羽至目标势力，驻守其献出之城
+            leader.RebelCount++;
+            leader.ChangeFaction(targetFaction);
+            leader.YearJoin = scenario.Date.Year;
+            leader.TempLoyaltyChange = 0;
+            leader.MoveToArchitecture(baseCity, null, true, false, oldFaction);
+            leader.StripIneligibleOfficesForFaction(targetFaction);
+            oldFaction.Leader?.AddHated(leader, -2000);
+            oldFaction.Leader?.AdjustRelation(leader, -55f, -10);
+            leader.AdjustRelation(oldFaction.Leader, -35f, -8);
+            targetFaction.Leader?.AdjustRelation(leader, 25f, 5);
+            leader.AdjustRelation(targetFaction.Leader, 15f, 3);
+            if (baseCity.BelongedFaction == targetFaction && leader.LocationArchitecture == baseCity)
+            {
+                baseCity.AppointMayor(leader, notify: false);
+            }
+
+            var assigned = new HashSet<Person>();
+            foreach (var kv in cityOriginalFollowers)
+            {
+                Architecture dest = kv.Key;
+                foreach (var q in kv.Value)
+                {
+                    if (q.LocationTroop != null) continue;
+                    ApplyFollowerJoin(q, leader, oldFaction, targetFaction, dest);
+                    q.YearJoin = scenario.Date.Year;
+                    q.TempLoyaltyChange = 0;
+                    targetFaction.Leader?.AdjustRelation(q, 15f, 3);
+                    assigned.Add(q);
+                }
+                if (dest != baseCity && cityOriginalMayor.TryGetValue(dest, out var prevM)
+                    && prevM.BelongedFaction == targetFaction && prevM.LocationArchitecture == dest)
+                {
+                    dest.AppointMayor(prevM, notify: false);
+                }
+            }
+            foreach (var q in followers)
+            {
+                if (assigned.Contains(q) || q.LocationTroop != null) continue;
+                ApplyFollowerJoin(q, leader, oldFaction, targetFaction, baseCity);
+                q.YearJoin = scenario.Date.Year;
+                q.TempLoyaltyChange = 0;
+                targetFaction.Leader?.AdjustRelation(q, 15f, 3);
+            }
+
+            // 3. 恶化原势力与受降势力的外交关系，并刷新边界/视野/主敌
+            scenario.ChangeDiplomaticRelation(oldFaction.ID, targetFaction.ID, -250);
+            foreach (var a in oldFaction.Architectures) { a.CheckIsFrontLine(); a.CheckIsPotentialFrontLine(); }
+            foreach (var a in targetFaction.Architectures) { a.CheckIsFrontLine(); a.CheckIsPotentialFrontLine(); }
+            foreach (var a in scenario.Architectures.Values) { a.RefreshViewArea(); }
+            oldFaction.RefreshMainEnemyFaction();
+            targetFaction.RefreshMainEnemyFaction();
+
+            string cityPart = seizedCities.Count <= 3
+                ? string.Join("、", seizedCities.Select(a => a.Name))
+                : $"{string.Join("、", seizedCities.Take(3).Select(a => a.Name))}等{seizedCities.Count}城";
+            var shownBonds = bondNames.Take(2).ToList();
+            string bondNote = shownBonds.Count > 0
+                ? (followers.Count > shownBonds.Count
+                    ? $"，裹挟{string.Join("、", shownBonds)}等旧部"
+                    : $"，裹挟{string.Join("、", shownBonds)}")
+                : "";
+            string msg = $"【献城倒戈】{oldFaction.Name}边将[{leader.Name}]{cand.ReasonTag}{bondNote}，举[{cityPart}]开城归附[{targetFaction.Name}]！";
+            RecordAndAnnounceRebellion(scenario, leader, oldFaction, targetFaction, baseCity.Position, msg, important: true);
+            return true;
         }
 
         /// <summary>
@@ -1240,65 +1780,97 @@ namespace GameObjects.FactionDetail
             }
         }
 
-        private static void EmitPlayerRebellionWarning(GameScenario scenario, Faction playerFaction, RebellionCandidate cand, bool showBanner)
+        private static void EmitPlayerRebellionWarning(GameScenario scenario, Faction playerFaction, RebellionCandidate cand, RebellionConfig cfg, bool showBanner)
         {
             string cityName = cand.BaseCity?.Name ?? cand.Leader.BelongedArchitecture?.Name ?? "境内部署";
+            string stateName = cand.BaseCity?.LocationState?.Name
+                ?? cand.Leader.BelongedArchitecture?.LocationState?.Name
+                ?? "边镇";
 
-            string alert;
-            string advice;
+            // 启用区域模糊密报：只报州域/方向与异常风声，不再精准点名“谁要造反+请点赏赐”，
+            // 逼出玩家真正的用人排查、派亲信压阵与拆散旧部策略，彻底杜绝一键白嫖化解。
+            if (cfg.UseFuzzyRegionalWarning)
+            {
+                string alert;
+                string advice;
+                if (cand.LeaderTroop != null)
+                {
+                    alert = cand.Mode == RebellionMode.FieldDefection
+                        ? $"【暗流密报】外线军中传出流言，疑有将领暗通敌营、心怀异志！"
+                        : $"【暗流密报】前线出征诸部军心浮动，疑有拥兵将领暗蓄异心！";
+                    advice = "请核查前线统帅忠诚、新降出身与旧部关联，切勿令异心之将独掌重兵。";
+                }
+                else if (cand.Mode == RebellionMode.CityDefection && cand.DefectionTarget != null)
+                {
+                    alert = $"【暗流密报】{stateName}接壤{cand.DefectionTarget.Name}一带边镇频传密信往来，疑有旧部降将暗谋献城！";
+                    advice = $"请自查{stateName}前线主官、新降将领与敌国亲友往来；调离前宜先派己方亲信进城压阵，免致激变。";
+                }
+                else
+                {
+                    alert = $"【暗流密报】{stateName}境内近日暗流涌动，似有实权将吏串联旧部、图谋不轨！";
+                    advice = $"请排查{stateName}各城主官与同党聚居情况；小恩赏赐难解深嫌，削权调离前宜先派亲信接防稳控。";
+                }
+
+                string yearTableMsg = $"{alert} {advice}";
+                string bannerMsg = $"{alert}\n{advice}";
+                scenario.YearTable.addTableEntry(scenario.Date, new List<Faction> { playerFaction }, yearTableMsg, global: false);
+                var screen = Session.MainGame?.mainGameScreen;
+                if (showBanner && screen != null)
+                {
+                    screen.xianshishijiantupian(playerFaction.Leader, "", bannerMsg, "", "", true);
+                }
+                return;
+            }
+
+            string alertExact;
+            string adviceExact;
             string reason = cand.ReasonTag ?? "";
             if (cand.LeaderTroop != null)
             {
                 if (cand.Mode == RebellionMode.FieldDefection && cand.DefectionTarget != null)
                 {
-                    alert = $"【军情密报】前线主将[{cand.Leader.Name}]{reason}，恐阵前倒戈投向[{cand.DefectionTarget.Name}]！";
-                    advice = "速予赏赐安抚、撤换主将或召回部队。";
+                    alertExact = $"【军情密报】前线主将[{cand.Leader.Name}]{reason}，恐阵前倒戈投向[{cand.DefectionTarget.Name}]！";
+                    adviceExact = "速予安抚、撤换主将或召回部队。";
                 }
                 else
                 {
                     string tail = reason == "领兵在外" ? "恐反戈生变" : "，拥兵在外恐反戈生变";
-                    alert = $"【军情密报】前线主将[{cand.Leader.Name}]{reason}{tail}！";
-                    advice = "速予赏赐安抚、撤换主将或召回部队。";
+                    alertExact = $"【军情密报】前线主将[{cand.Leader.Name}]{reason}{tail}！";
+                    adviceExact = "速予安抚、撤换主将或召回部队。";
                 }
+            }
+            else if (cand.Mode == RebellionMode.CityDefection && cand.DefectionTarget != null)
+            {
+                alertExact = $"【军情密报】[{cityName}]武将[{cand.Leader.Name}]{reason}，恐举城投靠[{cand.DefectionTarget.Name}]！";
+                adviceExact = "先派亲信入城压阵，再拆散党羽或调离。";
             }
             else if (cand.BaseCity != null
                 && cand.Leader.LocationArchitecture == playerFaction.Capital
                 && cand.BaseCity != playerFaction.Capital)
             {
-                alert = $"【军情密报】都城武将[{cand.Leader.Name}]{reason}，暗中勾连[{cand.BaseCity.Name}]恐潜出举事！";
-                advice = $"速予赏赐安抚、派亲信镇守{cand.BaseCity.Name}或清其党羽。";
+                alertExact = $"【军情密报】都城武将[{cand.Leader.Name}]{reason}，暗中勾连[{cand.BaseCity.Name}]恐潜出举事！";
+                adviceExact = $"派亲信镇守{cand.BaseCity.Name}并拆散其党羽。";
             }
             else if (cand.BaseCity != null && cand.BaseCity.Mayor == cand.Leader)
             {
                 string tail = reason == "拥城自重" ? "恐据城生变" : "，拥城自重恐据城生变";
-                alert = $"【军情密报】[{cityName}]主官[{cand.Leader.Name}]{reason}{tail}！";
-                advice = "速予赏赐安抚、罢免主官或调回都城。";
-            }
-            else if (cand.BaseCity != null && (cand.BaseCity.MilitaryDeputy == cand.Leader || cand.BaseCity.CivilDeputy == cand.Leader))
-            {
-                alert = $"【军情密报】[{cityName}]佐官[{cand.Leader.Name}]{reason}，借城政军务暗蓄异心！";
-                advice = "速予赏赐安抚、解除佐官或调回都城。";
-            }
-            else if (cand.BaseCity != null && cand.BaseCity.Mayor == null)
-            {
-                alert = $"【军情密报】[{cityName}]武将[{cand.Leader.Name}]{reason}，趁城中无主官恐乘虚窃据！";
-                advice = "速任亲信为主官、赏赐安抚或调回都城。";
+                alertExact = $"【军情密报】[{cityName}]主官[{cand.Leader.Name}]{reason}{tail}！";
+                adviceExact = "先派亲信进城压阵再撤换主官，以防逼反。";
             }
             else
             {
-                string tail = reason == "党羽众多" ? "恐串联生变" : "，暗结党羽恐串联生变";
-                alert = $"【军情密报】[{cityName}]武将[{cand.Leader.Name}]{reason}{tail}！";
-                advice = "速予赏赐安抚、拆散同党或调回都城监管。";
+                alertExact = $"【军情密报】[{cityName}]武将[{cand.Leader.Name}]{reason}，恐串联生变！";
+                adviceExact = "先派亲信压阵并拆散同党。";
             }
 
-            string yearTableMsg = $"{alert} 应对：{advice}";
-            string bannerMsg = $"{alert}\n应对：{advice}";
+            string exactYearMsg = $"{alertExact} 应对：{adviceExact}";
+            string exactBannerMsg = $"{alertExact}\n应对：{adviceExact}";
 
-            scenario.YearTable.addTableEntry(scenario.Date, new List<Faction> { playerFaction }, yearTableMsg, global: false);
-            var screen = Session.MainGame?.mainGameScreen;
-            if (showBanner && screen != null)
+            scenario.YearTable.addTableEntry(scenario.Date, new List<Faction> { playerFaction }, exactYearMsg, global: false);
+            var exactScreen = Session.MainGame?.mainGameScreen;
+            if (showBanner && exactScreen != null)
             {
-                screen.xianshishijiantupian(cand.Leader, "", bannerMsg, "", "", true);
+                exactScreen.xianshishijiantupian(cand.Leader, "", exactBannerMsg, "", "", true);
             }
         }
 

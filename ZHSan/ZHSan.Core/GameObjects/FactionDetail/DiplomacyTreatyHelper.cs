@@ -239,11 +239,103 @@ namespace GameObjects.FactionDetail
 
             scenario.RefreshDiplomaticHostageCache();
             ApplyMonthlyHegemonThreat(scenario);
+            ApplyMonthlyCoalitionThaw(scenario);
         }
 
         /// <summary>
-        /// 霸权戒心：超大势力（达到 HegemonMinArchs）会对周边 2 跳内非友好、非藩属、非通商势力产生持续戒心，
-        /// 促使周遭诸侯自然疏离并转向合纵制衡，避免霸主四面通吃毫无外患。
+        /// 扩张震慑（吞城/灭国冲击）：当已具规模的势力攻陷敌城或灭掉诸侯时，
+        /// 周边 1~2 跳非盟友/非藩属势力立刻感到唇亡齿寒、好感骤降；同盟/藩属豁免，联姻/通商/互不侵犯大幅减免。
+        /// </summary>
+        public static void ApplyConquestExpansionShock(
+            GameScenario scenario,
+            Faction conqueror,
+            Faction formerOwner,
+            Architecture conqueredCity,
+            bool factionDestroyed)
+        {
+            var cfg = FactionScaleHelper.Diplomacy;
+            if (!cfg.Enabled || scenario == null || conqueror == null || conqueror.IsAlien) return;
+            if (formerOwner == null || formerOwner == conqueror) return;
+            if (conqueror.ArchitectureCount < cfg.ExpansionShockMinArchs) return;
+
+            int baseShock = cfg.ExpansionShockCaptureBase;
+            if (conqueredCity != null && (conqueredCity.IsImportant || conqueredCity.IsRegionCore))
+            {
+                baseShock += 15;
+            }
+            baseShock += Math.Min(25, Math.Max(0, conqueror.ArchitectureCount - cfg.ExpansionShockMinArchs) * 2);
+            if (factionDestroyed)
+            {
+                baseShock += cfg.ExpansionShockDestroyFactionBonus;
+            }
+
+            var hop1 = new HashSet<Faction>(conqueror.GetAdjecentFactions());
+            if (conqueredCity != null)
+            {
+                foreach (var n in conqueredCity.AIAllLinkNodes.Values)
+                {
+                    if (n.Level > 1) break;
+                    var f = n.A?.BelongedFaction;
+                    if (f != null && f != conqueror && !f.Destroyed) hop1.Add(f);
+                }
+            }
+            var hop2 = new HashSet<Faction>(hop1);
+            foreach (var n in hop1)
+            {
+                if (n == null || n.Destroyed) continue;
+                foreach (var n2 in n.GetAdjecentFactions())
+                {
+                    if (n2 != null && n2 != conqueror && !n2.Destroyed) hop2.Add(n2);
+                }
+            }
+
+            var shockedNames = new List<string>();
+            foreach (var other in hop2)
+            {
+                if (other == null || other == conqueror || other == formerOwner || other.Destroyed || other.IsAlien) continue;
+                if (!scenario.TryGetDiplomaticRelation(conqueror.ID, other.ID, out var rel)) continue;
+
+                // 盟友与本方藩属豁免扩张震慑，让经营盟友/收藩具备实打实的战略回报
+                if (rel.IsAlliance || (rel.HasVassal && rel.VassalFactionID == other.ID)) continue;
+
+                double mult = hop1.Contains(other) ? 1.0 : Math.Clamp(cfg.ExpansionShockTwoHopFactor, 0.1f, 1.0f);
+                if (rel.HasMarriage || rel.IsTrading || rel.IsNonAggression)
+                {
+                    mult *= Math.Clamp(cfg.ExpansionShockTreatyReliefFactor, 0f, 1f);
+                }
+
+                // 若对方原本就敌视被吞势力且自身体量不弱于征服者太多，略减震慑（敌之敌缓冲）
+                int relToVictim = scenario.GetDiplomaticRelation(other.ID, formerOwner.ID);
+                if (relToVictim < -150 && conqueror.Power < other.Power * 1.5 && !factionDestroyed)
+                {
+                    mult *= 0.55;
+                }
+
+                int drop = (int)Math.Round(baseShock * mult);
+                if (drop <= 0) continue;
+
+                rel.Relation = Math.Max(-2500, rel.Relation - drop);
+                if (hop1.Contains(other) && drop >= 25)
+                {
+                    shockedNames.Add(other.Name);
+                }
+            }
+
+            if (shockedNames.Count > 0 && (factionDestroyed || scenario.IsPlayer(conqueror)))
+            {
+                string cityName = conqueredCity?.Name ?? "重镇";
+                string deed = factionDestroyed ? $"攻克{cityName}并灭亡{formerOwner.Name}" : $"攻克{formerOwner.Name}重镇{cityName}";
+                string affected = shockedNames.Count <= 3
+                    ? string.Join("、", shockedNames)
+                    : $"{string.Join("、", shockedNames.Take(3))}等{shockedNames.Count}国";
+                string msg = $"【天下震动】{conqueror.Name}{deed}，威势日炽，{affected}深感唇亡齿寒，戒心骤起！";
+                scenario.YearTable.addTableEntry(scenario.Date, new List<Faction> { conqueror }, msg, global: factionDestroyed);
+            }
+        }
+
+        /// <summary>
+        /// 霸权戒心：超大势力（达到 HegemonMinArchs）会对周边 2 跳内非盟友、非藩属势力产生持续戒心；
+        /// 对历史虚高好感（如早年共同讨董攒下的 +1000）按比例加速降温，促使诸侯随霸主扩张自然清醒转向制衡。
         /// </summary>
         private static void ApplyMonthlyHegemonThreat(GameScenario scenario)
         {
@@ -258,10 +350,10 @@ namespace GameObjects.FactionDetail
             foreach (var hegemon in hegemons)
             {
                 int excess = hegemon.ArchitectureCount - cfg.HegemonMinArchs;
-                int decay = 1 + Math.Min(3, excess / 4);
+                int decay = 2 + Math.Min(4, excess / 3);
                 if (hegemon.guanjue >= 12) decay += 1;
                 if ((hegemon.Leader?.Karma ?? 0) < 0) decay += 1;
-                decay = Math.Clamp(decay, 1, 5);
+                decay = Math.Clamp(decay, 2, 7);
 
                 var hop1 = new HashSet<Faction>(hegemon.GetAdjecentFactions());
                 var hop2 = new HashSet<Faction>(hop1);
@@ -275,11 +367,162 @@ namespace GameObjects.FactionDetail
                 {
                     if (other == null || other == hegemon || other.Destroyed || other.IsAlien) continue;
                     if (!scenario.TryGetDiplomaticRelation(hegemon.ID, other.ID, out var rel)) continue;
-                    if (rel.IsAlliance || rel.HasVassal || rel.HasMarriage || rel.IsTrading || rel.IsNonAggression) continue;
+                    if (rel.IsAlliance || rel.HasVassal) continue;
+
+                    bool softTreaty = rel.HasMarriage || rel.IsTrading || rel.IsNonAggression;
+                    if (softTreaty && rel.Relation <= cfg.HegemonHighRelationCoolThreshold) continue;
                     if (rel.Relation <= cfg.HegemonThreatFloorRelation) continue;
 
-                    int step = hop1.Contains(other) ? decay : Math.Max(1, decay / 2);
-                    rel.Relation = Math.Max(cfg.HegemonThreatFloorRelation, rel.Relation - step);
+                    bool isHop1 = hop1.Contains(other);
+                    int step = isHop1 ? decay : Math.Max(1, decay / 2);
+
+                    // 历史虚高好感（如 +600~+1300）按比例自然冷却，避免几十年前的老好感锁死霸权博弈
+                    if (rel.Relation > cfg.HegemonHighRelationCoolThreshold && cfg.HegemonHighRelationCoolRate > 0f)
+                    {
+                        float coolRate = isHop1 ? cfg.HegemonHighRelationCoolRate : cfg.HegemonHighRelationCoolRate * 0.5f;
+                        if (softTreaty) coolRate *= 0.35f;
+                        int coolExtra = (int)Math.Ceiling((rel.Relation - cfg.HegemonHighRelationCoolThreshold) * coolRate);
+                        step = softTreaty ? Math.Max(1, coolExtra) : (step + coolExtra);
+                    }
+
+                    int floor = softTreaty ? cfg.HegemonHighRelationCoolThreshold : cfg.HegemonThreatFloorRelation;
+                    rel.Relation = Math.Max(floor, rel.Relation - step);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 弃嫌合纵：当周边出现崛起大霸主时，同处其 2 跳威胁圈内且未向其称臣/结盟的诸侯每月自动化解前嫌、回暖关系，
+        /// 并在局势吃紧时优先彼此停战止戈，逐步走向互不侵犯、军事同盟与联合讨伐。
+        /// </summary>
+        private static void ApplyMonthlyCoalitionThaw(GameScenario scenario)
+        {
+            var cfg = FactionScaleHelper.Diplomacy;
+            if (!cfg.Enabled || !cfg.CoalitionThawEnabled || scenario == null) return;
+
+            var activeFactions = scenario.Factions.Values
+                .Where(f => f != null && !f.Destroyed && !f.IsAlien && f.ArchitectureCount > 0)
+                .ToList();
+            if (activeFactions.Count < 3) return;
+
+            var hegemons = activeFactions
+                .Where(f => f.ArchitectureCount >= cfg.HegemonMinArchs)
+                .OrderByDescending(f => f.Power)
+                .ToList();
+            if (hegemons.Count == 0) return;
+
+            Faction topPowerFaction = activeFactions.OrderByDescending(f => f.Power).FirstOrDefault();
+
+            // 预计算每个霸主的 1 跳 / 2 跳覆盖集，避免 O(N^3) 重复扫描邻接图
+            var hegemonHop1 = new Dictionary<int, HashSet<Faction>>();
+            var hegemonHop2 = new Dictionary<int, HashSet<Faction>>();
+            foreach (var h in hegemons)
+            {
+                var h1 = new HashSet<Faction>(h.GetAdjecentFactions().Where(x => x != null && !x.Destroyed));
+                var h2 = new HashSet<Faction>(h1);
+                foreach (var mid in h1)
+                {
+                    foreach (var n2 in mid.GetAdjecentFactions())
+                    {
+                        if (n2 != null && !n2.Destroyed && n2 != h) h2.Add(n2);
+                    }
+                }
+                hegemonHop1[h.ID] = h1;
+                hegemonHop2[h.ID] = h2;
+            }
+
+            int autoTrucesThisMonth = 0;
+            for (int i = 0; i < activeFactions.Count; i++)
+            {
+                Faction a = activeFactions[i];
+                for (int j = i + 1; j < activeFactions.Count; j++)
+                {
+                    Faction b = activeFactions[j];
+                    if (a.Leader != null && b.Leader != null && (a.Leader.Hates(b.Leader) || b.Leader.Hates(a.Leader)))
+                    {
+                        continue;
+                    }
+
+                    // 查找同时威慑 A 与 B 的最大共同霸主
+                    Faction threatHegemon = null;
+                    foreach (var h in hegemons)
+                    {
+                        if (h == a || h == b) continue;
+                        var h1 = hegemonHop1[h.ID];
+                        var h2 = hegemonHop2[h.ID];
+                        if (!h2.Contains(a) || !h2.Contains(b)) continue;
+                        if (!h1.Contains(a) && !h1.Contains(b)) continue; // 至少一方与霸主直接接壤
+
+                        if (scenario.TryGetDiplomaticRelation(h.ID, a.ID, out var ra))
+                        {
+                            if (ra.IsAlliance || (ra.HasVassal && ra.VassalFactionID == a.ID) || ra.Relation >= 200) continue;
+                        }
+                        if (scenario.TryGetDiplomaticRelation(h.ID, b.ID, out var rb))
+                        {
+                            if (rb.IsAlliance || (rb.HasVassal && rb.VassalFactionID == b.ID) || rb.Relation >= 200) continue;
+                        }
+
+                        bool ratioThreat = h.Power >= a.Power * cfg.CoalitionThawPowerRatio
+                            && h.Power >= b.Power * cfg.CoalitionThawPowerRatio;
+                        bool superpowerThreat = h == topPowerFaction
+                            && h.ArchitectureCount >= cfg.HegemonMinArchs + 4
+                            && h.Power >= a.Power * 0.90
+                            && h.Power >= b.Power * 0.90;
+                        if (!ratioThreat && !superpowerThreat) continue;
+
+                        threatHegemon = h;
+                        break;
+                    }
+
+                    if (threatHegemon == null) continue;
+                    if (!scenario.TryGetDiplomaticRelation(a.ID, b.ID, out var rel)) continue;
+
+                    bool directlyAttacked = a.IsAttackedBy(threatHegemon) || b.IsAttackedBy(threatHegemon);
+
+                    // 1) 逐月弃嫌回暖：积怨越深按比例化解越快，同时受上限封顶
+                    if (rel.Relation < cfg.CoalitionThawCapRelation)
+                    {
+                        double gain = cfg.CoalitionThawBaseMonthlyGain;
+                        if (rel.Relation < 0)
+                        {
+                            gain += (-rel.Relation) * cfg.CoalitionThawNegDecayRate;
+                        }
+                        if (directlyAttacked)
+                        {
+                            gain *= 1.4;
+                        }
+                        if (a.adjacentTo(b))
+                        {
+                            gain *= 1.15;
+                        }
+                        int step = Math.Max(1, (int)Math.Round(gain));
+                        rel.Relation = Math.Min(cfg.CoalitionThawCapRelation, rel.Relation + step);
+                    }
+
+                    // 2) 面临大霸主威胁的相邻 AI 诸侯若仍在内斗，按概率主动停战止戈、转向一致对外
+                    if (autoTrucesThisMonth < 2
+                        && !scenario.IsPlayer(a) && !scenario.IsPlayer(b)
+                        && a.adjacentTo(b)
+                        && !rel.IsPeaceTreatyActive
+                        && rel.Truce <= 0
+                        && rel.Relation >= -260
+                        && (directlyAttacked || threatHegemon.ArchitectureCount >= cfg.HegemonMinArchs + 2))
+                    {
+                        int truceChance = directlyAttacked
+                            ? Math.Min(80, cfg.CoalitionAutoTruceChance + 20)
+                            : cfg.CoalitionAutoTruceChance;
+                        if (GameObject.GetChance(truceChance))
+                        {
+                            rel.Truce = 180;
+                            autoTrucesThisMonth++;
+                            if (scenario.IsPlayer(threatHegemon) || threatHegemon == topPowerFaction)
+                            {
+                                string msg = $"【弃嫌止戈】迫于{threatHegemon.Name}日盛之势，{a.Name}与{b.Name}暂释前嫌、停战百八十日，共商抗衡之策。";
+                                scenario.AddDiplomacyRecord(a, b, "CoalitionTruce", msg);
+                                scenario.YearTable.addTableEntry(scenario.Date, new List<Faction> { a, b, threatHegemon }, msg, global: scenario.IsPlayer(threatHegemon));
+                            }
+                        }
+                    }
                 }
             }
         }

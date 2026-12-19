@@ -173,9 +173,11 @@ namespace GameObjects
             }
 
             bool needRecruit = false;
+            bool hasUnfullSquadToTopUp = candidates.Any(m => m.Kind != null && m.Quantity < m.Kind.MaxScale);
             bool lotsOfPopulation = GameObject.GetChance((int)((((float)this.Population / Math.Max(1f, (float)this.PopulationCeiling)) * 100f - 50f) * 2.5));
             bool leaderReady = recentlyAttacked
                 || isActiveRecruitmentHub
+                || hasUnfullSquadToTopUp
                 || this.ArmyScale < this.FewArmyScale
                 || BelongedFaction.Leader == null
                 || GameObject.Random((int)BelongedFaction.Leader.StrategyTendency + 1) == 0;
@@ -184,6 +186,11 @@ namespace GameObjects
             {
                 if (this.ArmyScale < this.FewArmyScale || lotsOfPopulation || recentlyAttacked || HasHostileTroopsInView())
                 {
+                    needRecruit = true;
+                }
+                else if (hasUnfullSquadToTopUp && this.IsFoodEnough && this.IsFundEnough && this.Domination >= 70 && this.Morale >= 150)
+                {
+                    // 城内已有未满编的现役编队时，只要粮钱与秩序达标就持续补到满编，避免在后方半编停滞
                     needRecruit = true;
                 }
                 else if (isActiveRecruitmentHub && this.IsFoodEnough && this.IsFundEnough && this.Domination >= 70 && this.Morale >= 180)
@@ -367,11 +374,12 @@ namespace GameObjects
                 ? Math.Min(this.EnduranceCeiling, Math.Max(120 * this.AreaCount, (int)(this.EnduranceCeiling * 0.18)))
                 : 0;
 
+            var econWorkCfg = FactionDetail.FactionScaleHelper.EconomyAI;
             int dominationTarget = _architectureKind.HasDomination
                 ? Math.Min(this.DominationCeiling, isFrontline ? 80 : 75)
                 : 0;
             int moraleTarget = _architectureKind.HasMorale
-                ? Math.Min(this.MoraleCeiling, isFrontline ? 350 : 280)
+                ? Math.Min(this.MoraleCeiling, isFrontline ? 320 : econWorkCfg.RearSafeMoraleTarget)
                 : 0;
 
             int nextFacilityTech = GetNextFacilityTechnologyTarget();
@@ -663,19 +671,19 @@ namespace GameObjects
                             double closeness = 1.0 - Math.Clamp((double)(nextFacilityTech - this.Technology) / 250.0, 0.0, 1.0);
                             if (nextFacilityTech <= 450)
                             {
-                                urgency[WorkSlotTechnology] = 54.0 + 24.0 * closeness;
+                                urgency[WorkSlotTechnology] = 56.0 + econWorkCfg.FacilityTechBlockerUrgencyBonus * closeness;
                                 maxSlots[WorkSlotTechnology] = Math.Min(2, personCount);
-                                decay[WorkSlotTechnology] = 0.75;
+                                decay[WorkSlotTechnology] = 0.72;
                             }
                             else
                             {
-                                urgency[WorkSlotTechnology] = 38.0 + 20.0 * closeness;
+                                urgency[WorkSlotTechnology] = 42.0 + 20.0 * closeness;
                                 maxSlots[WorkSlotTechnology] = 1;
                             }
                         }
                         else if (this.Technology < tech80)
                         {
-                            urgency[WorkSlotTechnology] = 26.0 + 22.0 * ComputeDeficit(this.Technology, tech80);
+                            urgency[WorkSlotTechnology] = 30.0 + 24.0 * ComputeDeficit(this.Technology, tech80);
                         }
                         else
                         {
@@ -685,14 +693,14 @@ namespace GameObjects
                     if (canDo[WorkSlotCommerce])
                     {
                         urgency[WorkSlotCommerce] = this.Commerce < comm80
-                            ? 30.0 + 28.0 * ComputeDeficit(this.Commerce, comm80)
-                            : 12.0 * ComputeDeficit(this.Commerce, this.CommerceCeiling);
+                            ? 40.0 + 30.0 * ComputeDeficit(this.Commerce, comm80)
+                            : 14.0 * ComputeDeficit(this.Commerce, this.CommerceCeiling);
                     }
                     if (canDo[WorkSlotAgriculture])
                     {
                         urgency[WorkSlotAgriculture] = this.Agriculture < agri80
-                            ? 26.0 + 26.0 * ComputeDeficit(this.Agriculture, agri80)
-                            : 10.0 * ComputeDeficit(this.Agriculture, this.AgricultureCeiling);
+                            ? 38.0 + 30.0 * ComputeDeficit(this.Agriculture, agri80)
+                            : 12.0 * ComputeDeficit(this.Agriculture, this.AgricultureCeiling);
                     }
                     if (canDo[WorkSlotTraining])
                     {
@@ -772,7 +780,9 @@ namespace GameObjects
                         }
                         if (canDo[WorkSlotTechnology] && techBlockingFacility)
                         {
-                            urgency[WorkSlotTechnology] += nextFacilityTech <= 500 ? 22.0 : 14.0;
+                            urgency[WorkSlotTechnology] += nextFacilityTech <= 500
+                                ? econWorkCfg.FacilityTechBlockerUrgencyBonus
+                                : econWorkCfg.FacilityTechBlockerUrgencyBonus * 0.65;
                         }
                         if (canDo[WorkSlotTraining])
                         {
@@ -810,10 +820,17 @@ namespace GameObjects
                         }
                         else if (isSafeRear)
                         {
-                            urgency[WorkSlotCommerce] *= 1.25;
-                            urgency[WorkSlotAgriculture] *= 1.20;
-                            urgency[WorkSlotTechnology] *= 1.20;
-                            urgency[WorkSlotEndurance] *= 0.75;
+                            urgency[WorkSlotCommerce] *= econWorkCfg.RearEconomyUrgencyBoost;
+                            urgency[WorkSlotAgriculture] *= econWorkCfg.RearEconomyUrgencyBoost;
+                            urgency[WorkSlotTechnology] *= econWorkCfg.RearTechUrgencyBoost;
+                            if (this.Endurance >= enduranceTarget)
+                            {
+                                urgency[WorkSlotEndurance] *= econWorkCfg.RearNonUrgentMoraleEnduranceScale;
+                            }
+                            if (this.Morale >= econWorkCfg.RearSafeMoraleTarget && this.PopulationDevelopingRate > 0)
+                            {
+                                urgency[WorkSlotMorale] *= econWorkCfg.RearNonUrgentMoraleEnduranceScale;
+                            }
                         }
 
                         if (this.HasAgriSpecialty) urgency[WorkSlotAgriculture] *= 1.25;

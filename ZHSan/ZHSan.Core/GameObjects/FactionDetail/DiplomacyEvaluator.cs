@@ -578,12 +578,25 @@ namespace GameObjects.FactionDetail
                 foreach (var f2 in mid.GetAdjecentFactions()) bTwoHop.Add(f2);
             }
 
+            Faction topPowerFaction = scenario.Factions.Values
+                .Where(f => f != null && !f.Destroyed && !f.IsAlien && f.ArchitectureCount > 0)
+                .OrderByDescending(f => f.Power)
+                .FirstOrDefault();
+
             foreach (var hegemon in aTwoHop)
             {
                 if (hegemon == null || hegemon == a || hegemon == b || hegemon.Destroyed || hegemon.IsAlien) continue;
                 if (hegemon.ArchitectureCount < minHegemonArchs || !bTwoHop.Contains(hegemon)) continue;
                 if (a.IsFriendly(hegemon) || b.IsFriendly(hegemon)) continue;
-                if (hegemon.Power >= a.Power * threatRatio && hegemon.Power >= b.Power * threatRatio)
+                if (scenario.TryGetDiplomaticRelation(hegemon.ID, a.ID, out var ra) && (ra.IsAlliance || ra.HasVassal || ra.Relation >= 200)) continue;
+                if (scenario.TryGetDiplomaticRelation(hegemon.ID, b.ID, out var rb) && (rb.IsAlliance || rb.HasVassal || rb.Relation >= 200)) continue;
+
+                bool ratioThreat = hegemon.Power >= a.Power * threatRatio && hegemon.Power >= b.Power * threatRatio;
+                bool superpowerThreat = hegemon == topPowerFaction
+                    && hegemon.ArchitectureCount >= minHegemonArchs + 4
+                    && hegemon.Power >= a.Power * 0.90
+                    && hegemon.Power >= b.Power * 0.90;
+                if (ratioThreat || superpowerThreat)
                 {
                     return true;
                 }

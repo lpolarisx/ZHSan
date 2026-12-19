@@ -6226,6 +6226,14 @@ namespace GameObjects
 
             if (this.LocationArchitecture != a || startingPoint != null)
             {
+                // 玩家在未先派亲信压阵时直接调离驻守边镇/外城的高危实权武将，触发削藩逼反检定
+                if (!removeFromTroop && !moveFollower && !startingPoint.HasValue && oldFaction == null
+                    && this.LocationArchitecture != null && this.LocationArchitecture != a
+                    && GameObjects.FactionDetail.FactionRebellionHelper.TryTriggerAbruptRemovalMutiny(Session.Current?.Scenario, this, this.LocationArchitecture))
+                {
+                    return;
+                }
+
                 this.wasMayor = this.LocationArchitecture != null && this.LocationArchitecture.Mayor == this;
 
                 Point position = this.Position;

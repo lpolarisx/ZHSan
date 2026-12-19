@@ -20,6 +20,11 @@ namespace GameObjects.FactionDetail
         public static ScaleBrakeConfig ScaleBrake => Settings.ScaleBrake ?? DefaultBalanceConfig.ScaleBrake;
         public static SmallFactionDiplomacyConfig Diplomacy => Settings.Diplomacy ?? DefaultBalanceConfig.Diplomacy;
         public static RebellionConfig Rebellion => Settings.Rebellion ?? DefaultBalanceConfig.Rebellion;
+        public static AIStrategyConfig AIStrategy => Settings.AIStrategy ?? DefaultBalanceConfig.AIStrategy;
+        public static FacilityAIConfig FacilityAI => AIStrategy.Facility ?? DefaultBalanceConfig.AIStrategy.Facility;
+        public static MilitaryAIConfig MilitaryAI => AIStrategy.Military ?? DefaultBalanceConfig.AIStrategy.Military;
+        public static EconomyAIConfig EconomyAI => AIStrategy.Economy ?? DefaultBalanceConfig.AIStrategy.Economy;
+        public static TheaterAIConfig TheaterAI => AIStrategy.Theater ?? DefaultBalanceConfig.AIStrategy.Theater;
 
         private static float ScaleAIBonusRate(float baseRate, Faction faction, float largeRetention)
         {

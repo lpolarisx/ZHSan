@@ -334,6 +334,93 @@ namespace GameObjects
             return false;
         }
 
+        /// <summary>
+        /// 是否为高优先级核心战线（直面敌对玩家、当前主敌 MainEnemyFaction 或正在遭受敌军压境）
+        /// </summary>
+        public bool IsPriorityFrontline(Architecture arch)
+        {
+            if (arch == null || arch.Abandoned) return false;
+            if (arch.HasHostileTroopsInView() || arch.RecentlyAttacked > 0) return true;
+            if (!(arch.withoutTruceFrontline || arch.orientationFrontLine)) return false;
+            if (arch.HasBorderWithPlayerHostile()) return true;
+            if (MainEnemyFaction != null && BordersFaction(arch, MainEnemyFaction)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// 是否为主战区活跃前线（含敌对玩家、主敌，或规模/战力足以构成同级威胁的大中敌邻）
+        /// </summary>
+        public bool IsMajorFrontline(Architecture arch)
+        {
+            if (arch == null || arch.Abandoned) return false;
+            if (IsPriorityFrontline(arch)) return true;
+            if (!(arch.withoutTruceFrontline || arch.orientationFrontLine)) return false;
+
+            var cfg = FactionScaleHelper.TheaterAI;
+            foreach (var node in arch.AIAllLinkNodes.Values)
+            {
+                if (node.Level > 1) break;
+                var enemyArch = node.A;
+                var enemyFac = enemyArch?.BelongedFaction;
+                if (enemyFac == null || enemyFac == this || enemyFac.Destroyed || this.IsFriendly(enemyFac)) continue;
+                if (Session.Current.Scenario.GetDiplomaticRelationTruce(this.ID, enemyFac.ID) > 0) continue;
+
+                if (Session.Current.Scenario.IsPlayer(enemyFac)
+                    || enemyFac == MainEnemyFaction
+                    || enemyFac.ArchitectureCount > cfg.SecondaryTheaterMaxEnemyArchs
+                    || enemyFac.Power >= this.Power * cfg.SecondaryTheaterMaxEnemyPowerRatio)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 是否为次要/弱邻战区（虽接壤敌国，但对方均为弱小非主敌邻邦，允许向主战区抽调盈余兵力与顶级名将）
+        /// </summary>
+        public bool IsSecondaryFrontline(Architecture arch)
+        {
+            if (arch == null || arch.Abandoned) return false;
+            return (arch.withoutTruceFrontline || arch.orientationFrontLine) && !IsMajorFrontline(arch);
+        }
+
+        /// <summary>
+        /// 当前主敌/玩家核心战线是否大面积处于兵力吃紧状态（用于节流次要战区向外分散兵力）
+        /// </summary>
+        public bool IsMajorTheaterPressured()
+        {
+            var cfg = FactionScaleHelper.TheaterAI;
+            int priorityCount = 0;
+            int pressuredCount = 0;
+            foreach (var a in Architectures)
+            {
+                if (a == null || a.Abandoned || !IsPriorityFrontline(a)) continue;
+                priorityCount++;
+                int effScale = a.ArmyScale + a.TransferingMilitariesScale;
+                int urgentFloor = Math.Max(35, (int)(a.ActiveMaxEnemyScale * cfg.MajorFrontUrgentEnemyRatio));
+                if (effScale < urgentFloor)
+                {
+                    pressuredCount++;
+                }
+            }
+            return priorityCount > 0
+                && pressuredCount >= Math.Max(1, (int)Math.Ceiling(priorityCount * cfg.SecondaryThrottlePressuredFrontShare));
+        }
+
+        /// <summary>
+        /// 按配置表判定是否为适合集中部署在主战区的一线猛将/顶级军师
+        /// </summary>
+        public bool IsTopCombatOrStrategistStar(Person p)
+        {
+            if (p == null || p.NvGuan) return false;
+            var cfg = FactionScaleHelper.TheaterAI;
+            return p.FightingForce >= cfg.StarGeneralMinFightingForce
+                || p.Command >= cfg.StarGeneralMinCommand
+                || p.Strength >= cfg.StarGeneralMinStrength
+                || p.Intelligence >= 92;
+        }
+
         public bool HasActiveWarFrontline()
         {
             foreach (var arch in Architectures)
@@ -1580,62 +1667,76 @@ namespace GameObjects
                                 }
                             }
                         }
-                        if (hougong != null)
-                        {
-                            var positionOccupied = hougong.PositionOccupied;
-
-                            int facilityPositionLeft = buildAt.FacilityPositionLeft;
-                            if (facilityPositionLeft < positionOccupied && buildAt.FacilityPositionCount >= positionOccupied)
+                            if (hougong != null)
                             {
-                                var facilities = new List<Facility>();
-
-                                // TODO：buildAt即为当前建筑，无需再通过设施获取所属建筑
-                                foreach (Facility facility in buildAt.Facilities)
+                                int hgFundCost = buildAt.GetFacilityFundCost(hougong);
+                                int hgPointCost = buildAt.GetFacilityPointCost(hougong);
+                                int hgBaseReserve = Math.Max(0, buildAt.EnoughFund);
+                                int factionTechPt = buildAt.BelongedFaction.TechniquePoint + buildAt.BelongedFaction.TechniquePointForFacility;
+                                if (hougong.IsMajorFacility
+                                    && (!buildAt.CanAIBuildMajorFacility(hougong, hgFundCost, hgBaseReserve) || factionTechPt < hgPointCost))
                                 {
-                                    if (buildAt.CanRemoveFacility(facility))
-                                        facilities.Add(facility);
-                                }
-
-                                var totalRemovableSpace = facilities.Sum(x => x.PositionOccupied);
-                                if (totalRemovableSpace >= positionOccupied)
-                                {
-                                    int removePositionOccupied = 0;
-                                    var facilityToRemove = new List<Facility>();
-                                    var sortedByAiValue = facilities.OrderBy((Facility x) => x.AiValue(buildAt)).ToList();
-
-                                    foreach (Facility facility in sortedByAiValue)
-                                    {
-                                        facilityToRemove.Add(facility);
-
-                                        removePositionOccupied += facility.PositionOccupied;
-
-                                        if (removePositionOccupied >= positionOccupied) break;
-                                    }
-
-                                    buildAt.DemolishFacility(facilityToRemove);
-                                }
-
-                                facilityPositionLeft = buildAt.FacilityPositionLeft;
-                            }
-                            if (facilityPositionLeft >= hougong.PositionOccupied)
-                            {
-                                if ((this.Fund >= hougong.FundCost) && ((buildAt.BelongedFaction.TechniquePoint + buildAt.BelongedFaction.TechniquePointForFacility) >= hougong.PointCost))
-                                {
-                                    buildAt.PlanFacilityKind = null;
-                                    buildAt.BelongedFaction.DepositTechniquePointForFacility(hougong.PointCost);
-                                    buildAt.BeginToBuildAFacility(hougong);
-                                }
-                                else
-                                {
-                                    buildAt.PlanFacilityKind = hougong;
-                                    buildAt.PlanUpgradeFacilityId = -1;
-                                    if (GameObject.GetChance(0x21) && ((buildAt.BelongedFaction.TechniquePoint + buildAt.BelongedFaction.TechniquePointForFacility) < buildAt.PlanFacilityKind.PointCost))
-                                    {
-                                        buildAt.BelongedFaction.SaveTechniquePointForFacility(buildAt.PlanFacilityKind.PointCost / buildAt.PlanFacilityKind.Days);
-                                    }
+                                    hougong = null;
                                 }
                             }
-                        }
+                            if (hougong != null)
+                            {
+                                var positionOccupied = hougong.PositionOccupied;
+
+                                int facilityPositionLeft = buildAt.FacilityPositionLeft;
+                                if (facilityPositionLeft < positionOccupied && buildAt.FacilityPositionCount >= positionOccupied)
+                                {
+                                    var facilities = new List<Facility>();
+
+                                    // TODO：buildAt即为当前建筑，无需再通过设施获取所属建筑
+                                    foreach (Facility facility in buildAt.Facilities)
+                                    {
+                                        if (buildAt.CanRemoveFacility(facility))
+                                            facilities.Add(facility);
+                                    }
+
+                                    var totalRemovableSpace = facilities.Sum(x => x.PositionOccupied);
+                                    if (totalRemovableSpace >= positionOccupied)
+                                    {
+                                        int removePositionOccupied = 0;
+                                        var facilityToRemove = new List<Facility>();
+                                        var sortedByAiValue = facilities.OrderBy((Facility x) => x.AiValue(buildAt)).ToList();
+
+                                        foreach (Facility facility in sortedByAiValue)
+                                        {
+                                            facilityToRemove.Add(facility);
+
+                                            removePositionOccupied += facility.PositionOccupied;
+
+                                            if (removePositionOccupied >= positionOccupied) break;
+                                        }
+
+                                        buildAt.DemolishFacility(facilityToRemove);
+                                    }
+
+                                    facilityPositionLeft = buildAt.FacilityPositionLeft;
+                                }
+                                if (facilityPositionLeft >= hougong.PositionOccupied)
+                                {
+                                    int hgFundCost = buildAt.GetFacilityFundCost(hougong);
+                                    int hgPointCost = buildAt.GetFacilityPointCost(hougong);
+                                    if ((buildAt.Fund >= hgFundCost) && ((buildAt.BelongedFaction.TechniquePoint + buildAt.BelongedFaction.TechniquePointForFacility) >= hgPointCost))
+                                    {
+                                        buildAt.ClearPlanFacility();
+                                        buildAt.BelongedFaction.DepositTechniquePointForFacility(hgPointCost);
+                                        buildAt.BeginToBuildAFacility(hougong);
+                                    }
+                                    else if (!hougong.IsMajorFacility)
+                                    {
+                                        buildAt.PlanFacilityKind = hougong;
+                                        buildAt.PlanUpgradeFacilityId = -1;
+                                        if (GameObject.GetChance(0x21) && ((buildAt.BelongedFaction.TechniquePoint + buildAt.BelongedFaction.TechniquePointForFacility) < hgPointCost))
+                                        {
+                                            buildAt.BelongedFaction.SaveTechniquePointForFacility(hgPointCost / Math.Max(1, hougong.Days));
+                                        }
+                                    }
+                                }
+                            }
                     }
                 }
 
@@ -1878,19 +1979,26 @@ namespace GameObjects
 
             this.AINegotiate();
 
+            var dipCfg = FactionScaleHelper.Diplomacy;
             int playerRate = Session.Parameters.AIEncirclePlayerRate;
 
-            foreach (var faction in Session.Current.Scenario.PlayerFactions) 
+            foreach (var faction in Session.Current.Scenario.PlayerFactions)
             {
                 if (!adjacentTo(faction) || IsFriendly(faction) || this == faction) continue;
-                
-                if (GameObject.Random(1000) < playerRate && GameObject.GetChance(faction.ArchitectureCount))
+
+                bool playerIsHegemon = dipCfg.Enabled && faction.ArchitectureCount >= dipCfg.HegemonMinArchs;
+                int effectiveRate = playerIsHegemon ? Math.Max(playerRate, 18) : playerRate;
+                if (GameObject.Random(1000) < effectiveRate && GameObject.GetChance(Math.Min(100, faction.ArchitectureCount * (playerIsHegemon ? 2 : 1))))
                 {
                     if (GetEncircleFactionList(faction, true) == null) continue;
 
+                    int reqFee = playerIsHegemon
+                        ? Math.Min(DiplomacyEvaluator.DenounceFee, Math.Max(15000, dipCfg.EncirclePlayerMinFund))
+                        : DiplomacyEvaluator.DenounceFee;
                     foreach (var architecture in Architectures)
                     {
-                        if (architecture.Fund > 120000 + architecture.AbundantFund)
+                        int reserve = playerIsHegemon ? architecture.EnoughFund : architecture.AbundantFund;
+                        if (architecture.Fund > reqFee + reserve)
                         {
                             Encircle(architecture, faction);
                             return;
@@ -1899,7 +2007,6 @@ namespace GameObjects
                 }
             }
 
-            var dipCfg = FactionScaleHelper.Diplomacy;
             int encircleRoll = (dipCfg.Enabled && this.ArchitectureCount <= 4)
                 ? 90 * Math.Max(1, 5 - this.Leader.Ambition)
                 : 180 * Math.Max(1, 5 - this.Leader.Ambition);
@@ -2080,7 +2187,7 @@ namespace GameObjects
             bool isUnifyingHegemon = this.ArchitectureCount >= 10 && !this.IsUnderAttack();
             bool hasOtherHostileNeighbor = this.GetAdjecentFactions().Any(f => f != other && !this.IsFriendly(f));
 
-            // 0. 孤弱小势力面临压倒性强邻威胁/进攻时，主动请求称臣纳贡（藩属）换取生存空间
+            // 0. 孤弱小势力面临压倒性强邻威胁/大军压境/城池危急时，按君主野心与局势主动请降称臣保命（可向玩家或 AI 霸主提出）
             if (dipCfg.Enabled && !peaceful && !relation.HasVassal && !isAlreadyVassal
                 && !this.IsAlien && !other.IsAlien
                 && this.ArchitectureCount <= dipCfg.VassalProposalMaxArchs
@@ -2090,14 +2197,48 @@ namespace GameObjects
                 && !(this.Leader != null && other.Leader != null && this.Leader.Hates(other.Leader)))
             {
                 bool underDirectAttack = this.IsAttackedBy(other);
+                // 计算边界兵力压迫比（大军压境威慑，不战而屈人之兵）
+                int ourBorderScale = 0;
+                int enemyBorderScale = 0;
+                var seenEnemyBorderArchs = new HashSet<int>();
+                foreach (var a in this.Architectures)
+                {
+                    if (a == null || a.Abandoned || !this.BordersFaction(a, other)) continue;
+                    ourBorderScale += a.ArmyScale;
+                    foreach (var n in a.AIAllLinkNodes.Values)
+                    {
+                        if (n.Level > 1) break;
+                        if (n.A != null && n.A.BelongedFaction == other && seenEnemyBorderArchs.Add(n.A.ID))
+                        {
+                            enemyBorderScale += n.A.ArmyScale;
+                        }
+                    }
+                }
+                bool overwhelmingBorderPressure = enemyBorderScale >= Math.Max(40, (int)(Math.Max(1, ourBorderScale) * dipCfg.VassalOverwhelmingBorderRatio));
+
                 int leaderAmbition = this.Leader?.Ambition ?? 2;
                 int activeAllies = Session.Current.Scenario.GetDiplomaticRelationListByFactionID(this.ID).Count(r => r.IsAlliance);
                 int totalArmyQty = this.Militaries.Sum(m => m.Quantity);
-                bool brinkOfDestruction = this.ArchitectureCount == 1 && totalArmyQty < 3000;
-                // 仅在真正面临覆灭危机或极度弱势且保守时称臣保命，避免频繁借称臣叫停兼并战
-                bool willingToSubmit = underDirectAttack
-                    ? (brinkOfDestruction || (relation.Relation > -150 && leaderAmbition <= 2 && ratio >= 3.0))
-                    : (leaderAmbition <= 1 && activeAllies == 0 && relation.Relation > -80 && other.ArchitectureCount >= dipCfg.HegemonMinArchs && GameObject.GetChance(15));
+                bool brinkOfDestruction = this.ArchitectureCount == 1 && totalArmyQty < 4500;
+                int minSubRel = Math.Min(-150, dipCfg.VassalSubmissionMinRelation);
+
+                bool willingToSubmit;
+                if (underDirectAttack || overwhelmingBorderPressure)
+                {
+                    willingToSubmit = brinkOfDestruction
+                        || (relation.Relation >= minSubRel
+                            && leaderAmbition <= (activeAllies == 0 ? 3 : 2)
+                            && (underDirectAttack || (overwhelmingBorderPressure && activeAllies == 0 && GameObject.GetChance(45))));
+                }
+                else
+                {
+                    willingToSubmit = leaderAmbition <= 1
+                        && activeAllies == 0
+                        && relation.Relation > -120
+                        && other.ArchitectureCount >= dipCfg.HegemonMinArchs
+                        && GameObject.GetChance(18);
+                }
+
                 if (willingToSubmit)
                 {
                     deal.SourceBecomesVassal = true;
@@ -2160,6 +2301,47 @@ namespace GameObjects
                 deal.RequestFund = Math.Min(other.Capital.Fund / 3, 80000) / 1000 * 1000;
                 priority = 3;
                 return deal.RequestFund >= 10000 ? deal : null;
+            }
+
+            // 2.5 远交近攻/安稳侧翼：大势力同时多线敌对且面临同级强敌或玩家作为头号主敌时，主动与非主敌次要邻国停战，腾出安全后方集中兵力
+            var theaterCfg = FactionScaleHelper.TheaterAI;
+            if (theaterCfg.FlankPeaceEnabled
+                && !peaceful
+                && !this.IsAlien && !other.IsAlien
+                && !Session.Current.Scenario.IsPlayer(other)
+                && this.adjacentTo(other)
+                && this.ArchitectureCount >= theaterCfg.FlankPeaceMinFactionArchs
+                && MainEnemyFaction != null
+                && MainEnemyFaction != other
+                && (Session.Current.Scenario.IsPlayer(MainEnemyFaction) || MainEnemyFaction.Power >= this.Power * 0.50)
+                && other.ArchitectureCount <= theaterCfg.FlankPeaceMaxTargetArchs
+                && relation.Relation >= theaterCfg.FlankPeaceMinRelation
+                && !this.IsAttackedBy(other))
+            {
+                int hostileNeighborCount = 0;
+                foreach (var adj in this.GetAdjecentFactions())
+                {
+                    if (adj != null && !adj.Destroyed && !this.IsFriendly(adj)
+                        && Session.Current.Scenario.GetDiplomaticRelationTruce(this.ID, adj.ID) <= 0)
+                    {
+                        hostileNeighborCount++;
+                    }
+                }
+                int chance = relation.Relation >= 0
+                    ? Math.Min(90, theaterCfg.FlankPeaceChance * 2)
+                    : theaterCfg.FlankPeaceChance;
+                if (hostileNeighborCount >= theaterCfg.FlankPeaceMinHostileNeighbors && GameObject.GetChance(chance))
+                {
+                    deal.TruceDays = Math.Clamp(theaterCfg.FlankPeaceTruceDays, 90, 360);
+                    if (DiplomacyEvaluator.TryBalanceProposal(deal))
+                    {
+                        priority = 3;
+                        return deal;
+                    }
+                    deal.TruceDays = 0;
+                    deal.GiveFund = 0;
+                    deal.GiveFood = 0;
+                }
             }
 
             // 3. 主动缔结时效性军事同盟，或在现有同盟即将到期（≤3个月）时主动续约（霸主无强敌威胁时不热衷继续结盟束缚自己）
@@ -2679,126 +2861,204 @@ namespace GameObjects
         }
 
         /// <summary>
-        /// 定期把藏在后方的名将与滞留在前线的纯文官对调，让前线拥有更多带兵猛将、后方大城由内政官负责发展与征兵
+        /// 定期跨战区换防：不仅把后方名将换往前线，也把滞留在弱邻次要战区的一线S/A级名将与主敌/玩家重战区的纯文官或二三流武将对调，
+        /// 让主战区真正拥有顶级统武名将抗衡玩家与头号强敌
         /// </summary>
         private void SwapCombatAndCivilOfficers(List<Architecture> archs)
         {
             if (IsAlien || Session.Current.Scenario.IsPlayer(this) || archs.Count <= 1) return;
-            if (GameObject.Random(Math.Max(1, 5 / Math.Max(1, Session.Current.Scenario.Parameters.DayInTurn))) != 0) return;
+            if (GameObject.Random(Math.Max(1, 3 / Math.Max(1, Session.Current.Scenario.Parameters.DayInTurn))) != 0) return;
 
             var rot = Architecture.CityOfficeSettings.AIRotation;
-            int minMayorSwapDays = Math.Max(180, rot.GovernorTenureProtectionDays / 2);
-            int minDeputySwapDays = Math.Max(180, rot.DeputyTenureProtectionDays / 2);
+            var theaterCfg = FactionScaleHelper.TheaterAI;
+            int minRearMayorSwapDays = Math.Max(90, rot.GovernorTenureProtectionDays / 3);
+            int minRearDeputySwapDays = Math.Max(90, rot.DeputyTenureProtectionDays / 3);
+            int minSecOfficerSwapDays = Math.Max(30, theaterCfg.SecondaryOfficerSwapMinTenureDays);
 
             var protectedOfficers = GetProtectedCityOfficers();
-            var rearStars = new List<(Architecture arch, Person person, bool isOfficer)>();
-            var frontCivils = new List<(Architecture arch, Person person)>();
+            var sourceStars = new List<(Architecture arch, Person person, bool isOfficer, bool fromSecondary)>();
+            var frontReplaceables = new List<(Architecture arch, Person person, bool isPriorityFront, bool isOfficer, int existingStars)>();
+
+            // 先统计每座优先/主战区当前已有的顶级猛将人数，优先补强“0~1 员顶级战将”的薄弱重战区
+            var cityStarCount = new Dictionary<Architecture, int>();
+            foreach (var arch in archs)
+            {
+                if (arch == null || arch.Abandoned) continue;
+                int stars = 0;
+                foreach (var p in arch.GetPersonsExcludeNvGuan())
+                {
+                    if (IsTopCombatOrStrategistStar(p)) stars++;
+                }
+                cityStarCount[arch] = stars;
+            }
 
             foreach (var arch in archs)
             {
-                if (arch.Abandoned) continue;
-                bool isActiveFront = arch.withoutTruceFrontline || arch.orientationFrontLine || arch.HasHostileTroopsInView();
+                if (arch == null || arch.Abandoned) continue;
+                bool underAttack = arch.HasHostileTroopsInView() || arch.RecentlyAttacked > 0;
+                bool isPriority = IsPriorityFrontline(arch);
+                bool isMajor = IsMajorFrontline(arch);
+                bool isSecondary = IsSecondaryFrontline(arch);
+                bool isActiveFront = arch.withoutTruceFrontline || arch.orientationFrontLine || underAttack;
                 var movable = arch.MovablePersons;
                 if (movable.Count == 0) continue;
 
-                if (isActiveFront)
+                if (isMajor || isActiveFront)
                 {
-                    foreach (var p in movable)
+                    // 优先/主战区：不仅换出纯文官，面对主敌/玩家的重战区还允许把二三流非顶级武将换出去接顶级名将
+                    if (isMajor)
                     {
-                        if (p == null || p.DontMoveMeUnlessIMust || p.HasFollowingArmy || p.HasLeadingArmy) continue;
-                        if (protectedOfficers.Contains(p)) continue;
-                        // 保护适合在前线带兵或随军用计的高智军师/智将，不把所有高智高政一刀切调往后方
-                        if (Architecture.IsFrontlineCombatOrStrategist(p)) continue;
-                        if (p.Command < 58 && p.Strength < 58 && p.FightingForce < 18000 && p.SubFightingForce < 24000)
+                        int curStars = cityStarCount.GetValueOrDefault(arch, 0);
+                        foreach (var p in movable)
                         {
-                            frontCivils.Add((arch, p));
+                            if (p == null || p == Leader || p.NvGuan || p.DontMoveMeUnlessIMust || p.HasFollowingArmy || p.HasLeadingArmy) continue;
+                            bool isOff = protectedOfficers.Contains(p);
+                            bool isPureCivil = !Architecture.IsFrontlineCombatOrStrategist(p)
+                                && p.Command < 58 && p.Strength < 58 && p.FightingForce < 18000 && p.SubFightingForce < 24000;
+                            bool isMediocreOnPriority = isPriority
+                                && !IsTopCombatOrStrategistStar(p)
+                                && p.Intelligence < 88;
+
+                            if (isPureCivil && !isOff)
+                            {
+                                frontReplaceables.Add((arch, p, isPriority, false, curStars));
+                            }
+                            else if (isMediocreOnPriority && (!isOff || curStars == 0))
+                            {
+                                frontReplaceables.Add((arch, p, true, isOff, curStars));
+                            }
+                        }
+                    }
+
+                    // 次要战区（如接壤 1~6 城弱邻，且未遭围攻）：允许抽调滞留于此的顶级一线名将支援主敌/玩家重战区
+                    if (isSecondary && !underAttack)
+                    {
+                        foreach (var p in movable)
+                        {
+                            if (p == null || p == Leader || p.NvGuan || p.DontMoveMeUnlessIMust || p.HasFollowingArmy || p.HasLeadingArmy) continue;
+                            if (!IsTopCombatOrStrategistStar(p)) continue;
+
+                            bool isOff = protectedOfficers.Contains(p);
+                            if (!isOff)
+                            {
+                                sourceStars.Add((arch, p, false, true));
+                            }
+                            else
+                            {
+                                bool tenureMet = (p == arch.Mayor && arch.MayorOnDutyDays >= minSecOfficerSwapDays)
+                                    || (p == arch.CivilDeputy && arch.CivilDeputyOnDutyDays >= minSecOfficerSwapDays)
+                                    || (p == arch.MilitaryDeputy && arch.MilitaryDeputyOnDutyDays >= minSecOfficerSwapDays);
+                                if (tenureMet)
+                                {
+                                    sourceStars.Add((arch, p, true, true));
+                                }
+                            }
                         }
                     }
                 }
-                else if (arch.RecentlyAttacked <= 0 && !arch.HasHostileTroopsInView())
+                else if (!underAttack)
                 {
                     bool safeRear = !arch.FrontLine && !arch.PotentialFrontLine;
                     foreach (var p in movable)
                     {
-                        if (p == null || p == Leader || p.DontMoveMeUnlessIMust || p.HasFollowingArmy || p.HasLeadingArmy) continue;
-                        bool isOfficer = protectedOfficers.Contains(p);
-                        if (!isOfficer)
+                        if (p == null || p == Leader || p.NvGuan || p.DontMoveMeUnlessIMust || p.HasFollowingArmy || p.HasLeadingArmy) continue;
+                        bool isOff = protectedOfficers.Contains(p);
+                        if (!isOff)
                         {
-                            if (Architecture.IsFrontlineCombatOrStrategist(p) || p.FightingForce >= 32000)
+                            if (IsTopCombatOrStrategistStar(p) || Architecture.IsFrontlineCombatOrStrategist(p))
                             {
-                                rearStars.Add((arch, p, false));
+                                sourceStars.Add((arch, p, false, false));
                             }
                         }
-                        else if (safeRear
-                            && Architecture.IsFrontlineCombatOrStrategist(p)
-                            && (p.FightingForce >= 32000 || p.Command >= 78 || p.Strength >= 78))
+                        else if (safeRear && IsTopCombatOrStrategistStar(p))
                         {
-                            // 若高战力一线强将滞留在安全后方任地方官且已稳定履职满半年，允许低频对调至前线（并由前线文官到后方接班）
-                            bool tenureMet = (p == arch.Mayor && arch.MayorOnDutyDays >= minMayorSwapDays)
-                                || (p == arch.CivilDeputy && arch.CivilDeputyOnDutyDays >= minDeputySwapDays)
-                                || (p == arch.MilitaryDeputy && arch.MilitaryDeputyOnDutyDays >= minDeputySwapDays);
+                            bool tenureMet = (p == arch.Mayor && arch.MayorOnDutyDays >= minRearMayorSwapDays)
+                                || (p == arch.CivilDeputy && arch.CivilDeputyOnDutyDays >= minRearDeputySwapDays)
+                                || (p == arch.MilitaryDeputy && arch.MilitaryDeputyOnDutyDays >= minRearDeputySwapDays);
                             if (tenureMet)
                             {
-                                rearStars.Add((arch, p, true));
+                                sourceStars.Add((arch, p, true, false));
                             }
                         }
                     }
                 }
             }
 
-            if (rearStars.Count == 0 || frontCivils.Count == 0) return;
+            if (sourceStars.Count == 0 || frontReplaceables.Count == 0) return;
 
-            // 永远优先调动非在任地方官，仅在闲散强将用尽时才考虑对调后方任满半年的强将官职
-            rearStars.Sort((a, b) =>
+            // 优先抽后方闲散猛将 -> 次要战区闲散猛将 -> 任期达标的在任强将；同级按战力降序
+            sourceStars.Sort((a, b) =>
             {
                 int offCmp = a.isOfficer.CompareTo(b.isOfficer);
                 if (offCmp != 0) return offCmp;
+                int rearCmp = a.fromSecondary.CompareTo(b.fromSecondary);
+                if (rearCmp != 0) return rearCmp;
                 return b.person.FightingForce.CompareTo(a.person.FightingForce);
             });
-            frontCivils.Sort((a, b) =>
+
+            // 优先补强接壤玩家/主敌、且当前顶级名将最少的重战区；同城优先换出战力最低的文官/弱将
+            frontReplaceables.Sort((a, b) =>
             {
-                int threatA = (a.arch.HasBorderWithPlayerHostile() ? 300 : 0) + a.arch.ActiveTotalEnemyScale;
-                int threatB = (b.arch.HasBorderWithPlayerHostile() ? 300 : 0) + b.arch.ActiveTotalEnemyScale;
+                int prioCmp = b.isPriorityFront.CompareTo(a.isPriorityFront);
+                if (prioCmp != 0) return prioCmp;
+                int starNeedCmp = a.existingStars.CompareTo(b.existingStars);
+                if (starNeedCmp != 0) return starNeedCmp;
+                int threatA = (a.arch.HasBorderWithPlayerHostile() ? 350 : 0) + a.arch.ActiveTotalEnemyScale;
+                int threatB = (b.arch.HasBorderWithPlayerHostile() ? 350 : 0) + b.arch.ActiveTotalEnemyScale;
                 int cmp = threatB.CompareTo(threatA);
-                return cmp != 0 ? cmp : a.person.FightingForce.CompareTo(b.person.FightingForce);
+                if (cmp != 0) return cmp;
+                return a.person.FightingForce.CompareTo(b.person.FightingForce);
             });
 
-            int maxSwaps = Math.Min(3, Math.Min(rearStars.Count, frontCivils.Count));
+            int maxSwaps = Math.Min(Math.Max(1, theaterCfg.MaxStarSwapsPerTick), Math.Min(sourceStars.Count, frontReplaceables.Count));
+            int maxOfficerSwaps = Math.Max(1, theaterCfg.MaxOfficerSwapsPerTick);
             var usedStars = new HashSet<Person>();
-            var usedCivils = new HashSet<Person>();
+            var usedWeak = new HashSet<Person>();
             int swapped = 0;
             int swappedOfficers = 0;
 
-            foreach (var fc in frontCivils)
+            foreach (var fc in frontReplaceables)
             {
                 if (swapped >= maxSwaps) break;
-                if (usedCivils.Contains(fc.person)) continue;
+                if (usedWeak.Contains(fc.person)) continue;
 
-                (Architecture arch, Person person, bool isOfficer) bestStar = default;
+                (Architecture arch, Person person, bool isOfficer, bool fromSecondary) bestStar = default;
                 bool found = false;
-                foreach (var rs in rearStars)
+                int fcMaxCombat = Math.Max(fc.person.Command, fc.person.Strength);
+
+                foreach (var rs in sourceStars)
                 {
                     if (usedStars.Contains(rs.person)) continue;
                     if (rs.arch == fc.arch) continue;
-                    if (rs.isOfficer)
+                    // 次要战区的名将只换往主敌/玩家高优先重战区，避免次要战区之间无效互换
+                    if (rs.fromSecondary && !fc.isPriorityFront) continue;
+
+                    int rsMaxCombat = Math.Max(rs.person.Command, rs.person.Strength);
+                    bool significantUpgrade = rs.person.FightingForce >= fc.person.FightingForce + theaterCfg.StarSwapMinFightingForceGap
+                        || rsMaxCombat >= fcMaxCombat + theaterCfg.StarSwapMinStatGap;
+                    if (!significantUpgrade) continue;
+
+                    if (rs.isOfficer || fc.isOfficer)
                     {
-                        if (swappedOfficers >= 1) continue;
-                        // 破例抽调后方在任强将时，换去后方的文官至少应具备基础内政能力，便于平稳接班
-                        if (fc.person.Politics < 55 && fc.person.Intelligence < 55) continue;
+                        if (swappedOfficers >= maxOfficerSwaps) continue;
+                        // 破例抽调在任强将时，换过去的人至少应具备基本内政或守城能力便于接班
+                        if (!rs.fromSecondary && fc.person.Politics < 50 && fc.person.Intelligence < 50) continue;
+                        if (rs.fromSecondary && fcMaxCombat < 50 && fc.person.Politics < 55 && fc.person.Intelligence < 55) continue;
                     }
+
                     bestStar = rs;
                     found = true;
                     break;
                 }
 
-                if (!found) break;
+                if (!found) continue;
 
                 bestStar.person.MoveToArchitecture(fc.arch);
                 fc.person.MoveToArchitecture(bestStar.arch);
                 usedStars.Add(bestStar.person);
-                usedCivils.Add(fc.person);
+                usedWeak.Add(fc.person);
                 swapped++;
-                if (bestStar.isOfficer) swappedOfficers++;
+                if (bestStar.isOfficer || fc.isOfficer) swappedOfficers++;
             }
         }
 
@@ -2813,8 +3073,11 @@ namespace GameObjects
             Dictionary<Architecture, int> goodFood = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> goodTroop = new Dictionary<Architecture, int>();
             Dictionary<Architecture, int> tier = new Dictionary<Architecture, int>();
+            Dictionary<Architecture, bool> isMajorFront = new Dictionary<Architecture, bool>();
+            Dictionary<Architecture, bool> isSecondaryFront = new Dictionary<Architecture, bool>();
             Dictionary<Architecture, bool> hostileInViewCache = new Dictionary<Architecture, bool>();
             Dictionary<Architecture, List<Architecture>> sortedSrcCache = null;
+            var theaterCfg = FactionScaleHelper.TheaterAI;
 
             bool IsHostileInView(Architecture arch)
             {
@@ -2893,9 +3156,13 @@ namespace GameObjects
                 int maxEnemy = a.ActiveMaxEnemyScale;
                 int totalEnemy = a.ActiveTotalEnemyScale;
                 int activeThreat = Math.Max(a.HostileScale, a.OrientationScale);
-                int playerBonus = a.HasBorderWithPlayerHostile() ? 35 : 0;
+                bool aMajorFront = isAiNormalFaction && IsMajorFrontline(a);
+                bool aSecondaryFront = isAiNormalFaction && IsSecondaryFrontline(a);
+                isMajorFront[a] = aMajorFront;
+                isSecondaryFront[a] = aSecondaryFront;
+                int playerBonus = a.HasBorderWithPlayerHostile() ? theaterCfg.MajorFrontPlayerBonusScale : 0;
 
-                // 1. 兵力目标（按战区紧急度、敌我兵力悬殊程度与二线分层设定）
+                // 1. 兵力目标（按战区紧急度、主敌/玩家重战区 vs 弱邻次要战区分层设定）
                 if (archTier == 0)
                 {
                     int enemyScale = Math.Max(activeThreat, maxEnemy * 2);
@@ -2907,18 +3174,24 @@ namespace GameObjects
                 else if (archTier == 1)
                 {
                     bool facesMainEnemy = isAiNormalFaction && BordersFaction(a, MainEnemyFaction);
-                    int mainTheaterBonus = facesMainEnemy ? 45 : 0;
-                    int expansionSurgeBonus = (isAiNormalFaction && ArchitectureCount >= 8) ? 40 : 0;
-                    int mt = Math.Clamp(Math.Max(a.TroopReserveScale, maxEnemy / 2 + 20 + playerBonus / 2), 35, 120);
+                    int mainTheaterBonus = facesMainEnemy ? theaterCfg.MajorFrontMainEnemyBonusScale : 0;
+                    int expansionSurgeBonus = (isAiNormalFaction && ArchitectureCount >= 8 && !aSecondaryFront) ? 40 : 0;
+                    int mt = Math.Clamp(Math.Max(a.TroopReserveScale, maxEnemy / 2 + 20 + playerBonus / 2), 35, 135);
                     int offensiveBonus = a.PlanArchitecture != null ? 55 : 0;
                     int rawGood = Math.Max(Math.Max(activeThreat, maxEnemy * 2 + 50), totalEnemy * 3 / 2) + offensiveBonus + playerBonus + mainTheaterBonus + expansionSurgeBonus;
-                    // 非主攻战区且不接壤玩家时适当收敛囤兵，把富余大部队集中倾斜到主攻战区
-                    if (isAiNormalFaction && MainEnemyFaction != null && !facesMainEnemy && playerBonus == 0)
+
+                    // 弱邻次要战区显著收敛囤兵目标，把多余兵力腾出来集中投送到主敌/玩家重战区
+                    if (aSecondaryFront)
+                    {
+                        mt = Math.Max(20, (int)(mt * theaterCfg.SecondaryTheaterMinTroopScale));
+                        rawGood = Math.Max(mt + 20, (int)(rawGood * theaterCfg.SecondaryTheaterGoodTroopScale));
+                    }
+                    else if (isAiNormalFaction && MainEnemyFaction != null && !facesMainEnemy && playerBonus == 0)
                     {
                         rawGood = Math.Max(mt + 35, (int)(rawGood * 0.85));
                     }
                     int capGood = Math.Max(420, maxEnemy * 2 + 120);
-                    int gt = Math.Clamp(Math.Max(rawGood, mt + 50), mt, capGood);
+                    int gt = Math.Clamp(Math.Max(rawGood, mt + (aSecondaryFront ? 20 : 50)), mt, capGood);
                     minTroop[a] = mt;
                     goodTroop[a] = gt;
                 }
@@ -3047,7 +3320,7 @@ namespace GameObjects
                     minFood[a] = Math.Min(foodCap, Math.Max(minFood[a], deficitBufferFood));
                     goodFood[a] = Math.Min(foodCap, Math.Max(goodFood[a], Math.Min(foodCap, minFood[a] * 2)));
                 }
-                // 安全后方高顺差粮仓/商贸重镇压低留存余粮余款门槛，更积极向前线与募兵枢纽输血
+                // 安全后方高顺差粮仓/商贸重镇压低留存余粮余款门槛，更积极向前线与募兵枢纽输血（但不抽走正在攒钱升级的非大型设施预算）
                 if (archTier >= 2 && a != PlanExpandArchitecture)
                 {
                     if (a.ExpectedNetFood > 80000)
@@ -3056,7 +3329,10 @@ namespace GameObjects
                     }
                     if (a.ExpectedNetFund > 3000)
                     {
-                        goodFund[a] = Math.Min(goodFund[a], Math.Max(minFund[a], enoughFund + 15000));
+                        int planProtect = (a.PlanFacilityKind != null && !a.PlanFacilityKind.IsMajorFacility)
+                            ? Math.Min(a.GetFacilityFundCost(a.PlanFacilityKind), FactionScaleHelper.FacilityAI.NonMajorPlanFundReserveCap) + 2000
+                            : 0;
+                        goodFund[a] = Math.Min(goodFund[a], Math.Max(minFund[a], enoughFund + Math.Max(15000, planProtect)));
                     }
                 }
 
@@ -3141,6 +3417,20 @@ namespace GameObjects
                 return scoreY.CompareTo(scoreX);
             });
 
+            // 前线/募兵枢纽/练兵城不能把无法征兵作战的女官算作有效武将；纯内政后方城允许女官顶替文职基数
+            int EffectivePersonForRole(Architecture arch)
+            {
+                int t = tier.TryGetValue(arch, out var tv) ? tv : 3;
+                bool needsMilitaryOfficers = t <= 1
+                    || arch.IsBigRecruitmentHub
+                    || arch.HasUntrainedMilitary
+                    || arch.PotentialFrontLine
+                    || arch.PlanArchitecture != null;
+                return needsMilitaryOfficers
+                    ? arch.EffectiveMilitaryPersonCount
+                    : (arch.PersonCount + arch.MovingPersonCount);
+            }
+
             // ========== 阶段一：保底调拨（Tier 0 -> Tier 1 -> Tier 2 -> Tier 3） ==========
             foreach (var a in destOrdered)
             {
@@ -3154,6 +3444,9 @@ namespace GameObjects
                     int totalSent = 0;
                     var candidates = GetSortedSrc(a);
                     bool urgentCall = aTier == 0;
+                    bool aIsMajor = isMajorFront.GetValueOrDefault(a, false);
+                    bool urgentFrontReinforce = aIsMajor
+                        && EffectiveArmyScale(a) < Math.Max(35, (int)(a.ActiveMaxEnemyScale * theaterCfg.MajorFrontUrgentEnemyRatio));
 
                     // 1A: 优先从深后方（Tier 3）与潜在前线/长停战边界（Tier 2）抽调
                     foreach (var b in candidates)
@@ -3165,7 +3458,7 @@ namespace GameObjects
                         int keep = (bTier == 2 && b.FrontLine && !b.withoutTruceFrontline) ? minTroop[b] : 0;
                         if (b.ArmyScale <= keep) continue;
 
-                        int send = a.CallMilitary(b, deficit, keep, urgentCall);
+                        int send = a.CallMilitary(b, deficit, keep, urgentCall, urgentFrontReinforce);
                         if (send > 0)
                         {
                             totalSent += send;
@@ -3174,7 +3467,7 @@ namespace GameObjects
                         }
                     }
 
-                    // 1B: 仍不足时，只从“安全且盈余”的 Tier 1 前线借调，绝不倒抽正在挨打或自身吃紧的前线
+                    // 1B: 仍不足时，主敌/玩家重战区可直接从次要弱邻战区抽调超出 minTroop 的兵力；普通前线仅从安全盈余前线借调
                     if (deficit > 0 && aTier <= 1)
                     {
                         foreach (var b in candidates)
@@ -3182,10 +3475,28 @@ namespace GameObjects
                             if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
                             if (tier[b] != 1 || IsHostileInView(b) || b.RecentlyAttacked > 0) continue;
 
-                            int keep = aTier == 0 ? Math.Max(minTroop[b], b.ActiveMaxEnemyScale) : goodTroop[b];
-                            if (b.ArmyScale <= keep + 20) continue;
+                            bool bIsSecondary = isSecondaryFront.GetValueOrDefault(b, false);
+                            bool bIsMajor = isMajorFront.GetValueOrDefault(b, false);
+                            // 次要战区不得倒抽主敌/玩家重战区的兵力
+                            if (!aIsMajor && aTier > 0 && bIsMajor) continue;
 
-                            int send = a.CallMilitary(b, deficit, keep, urgentCall);
+                            int keep;
+                            if (aTier == 0)
+                            {
+                                keep = Math.Max(minTroop[b], b.ActiveMaxEnemyScale);
+                            }
+                            else if (aIsMajor && bIsSecondary && theaterCfg.AllowMajorFrontBorrowFromSecondary)
+                            {
+                                keep = minTroop[b];
+                            }
+                            else
+                            {
+                                keep = goodTroop[b];
+                            }
+                            int minMargin = (aIsMajor && bIsSecondary && theaterCfg.AllowMajorFrontBorrowFromSecondary) ? 6 : 20;
+                            if (b.ArmyScale <= keep + minMargin) continue;
+
+                            int send = a.CallMilitary(b, deficit, keep, urgentCall, urgentFrontReinforce);
                             if (send > 0)
                             {
                                 totalSent += send;
@@ -3202,17 +3513,20 @@ namespace GameObjects
                 }
 
                 // 2) 保底调人
-                if (a.PersonCount + a.MovingPersonCount < minPerson[a] && person)
+                int aEffectivePersons = EffectivePersonForRole(a);
+                if (aEffectivePersons < minPerson[a] && person)
                 {
-                    int deficit = minPerson[a] - a.PersonCount - a.MovingPersonCount;
+                    int deficit = minPerson[a] - aEffectivePersons;
                     var candidates = GetSortedSrc(a);
 
                     foreach (var b in candidates)
                     {
                         if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
-                        if (b.PersonCount + b.MovingPersonCount > goodPerson[b])
+                        int bEffective = EffectivePersonForRole(b);
+                        int bMovable = b.EffectiveMilitaryPersonCount;
+                        if (bEffective > goodPerson[b] && bMovable > 0)
                         {
-                            int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - goodPerson[b]);
+                            int send = Math.Min(deficit, Math.Min(bMovable, bEffective - goodPerson[b]));
                             send = a.CallPeople(b, send);
                             if (send > 0)
                             {
@@ -3228,9 +3542,11 @@ namespace GameObjects
                             if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
                             // 低优先级后方城不要把活跃前线的武将抽到 goodPerson 以下
                             if (aTier >= 2 && tier[b] <= 1) continue;
-                            if (b.PersonCount + b.MovingPersonCount > minPerson[b])
+                            int bEffective = EffectivePersonForRole(b);
+                            int bMovable = b.EffectiveMilitaryPersonCount;
+                            if (bEffective > minPerson[b] && bMovable > 0)
                             {
-                                int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - minPerson[b]);
+                                int send = Math.Min(deficit, Math.Min(bMovable, bEffective - minPerson[b]));
                                 send = a.CallPeople(b, send);
                                 if (send > 0)
                                 {
@@ -3246,9 +3562,11 @@ namespace GameObjects
                         foreach (var b in candidates)
                         {
                             if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
-                            if (b.PersonCount + b.MovingPersonCount > 1 && !IsHostileInView(b) && b.RecentlyAttacked == 0)
+                            int bEffective = EffectivePersonForRole(b);
+                            int bMovable = b.EffectiveMilitaryPersonCount;
+                            if (bEffective > 1 && bMovable > 0 && !IsHostileInView(b) && b.RecentlyAttacked == 0)
                             {
-                                int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - 1);
+                                int send = Math.Min(deficit, Math.Min(bMovable, bEffective - 1));
                                 send = a.CallPeople(b, send);
                                 if (send > 0)
                                 {
@@ -3361,10 +3679,13 @@ namespace GameObjects
                     int totalSent = 0;
                     var candidates = GetSortedSrc(a);
                     bool urgentCall = aTier == 0;
+                    bool aIsMajor = isMajorFront.GetValueOrDefault(a, false);
+                    bool urgentFrontReinforce = aIsMajor
+                        && EffectiveArmyScale(a) < Math.Max(35, (int)(a.ActiveMaxEnemyScale * theaterCfg.MajorFrontUrgentEnemyRatio));
 
                     if (aTier <= 1)
                     {
-                        // 向活跃前线积极集结兵力：先抽深后方（留 0）和二线/长停战边界，再抽其他前线的真正盈余
+                        // 向活跃前线积极集结兵力：先抽深后方（留 0）和二线/长停战边界，再抽次要战区与其他前线的盈余
                         foreach (var b in candidates)
                         {
                             if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
@@ -3374,7 +3695,7 @@ namespace GameObjects
                             int keep = (bTier == 2 && b.FrontLine && !b.withoutTruceFrontline) ? minTroop[b] : 0;
                             if (b.ArmyScale <= keep) continue;
 
-                            int send = a.CallMilitary(b, deficit, keep, urgentCall);
+                            int send = a.CallMilitary(b, deficit, keep, urgentCall, urgentFrontReinforce);
                             if (send > 0)
                             {
                                 totalSent += send;
@@ -3389,9 +3710,18 @@ namespace GameObjects
                             {
                                 if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
                                 if (tier[b] != 1 || IsHostileInView(b) || b.RecentlyAttacked > 0) continue;
-                                if (b.ArmyScale <= goodTroop[b] + 25) continue;
 
-                                int send = a.CallMilitary(b, deficit, goodTroop[b], urgentCall);
+                                bool bIsSecondary = isSecondaryFront.GetValueOrDefault(b, false);
+                                bool bIsMajor = isMajorFront.GetValueOrDefault(b, false);
+                                if (!aIsMajor && aTier > 0 && bIsMajor) continue;
+
+                                int keep = (aIsMajor && bIsSecondary && theaterCfg.AllowMajorFrontBorrowFromSecondary)
+                                    ? minTroop[b]
+                                    : goodTroop[b];
+                                int minMargin = (aIsMajor && bIsSecondary && theaterCfg.AllowMajorFrontBorrowFromSecondary) ? 8 : 25;
+                                if (b.ArmyScale <= keep + minMargin) continue;
+
+                                int send = a.CallMilitary(b, deficit, keep, urgentCall, urgentFrontReinforce);
                                 if (send > 0)
                                 {
                                     totalSent += send;
@@ -3426,18 +3756,21 @@ namespace GameObjects
                 }
 
                 // 2) 充裕配人
-                if (a.PersonCount + a.MovingPersonCount < goodPerson[a] && person)
+                int aGoodEffective = EffectivePersonForRole(a);
+                if (aGoodEffective < goodPerson[a] && person)
                 {
-                    int deficit = goodPerson[a] - a.PersonCount - a.MovingPersonCount;
+                    int deficit = goodPerson[a] - aGoodEffective;
                     var candidates = GetSortedSrc(a);
 
                     foreach (var b in candidates)
                     {
                         if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
                         if (aTier >= 2 && tier[b] <= 1) continue;
-                        if (b.PersonCount + b.MovingPersonCount > goodPerson[b])
+                        int bEffective = EffectivePersonForRole(b);
+                        int bMovable = b.EffectiveMilitaryPersonCount;
+                        if (bEffective > goodPerson[b] && bMovable > 0)
                         {
-                            int send = Math.Min(deficit, b.PersonCount + b.MovingPersonCount - goodPerson[b]);
+                            int send = Math.Min(deficit, Math.Min(bMovable, bEffective - goodPerson[b]));
                             send = a.CallPeople(b, send);
                             if (send > 0)
                             {
@@ -3965,18 +4298,48 @@ namespace GameObjects
                         int diplomaticRelation = Session.Current.Scenario.GetDiplomaticRelation(captive.BelongedFaction.ID, base.ID);
                         if ((diplomaticRelation >= 0) || (GameObject.Random(Math.Abs(diplomaticRelation) + 50) < 50))
                         {
+                            var econCfg = FactionScaleHelper.EconomyAI;
                             int ransom = captive.Ransom;
+
+                            // 势力并不富裕时，不为低属性普通武将支付高额赎金，避免单月耗光数万财政
+                            var cp = captive.CaptivePerson;
+                            bool isImportantOfficer = cp != null
+                                && (cp.IsCloseTo(this.Leader)
+                                    || Math.Max(cp.Command, Math.Max(cp.Strength, Math.Max(cp.Intelligence, Math.Max(cp.Politics, cp.Glamour)))) >= econCfg.RansomMinOfficerAbility);
+                            if (!isImportantOfficer && ransom > 3000)
+                            {
+                                long factionFund = 0;
+                                foreach (var arch in Architectures)
+                                {
+                                    if (arch != null && !arch.Abandoned) factionFund += arch.Fund;
+                                }
+                                if (factionFund < econCfg.RansomRichFactionFund)
+                                {
+                                    continue;
+                                }
+                            }
+
                             if (GameObject.Random(ransom) > GameObject.Random(0x7d0))
                             {
                                 foreach (Architecture architecture in captive.BelongedFaction.Capital.GetClosestArchitectures(Session.Current.Scenario.Architectures.Count - 1).ToList())
                                 {
-                                    if ((architecture.BelongedFaction != this) || ((architecture.PlanArchitecture != null) || !(architecture.IsFundEnough || !architecture.HasHostileTroopsInView())))
+                                    if ((architecture.BelongedFaction != this) || (architecture.PlanArchitecture != null) || !architecture.IsFundEnough || architecture.HasHostileTroopsInView())
                                     {
                                         continue;
                                     }
-                                    if (architecture.Fund >= ransom)
+                                    // 保护城池安全运转底线与正在攒钱升级的设施规划，禁止为赎俘抽干城池现金
+                                    int floor = econCfg.RansomKeepEnoughFund ? architecture.EnoughFund : 0;
+                                    if (architecture.PlanFacilityKind != null && !architecture.PlanFacilityKind.IsMajorFacility)
                                     {
-                                        if (GameObject.Random(architecture.Fund) >= (ransom - 1))
+                                        floor = Math.Max(floor, architecture.AbundantFund);
+                                    }
+                                    int surplus = architecture.Fund - floor;
+                                    int maxRansomAllowed = architecture.IsFundAbundant
+                                        ? surplus
+                                        : (int)(surplus * Math.Clamp(econCfg.RansomMaxShareOfSurplus, 0.1f, 1.0f));
+                                    if (surplus >= ransom && maxRansomAllowed >= ransom)
+                                    {
+                                        if (GameObject.Random(Math.Max(1, surplus)) >= (ransom - 1))
                                         {
                                             captive.SendRansom(captive.BelongedFaction.Capital, architecture);
                                             break;
@@ -5440,7 +5803,8 @@ namespace GameObjects
             if (Session.Current.Scenario.youhuangdi() && !Session.Current.Scenario.IsPlayer(this) && !this.IsAlien
                 && (this.guanjue < Session.Current.Scenario.GameCommonData.AllOfficialTitleKinds.Count - 1))
             {
-                if (Session.Current.Scenario.Date.Month == 3)
+                // 仅在 3 月首回合执行一次年贡评估，避免整个 3 月连续 30 天每天进贡掏空国库
+                if (Session.Current.Scenario.Date.Month == 3 && Session.Current.Scenario.Date.Day <= Session.Parameters.DayInTurn)
                 {
                     this.AIjingong();
                 }
@@ -5477,7 +5841,8 @@ namespace GameObjects
                 var architectures = StaticMethods.GetRandomList(Architectures);
                 foreach (var a in architectures)
                 {
-                    int canGiveFund = a.Fund - a.EnoughFund;
+                    // 仅用高于 AbundantFund 的真富余现金进贡，绝不把城池日常运转与设施升级预算掏空
+                    int canGiveFund = a.Fund - a.AbundantFund;
                     if (canGiveFund >= 1000)
                     {
                         if (canGiveFund + givenValue >= cashToGive)
@@ -6864,31 +7229,59 @@ namespace GameObjects
 
             if (encircleList == null || encircleList.Count == 0) return;
 
+            var dipCfg = FactionScaleHelper.Diplomacy;
+            bool isHegemonTarget = dipCfg.Enabled && target != null && target.ArchitectureCount >= dipCfg.HegemonMinArchs;
+            int truceDays = isHegemonTarget ? Math.Max(180, dipCfg.EncircleCoalitionTruceDays) : 180;
+            int relBoost = isHegemonTarget ? Math.Max(0, dipCfg.EncircleCoalitionRelationBoost) : 0;
+
             Session.MainGame?.mainGameScreen?.xianshishijiantupian(this.Leader, this.Leader.Name, TextMessageKind.EncircleDiplomaticRelation, "EncircleDiplomaticRelation", "EncircleDiplomaticRelation.jpg", "EncircleDiplomaticRelation", target.Name, true);
-            foreach (var i in encircleList)
+            for (int idxA = 0; idxA < encircleList.Count; idxA++)
             {
-                foreach (var j in encircleList)
+                var i = encircleList[idxA];
+                for (int idxB = idxA + 1; idxB < encircleList.Count; idxB++)
                 {
-                    if (i != j)
+                    var j = encircleList[idxB];
+                    if (Session.Current.Scenario.GetDiplomaticRelationTruce(i.ID, j.ID) < truceDays)
                     {
-                        if (Session.Current.Scenario.GetDiplomaticRelationTruce(i.ID, j.ID) < 180)
+                        Session.Current.Scenario.SetDiplomaticRelationTruce(i.ID, j.ID, truceDays);
+                    }
+                    if (Session.Current.Scenario.TryGetDiplomaticRelation(i.ID, j.ID, out var pairRel))
+                    {
+                        // 包围网不仅暂时停战，还拉近参与诸侯彼此关系并挂钩联合讨伐目标，让合纵真正具备多路协同攻击力
+                        bool hateEachOther = i.Leader != null && j.Leader != null && (i.Leader.Hates(j.Leader) || j.Leader.Hates(i.Leader));
+                        if (relBoost > 0 && !hateEachOther && pairRel.Relation < 200)
                         {
-                            Session.Current.Scenario.SetDiplomaticRelationTruce(i.ID, j.ID, 180);
+                            pairRel.Relation = Math.Min(200, pairRel.Relation + relBoost);
+                        }
+                        if (isHegemonTarget && !pairRel.HasJointCampaign && (i.adjacentTo(target) || j.adjacentTo(target)))
+                        {
+                            pairRel.JointCampaignTargetFactionID = target.ID;
+                            pairRel.JointCampaignMonths = Math.Max(pairRel.JointCampaignMonths, 6);
                         }
                     }
                 }
                 target.Leader.AdjustRelation(i.Leader, -12f, -4);
                 i.Leader.AdjustRelation(target.Leader, -3f, -1);
+                i.RefreshMainEnemyFaction();
+            }
+
+            if (isHegemonTarget)
+            {
+                string members = string.Join("、", encircleList.Take(4).Select(x => x.Name)) + (encircleList.Count > 4 ? $"等{encircleList.Count}国" : "");
+                string msg = $"【反霸包围】{members}响应传檄，暂息干戈、同心讨伐{target.Name}！";
+                Session.Current.Scenario.YearTable.addTableEntry(Session.Current.Scenario.Date, encircleList, msg, global: true);
             }
         }
 
         public void Encircle(Architecture encircler, Faction toEncircle)
         {
             var dipCfg = FactionScaleHelper.Diplomacy;
+            bool isTargetPlayer = toEncircle != null && Session.Current.Scenario.IsPlayer(toEncircle);
             bool againstHegemon = dipCfg.Enabled && toEncircle != null && toEncircle.ArchitectureCount >= dipCfg.HegemonMinArchs
-                && encircler?.BelongedFaction != null && encircler.BelongedFaction.ArchitectureCount < dipCfg.HegemonMinArchs;
+                && encircler?.BelongedFaction != null
+                && (encircler.BelongedFaction.ArchitectureCount < dipCfg.HegemonMinArchs || isTargetPlayer);
             int fee = againstHegemon
-                ? Math.Min(DiplomacyEvaluator.DenounceFee, Math.Max(15000, dipCfg.SmallEncircleMinFund))
+                ? Math.Min(DiplomacyEvaluator.DenounceFee, Math.Max(15000, isTargetPlayer ? dipCfg.EncirclePlayerMinFund : dipCfg.SmallEncircleMinFund))
                 : DiplomacyEvaluator.DenounceFee;
 
             if (encircler == null || encircler.Fund < fee) return;

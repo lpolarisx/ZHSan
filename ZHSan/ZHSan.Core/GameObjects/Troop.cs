@@ -9099,8 +9099,18 @@ namespace GameObjects
                         military.Combativity /= 2;
                     }
 
+                    Faction formerOwner = currentArchitecture.BelongedFaction;
                     Session.MainGame.mainGameScreen.xianshishijiantupian(this.BelongedFaction.Leader, currentArchitecture.Name, TextMessageKind.LeaderOccupy, "zhanling", "zhanling.jpg", "zhanling", false);
                     currentArchitecture.ResetFaction(this.BelongedFaction);
+                    if (formerOwner != null && formerOwner != this.BelongedFaction)
+                    {
+                        GameObjects.FactionDetail.DiplomacyTreatyHelper.ApplyConquestExpansionShock(
+                            Session.Current.Scenario,
+                            this.BelongedFaction,
+                            formerOwner,
+                            currentArchitecture,
+                            factionDestroyed: formerOwner.ArchitectureCount == 0);
+                    }
                     if (
                             currentArchitecture.huangdisuozai &&
                            (this.BelongedFaction.IsAlien || this.BelongedFaction.guanjue >= Session.Current.Scenario.GameCommonData.AllOfficialTitleKinds.Count - 1)

@@ -840,6 +840,42 @@ namespace GameObjects
 
         public List<Person> MovablePersons => GetPersonsExcludeNvGuan();
 
+        /// <summary>
+        /// 城内及调动途中可承担军事/征兵/调动工作的有效武将数（排除女官与外交人质）
+        /// </summary>
+        public int EffectiveMilitaryPersonCount
+        {
+            get
+            {
+                int count = 0;
+                var persons = Session.Current.Scenario.GetPersonListInternal(this);
+                if (persons != null)
+                {
+                    for (int i = 0; i < persons.Count; i++)
+                    {
+                        var p = persons[i];
+                        if (p != null && !p.NvGuan && !p.IsDiplomaticHostage)
+                        {
+                            count++;
+                        }
+                    }
+                }
+                var moving = Session.Current.Scenario.GetMovingPersonListInternal(this);
+                if (moving != null)
+                {
+                    for (int i = 0; i < moving.Count; i++)
+                    {
+                        var p = moving[i];
+                        if (p != null && !p.NvGuan && !p.IsDiplomaticHostage)
+                        {
+                            count++;
+                        }
+                    }
+                }
+                return count;
+            }
+        }
+
         public List<Person> GetMovingPersons()
         {
             var result = new List<Person>();
@@ -1497,8 +1533,8 @@ namespace GameObjects
         /// </summary>
         private int GetAIFacilityFundReserve(FacilityKindLevel candidateLevel)
         {
-            int baseReserve = Math.Max(0, EnoughFund - (PlanFacilityKind?.FundCost ?? 0));
-            if (candidateLevel != null && candidateLevel.KindId == 0 && candidateLevel.Level == 1)
+            int baseReserve = Math.Max(0, EnoughFund);
+            if (candidateLevel != null && candidateLevel.IsBasicOffice)
             {
                 return Math.Min(baseReserve, 1500);
             }
@@ -1528,6 +1564,187 @@ namespace GameObjects
         }
 
         /// <summary>
+        /// 判断当前是否仍有可立即兴建或原地升级的非大型经济/钱粮设施（用于避免赤字前线城卡死在第一阶段）
+        /// </summary>
+        private bool HasBuildableNonMajorEconomyFacility()
+        {
+            var commonData = Session.Current.Scenario.GameCommonData;
+            int posLeft = FacilityPositionLeft;
+
+            foreach (var facility in Facilities)
+            {
+                var nextLevel = facility.NextLevel;
+                if (nextLevel == null || nextLevel.IsExtension || nextLevel.IsMajorFacility) continue;
+                if (nextLevel.AIBuildStage != FacilityBuildStage.Economy) continue;
+                if (!nextLevel.CanUpgrade(this, facility)) continue;
+                if (GetUpgradeExtraSpace(facility, nextLevel) <= posLeft)
+                {
+                    return true;
+                }
+            }
+
+            foreach (var item in commonData.GroupedFacilityKindLevels)
+            {
+                var firstLevel = item.Value.FirstOrDefault();
+                if (firstLevel == null || firstLevel.IsExtension || firstLevel.IsMajorFacility) continue;
+                if (firstLevel.AIBuildStage != FacilityBuildStage.Economy) continue;
+                if (!firstLevel.CanBuild(this, isUpgrade: false)) continue;
+                if (firstLevel.PositionOccupied <= posLeft)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 检测本城在规则上是否具备修建基础钱粮设施的条件（不写死城池类型 ID：关城等无法建农田/市集/渔港的架构自动返回 false）
+        /// </summary>
+        private bool HasPotentialBasicEconomyCapability()
+        {
+            if (!_architectureKind.HasAgriculture && !_architectureKind.HasCommerce) return false;
+            var commonData = Session.Current.Scenario.GameCommonData;
+            foreach (var item in commonData.GroupedFacilityKindLevels)
+            {
+                var firstLevel = item.Value.FirstOrDefault();
+                if (firstLevel == null) continue;
+                // 若本城可建根基治所（如普通城池尚未造治所），则仍具备完整经济发育潜力
+                if (firstLevel.IsBasicOffice && Condition.CheckConditionList(firstLevel.Conditions, this))
+                {
+                    return true;
+                }
+                if (firstLevel.IsExtension || firstLevel.IsMajorFacility) continue;
+                if (!firstLevel.IsEconomic) continue;
+                if (firstLevel.FacilityType != FacilityType.General) continue;
+                if (firstLevel.PositionOccupied > FacilityPositionCount) continue;
+                if (Condition.CheckConditionList(firstLevel.Conditions, this))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 计算城池当前的设施发育阶段：先出钱粮（hasEconBase）-> 后出兵/城防（hasMilBase）-> 再搞高级与大型设施
+        /// </summary>
+        private void EvaluateAIFacilityBuildStages(bool expectedNetFundNonNeg, bool foodIncomeEnough, out bool hasEconBase, out bool hasMilBase)
+        {
+            bool hasProfitFac = false;
+            bool hasFoodFac = false;
+            bool hasMilCore = false;
+
+            for (int i = 0; i < Facilities.Count; i++)
+            {
+                var kl = Facilities[i]?.KindLevel;
+                if (kl == null) continue;
+                if (kl.IsProfitable) hasProfitFac = true;
+                if (kl.IsFoodProducing) hasFoodFac = true;
+                if (kl.IsCoreMilitaryAnchor) hasMilCore = true;
+            }
+
+            if (!HasPotentialBasicEconomyCapability() && !hasProfitFac && !hasFoodFac)
+            {
+                // 关城/关隘/军营等无法修建通用经济设施的据点，自动跳过第一阶段进入军事城防阶段
+                hasEconBase = true;
+            }
+            else
+            {
+                bool hasCoreEconFacilities = (!_architectureKind.HasCommerce || hasProfitFac)
+                    && (!_architectureKind.HasAgriculture || hasFoodFac);
+                if (!hasCoreEconFacilities)
+                {
+                    hasEconBase = false;
+                }
+                else if (expectedNetFundNonNeg && foodIncomeEnough)
+                {
+                    hasEconBase = true;
+                }
+                else
+                {
+                    // 已建成基础钱粮设施但因驻军开销仍处于赤字时，仅当还能继续补经济设施时留在第一阶段，避免死锁
+                    hasEconBase = !HasBuildableNonMajorEconomyFacility();
+                }
+            }
+
+            // 小空间据点若剩余空间已不足以再放下任何非扩展核心军事设施且不能拆除，放行至高级/增筑阶段避免死锁；
+            // 纯经济型安全后方城（非活跃前线、非募兵枢纽、非军事专精）无需强行先建军营即可升级治所与耐久设施
+            var facCfg = FactionScaleHelper.FacilityAI;
+            bool isPureEconRear = facCfg.RearPureEconSkipMilGate
+                && !IsActiveFrontLine
+                && !HasHostileTroopsInView()
+                && !PotentialFrontLine
+                && !IsBigRecruitmentHub
+                && !HasMilitarySpecialty;
+            bool hasSpaceForCoreMil = FacilityPositionLeft >= 2 || BelongedSection?.AIDetail?.AllowFacilityRemoval == true;
+            hasMilBase = hasMilCore || isPureEconRear || !hasSpaceForCoreMil;
+        }
+
+        /// <summary>
+        /// 大型/奇观/昂贵设施的势力级统筹门禁（全参数走 FactionBalance.json 的 AIStrategy.Facility 配置）
+        /// </summary>
+        internal bool CanAIBuildMajorFacility(FacilityKindLevel level, int fundCost, int baseReserve)
+        {
+            if (level == null || BelongedFaction == null) return false;
+            if (HasHostileTroopsInView() || RecentlyAttacked > 0 || IsFrontlineUnderGarrisoned()) return false;
+
+            var cfg = FactionScaleHelper.FacilityAI;
+
+            // 城池增筑等人口上限增筑：仅在人口接近当前上限时考虑
+            if (level.IsPopulationExpansion)
+            {
+                int popCeiling = PopulationCeiling;
+                if (popCeiling <= 0 || Population < (int)(popCeiling * cfg.PopulationExpansionMinFillRatio))
+                {
+                    return false;
+                }
+            }
+
+            // 本城必须现款直接够付且付后仍有充足缓冲（禁止为大型设施跨月锁钱）
+            int cityBuffer = baseReserve + Math.Max(cfg.MajorCityMinExtraBuffer, baseReserve);
+            if (Fund - fundCost < cityBuffer) return false;
+
+            long factionTotalFund = 0;
+            int archCount = 0;
+            int activeFrontCount = 0;
+            int underGarrisonedFrontCount = 0;
+
+            foreach (var arch in BelongedFaction.Architectures)
+            {
+                if (arch == null || arch.Abandoned) continue;
+                archCount++;
+                factionTotalFund += arch.Fund;
+
+                bool isArchFront = arch.IsActiveFrontLine || arch.HasHostileTroopsInView() || arch.RecentlyAttacked > 0;
+                if (isArchFront)
+                {
+                    activeFrontCount++;
+                    if (arch.IsFrontlineUnderGarrisoned())
+                    {
+                        underGarrisonedFrontCount++;
+                    }
+                }
+
+                // 任意活跃前线或大城募兵枢纽资金跌破安全底线时，全势力暂缓大型设施建设
+                if ((isArchFront || arch.IsBigRecruitmentHub) && arch.Fund + arch.FundInPack < arch.EnoughFund)
+                {
+                    return false;
+                }
+            }
+
+            long minFactionFund = (long)(fundCost * cfg.MajorFactionCostMultiplier) + (long)archCount * cfg.MajorFactionPerCityReserve;
+            if (factionTotalFund < minFactionFund) return false;
+
+            if (activeFrontCount > 0 && underGarrisonedFrontCount > (int)(activeFrontCount * cfg.MajorMaxUnderGarrisonedFrontShare))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// 检查新增非经济设施的月维护费是否仍在城池财政承载范围内
         /// </summary>
         private bool CanAffordNonEconomicFacilityMaintenance(int deltaMaintenance)
@@ -1547,20 +1764,23 @@ namespace GameObjects
             return nextMaint <= 360 && IsFundAbundant;
         }
 
-        private bool AIExtension()
+        private bool AIExtension(bool hasEconBase, bool hasMilBase)
         {
-            if (BuildingFacility >= 0) return false;
+            if (BuildingFacility >= 0 || BelongedFaction == null) return false;
 
             var commonData = Session.Current.Scenario.GameCommonData;
             bool frontlineUnderGarrisoned = IsFrontlineUnderGarrisoned();
+            int baseReserve = Math.Max(0, EnoughFund);
+            int factionTechPoint = BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility;
 
-            // 先检查已有增筑设施是否可升级（前线缺兵且资金不充裕时暂缓昂贵增筑/升府）
-            if (!frontlineUnderGarrisoned || IsFundAbundant)
+            // 先检查已有增筑设施是否可升级（常规行政升级如治所→郡府在完成经济基础后即可推进；大型增筑还需满足军事基础与势力级统筹门禁）
+            if (hasEconBase && (!frontlineUnderGarrisoned || IsFundAbundant))
             {
                 foreach (var facility in StaticMethods.GetRandomList(Facilities))
                 {
                     var nextLevel = facility.NextLevel;
                     if (nextLevel == null || !nextLevel.IsExtension || !nextLevel.CanUpgrade(this, facility)) continue;
+                    if (!hasMilBase && !nextLevel.IsNonMajorAdminExtension) continue;
 
                     int extraSpace = GetUpgradeExtraSpace(facility, nextLevel);
                     if (extraSpace > FacilityPositionLeft) continue;
@@ -1570,7 +1790,20 @@ namespace GameObjects
                     var days = Math.Max(1, GetFacilityDays(nextLevel));
                     int reserve = GetAIFacilityFundReserve(nextLevel);
 
-                    if (Fund - fundCost >= reserve)
+                    if (nextLevel.IsMajorFacility)
+                    {
+                        if (CanAIBuildMajorFacility(nextLevel, fundCost, baseReserve)
+                            && Fund - fundCost >= reserve
+                            && factionTechPoint >= pointCost)
+                        {
+                            BelongedFaction.DepositTechniquePointForFacility(pointCost);
+                            BeginToUpgradeFacility(facility, nextLevel);
+                            return true;
+                        }
+                        continue;
+                    }
+
+                    if (Fund - fundCost >= reserve && factionTechPoint >= pointCost)
                     {
                         BelongedFaction.DepositTechniquePointForFacility(pointCost);
                         BeginToUpgradeFacility(facility, nextLevel);
@@ -1578,7 +1811,7 @@ namespace GameObjects
                     }
                     else if (!frontlineUnderGarrisoned && ExpectedFund != 0 && (fundCost - (Fund - reserve)) / ExpectedFund + 1 <= days / 15)
                     {
-                        if (GameObject.GetChance(33) && ((BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility) < pointCost))
+                        if (GameObject.GetChance(33) && (factionTechPoint < pointCost))
                         {
                             BelongedFaction.SaveTechniquePointForFacility(pointCost / days);
                         }
@@ -1597,7 +1830,8 @@ namespace GameObjects
 
                 if (facilityLevel == null || !facilityLevel.IsExtension || !facilityLevel.CanBuild(this, isUpgrade: false)) continue;
 
-                bool isBasicOffice = facilityLevel.KindId == 0 && facilityLevel.Level == 1;
+                bool isBasicOffice = facilityLevel.IsBasicOffice;
+                if (!isBasicOffice && (!hasEconBase || !hasMilBase)) continue;
                 if (frontlineUnderGarrisoned && !isBasicOffice && !IsFundAbundant) continue;
 
                 if (facilityLevel.PositionOccupied > FacilityPositionLeft) continue;
@@ -1607,7 +1841,20 @@ namespace GameObjects
                 var days = Math.Max(1, GetFacilityDays(facilityLevel));
                 int reserve = GetAIFacilityFundReserve(facilityLevel);
 
-                if (Fund - fundCost >= reserve)
+                if (facilityLevel.IsMajorFacility)
+                {
+                    if (CanAIBuildMajorFacility(facilityLevel, fundCost, baseReserve)
+                        && Fund - fundCost >= reserve
+                        && factionTechPoint >= pointCost)
+                    {
+                        BelongedFaction.DepositTechniquePointForFacility(pointCost);
+                        BeginToBuildAFacility(facilityLevel);
+                        return true;
+                    }
+                    continue;
+                }
+
+                if (Fund - fundCost >= reserve && factionTechPoint >= pointCost)
                 {
                     BelongedFaction.DepositTechniquePointForFacility(pointCost);
                     BeginToBuildAFacility(facilityLevel);
@@ -1615,7 +1862,7 @@ namespace GameObjects
                 }
                 else if ((!frontlineUnderGarrisoned || isBasicOffice) && ExpectedFund != 0 && (fundCost - (Fund - reserve)) / ExpectedFund + 1 <= days / 15)
                 {
-                    if (GameObject.GetChance(33) && ((BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility) < pointCost))
+                    if (GameObject.GetChance(33) && (factionTechPoint < pointCost))
                     {
                         BelongedFaction.SaveTechniquePointForFacility(pointCost / days);
                     }
@@ -1634,7 +1881,7 @@ namespace GameObjects
             {
                 if (PlanFacilityKind != null && BelongedFaction != null)
                 {
-                    bool isBasicOffice = PlanFacilityKind.KindId == 0 && PlanFacilityKind.Level == 1;
+                    bool isBasicOffice = PlanFacilityKind.IsBasicOffice;
                     Facility existingPlanTarget = PlanUpgradeFacilityId >= 0
                         ? Facilities.FirstOrDefault(x => x.ID == PlanUpgradeFacilityId)
                         : null;
@@ -1642,11 +1889,24 @@ namespace GameObjects
                         ? Math.Max(0, PlanFacilityKind.MaintenanceCost - existingPlanTarget.MaintenanceCost)
                         : PlanFacilityKind.MaintenanceCost;
 
-                    if (!PlanFacilityKind.IsEconomic && !isBasicOffice
+                    // 清理不合时宜的旧规划（特别是读档遗留的大型设施规划，绝不允许其跨月锁钱或拖垮势力）
+                    if (PlanFacilityKind.IsMajorFacility)
+                    {
+                        int planFundCost = GetFacilityFundCost(PlanFacilityKind);
+                        int planPointCost = GetFacilityPointCost(PlanFacilityKind);
+                        int planReserve = GetAIFacilityFundReserve(PlanFacilityKind);
+                        int factionTechPoint = BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility;
+                        if (!CanAIBuildMajorFacility(PlanFacilityKind, planFundCost, Math.Max(0, EnoughFund))
+                            || Fund - planFundCost < planReserve
+                            || factionTechPoint < planPointCost)
+                        {
+                            ClearPlanFacility();
+                        }
+                    }
+                    else if (!PlanFacilityKind.IsEconomic && !isBasicOffice
                         && (IsFrontlineUnderGarrisoned() || !CanAffordNonEconomicFacilityMaintenance(planDeltaMaint)))
                     {
-                        PlanFacilityKind = null;
-                        PlanUpgradeFacilityId = -1;
+                        ClearPlanFacility();
                     }
                 }
 
@@ -1672,8 +1932,7 @@ namespace GameObjects
                             {
                                 BelongedFaction.DepositTechniquePointForFacility(pointCost);
                                 BeginToUpgradeFacility(planTarget, PlanFacilityKind);
-                                PlanFacilityKind = null;
-                                PlanUpgradeFacilityId = -1;
+                                ClearPlanFacility();
                             }
                             else if (GameObject.GetChance(33) && factionTechiquePoint < pointCost)
                             {
@@ -1682,8 +1941,7 @@ namespace GameObjects
                         }
                         else
                         {
-                            PlanFacilityKind = null;
-                            PlanUpgradeFacilityId = -1;
+                            ClearPlanFacility();
                         }
                     }
                     else
@@ -1695,8 +1953,7 @@ namespace GameObjects
                             {
                                 BelongedFaction.DepositTechniquePointForFacility(pointCost);
                                 BeginToBuildAFacility(PlanFacilityKind);
-                                PlanFacilityKind = null;
-                                PlanUpgradeFacilityId = -1;
+                                ClearPlanFacility();
                             }
                             else if (GameObject.GetChance(33) && factionTechiquePoint < pointCost)
                             {
@@ -1705,14 +1962,17 @@ namespace GameObjects
                         }
                         else
                         {
-                            PlanFacilityKind = null;
-                            PlanUpgradeFacilityId = -1;
+                            ClearPlanFacility();
                         }
                     }
                 }
                 else
                 {
-                    if (AIExtension()) return;
+                    int snapExpectedNetFund = ExpectedNetFund;
+                    bool snapIsFoodIncomeEnough = IsFoodIncomeEnough;
+                    EvaluateAIFacilityBuildStages(snapExpectedNetFund >= 0, snapIsFoodIncomeEnough, out bool hasEconBase, out bool hasMilBase);
+
+                    if (AIExtension(hasEconBase, hasMilBase)) return;
 
                     // 拆除无用设施
                     if (BelongedSection != null && BelongedSection.AIDetail != null && BelongedSection.AIDetail.AllowFacilityRemoval)
@@ -1798,124 +2058,108 @@ namespace GameObjects
                     int snapMaintCost = FacilityMaintenanceCost;
                     int snapExpectedFund = ExpectedFund;
                     int snapExpectedFundNoAI = ExpectedFundWithoutAIBonus;
-                    int snapExpectedNetFund = ExpectedNetFund;
-                    int snapBaseFundReserve = Math.Max(0, EnoughFund - (PlanFacilityKind?.FundCost ?? 0));
+                    snapExpectedNetFund = ExpectedNetFund;
+                    int snapBaseFundReserve = Math.Max(0, EnoughFund);
+                    int snapFactionTechPoint = BelongedFaction != null
+                        ? BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility
+                        : 0;
                     bool snapIsFundAbundant = IsFundAbundant;
                     bool snapIsFundIncomeEnough = IsFundIncomeEnough;
-                    bool snapIsFoodIncomeEnough = IsFoodIncomeEnough;
+                    snapIsFoodIncomeEnough = IsFoodIncomeEnough;
                     bool snapFrontlineUnderGarrisoned = IsFrontlineUnderGarrisoned();
                     bool snapFrontOrHostile = FrontLine || HostileLine;
                     bool snapIsActiveFront = IsActiveFrontLine || HasHostileTroopsInView();
                     bool snapIsSafeRear = !snapIsActiveFront && !PotentialFrontLine;
                     bool snapIsRecruitHub = IsBigRecruitmentHub;
                     bool snapIsLv2Dev = IsCandidateForLv2Development();
+                    bool snapIsCoreOrKeyCity = snapIsActiveFront || IsRegionCore || IsStrategicCenter || IsStateAdmin || this == BelongedFaction?.Capital;
+                    bool snapHasCashSurplus = snapIsFundAbundant || (Fund - snapBaseFundReserve >= 18000 && snapExpectedNetFund > 1500);
                     int snapPositionLeft = FacilityPositionLeft;
                     int snapMaxFacilityPosition = -1;
                     List<(Facility Facility, float Value, bool IsEconomic, int KindCount)> snapRemovable = null;
+                    EvaluateAIFacilityBuildStages(snapExpectedNetFund >= 0, snapIsFoodIncomeEnough, out hasEconBase, out hasMilBase);
 
-                    // 按城池定位（前线要塞 / 大城募兵枢纽 / 后方发育城）区分设施权重
+                    var facCfg = FactionScaleHelper.FacilityAI;
+
+                    // 按城池定位（前线要塞 / 大城募兵枢纽 / 后方发育城）区分设施权重（全部走配置表驱动）
                     float GetRoleMultiplierSnapshot(FacilityKindLevel level)
                     {
                         if (level == null) return 1f;
-                        bool hasEconOrGrowth = level.IsEconomic;
-                        bool hasRecruitOrTrain = false;
-                        bool hasFrontlineCombatBuff = false;
-                        bool hasFrontlineDefense = false;
-
-                        for (int idx = 0; idx < level.Influences.Count; idx++)
-                        {
-                            int kindId = level.Influences[idx].Kind.ID;
-                            switch (kindId)
-                            {
-                                case 1000:
-                                case 1001:
-                                case 1002:
-                                case 1004:
-                                case 1005:
-                                case 1020:
-                                case 1050:
-                                case 3040:
-                                case 3220:
-                                case 3230:
-                                case 3240:
-                                case 3260:
-                                case 3310:
-                                case 6400:
-                                case 6440:
-                                case 6600:
-                                case 6610:
-                                case 6620:
-                                case 6630:
-                                    hasEconOrGrowth = true;
-                                    break;
-                                case 1100:
-                                case 1120:
-                                case 3100:
-                                case 3110:
-                                case 3120:
-                                case 3270:
-                                case 6460:
-                                case 6480:
-                                case 6490:
-                                case 6495:
-                                    hasRecruitOrTrain = true;
-                                    break;
-                                case 1200:
-                                case 1300:
-                                    hasFrontlineCombatBuff = true;
-                                    break;
-                                case 1003:
-                                case 3050:
-                                case 3060:
-                                case 3080:
-                                case 3130:
-                                case 3140:
-                                case 3250:
-                                case 6410:
-                                case 6470:
-                                    hasFrontlineDefense = true;
-                                    break;
-                            }
-                        }
+                        bool isCoreEcon = level.IsCoreEconBundle;
+                        bool isDurabilityRepair = level.IsDurabilityRepairFacility;
+                        bool isCityWall = level.IsCityWallFacility && !level.IsMajorFacility;
+                        bool hasEconOrGrowth = level.IsEconomic || isCoreEcon || level.HasAnyInfluenceKind(facCfg.EconOrGrowthInfluenceIds);
+                        bool hasRecruitOrTrain = level.HasAnyInfluenceKind(facCfg.RecruitOrTrainInfluenceIds);
+                        bool hasFrontlineCombatBuff = level.HasAnyInfluenceKind(facCfg.FrontlineCombatBuffInfluenceIds);
+                        bool hasFrontlineDefense = level.HasAnyInfluenceKind(facCfg.FrontlineDefenseInfluenceIds);
 
                         float mult = 1f;
+                        if (isCoreEcon)
+                        {
+                            mult *= facCfg.CoreEconBundleBoost;
+                        }
+
                         if (snapIsActiveFront)
                         {
-                            if (hasFrontlineCombatBuff) mult *= 1.35f;
-                            else if (hasFrontlineDefense) mult *= 1.30f;
-                            else if (hasRecruitOrTrain) mult *= 1.15f;
+                            if (hasFrontlineCombatBuff) mult *= facCfg.ActiveFrontCombatBuffMult;
+                            else if (hasFrontlineDefense) mult *= facCfg.ActiveFrontDefenseMult;
+                            else if (hasRecruitOrTrain) mult *= facCfg.ActiveFrontRecruitMult;
                         }
                         else if (snapIsRecruitHub)
                         {
-                            if (hasRecruitOrTrain) mult *= 1.35f;
-                            if (hasEconOrGrowth) mult *= 1.20f;
-                            if (snapIsSafeRear && (hasFrontlineDefense || hasFrontlineCombatBuff) && !hasEconOrGrowth && !hasRecruitOrTrain)
+                            if (hasRecruitOrTrain) mult *= facCfg.RecruitHubRecruitMult;
+                            if (hasEconOrGrowth) mult *= facCfg.RecruitHubEconMult;
+                            if (snapIsSafeRear && (hasFrontlineDefense || hasFrontlineCombatBuff) && !hasEconOrGrowth && !hasRecruitOrTrain && !isDurabilityRepair && !isCityWall)
                             {
-                                mult *= 0.65f;
+                                mult *= facCfg.SafeRearDefensePenaltyMult;
                             }
                         }
                         else if (snapIsSafeRear)
                         {
-                            if (hasEconOrGrowth) mult *= snapIsLv2Dev ? 1.35f : 1.25f;
-                            else if (hasRecruitOrTrain) mult *= 1.10f;
-                            if ((hasFrontlineDefense || hasFrontlineCombatBuff) && !hasEconOrGrowth && !hasRecruitOrTrain)
+                            if (hasEconOrGrowth) mult *= snapIsLv2Dev ? facCfg.SafeRearLv2DevEconMult : facCfg.SafeRearEconMult;
+                            else if (hasRecruitOrTrain) mult *= facCfg.SafeRearRecruitMult;
+                            if ((hasFrontlineDefense || hasFrontlineCombatBuff) && !hasEconOrGrowth && !hasRecruitOrTrain && !isDurabilityRepair && !isCityWall)
                             {
-                                mult *= 0.65f;
+                                mult *= facCfg.SafeRearDefensePenaltyMult;
                             }
                         }
                         else
                         {
-                            if (hasEconOrGrowth) mult *= snapIsLv2Dev ? 1.20f : 1.10f;
-                            if (hasRecruitOrTrain || hasFrontlineCombatBuff) mult *= 1.15f;
+                            if (hasEconOrGrowth) mult *= snapIsLv2Dev ? facCfg.DefaultLv2DevEconMult : facCfg.DefaultEconMult;
+                            if (hasRecruitOrTrain || hasFrontlineCombatBuff) mult *= facCfg.DefaultMilitaryMult;
                         }
 
-                        // 叠加城池特质专精导向：粮仓重镇优先粮农、商贸重镇优先商业、军工重镇优先军营校场
-                        if (HasAgriSpecialty && (level.IsFoodProducing || level.HasInfluenceKind(3400))) mult *= 1.25f;
-                        if (HasCommerceSpecialty && level.IsProfitable) mult *= 1.25f;
-                        if (HasMilitarySpecialty && (hasRecruitOrTrain || hasFrontlineCombatBuff)) mult *= 1.20f;
+                        // 资金盈余时，优先补建修复耐久/兴建提速类（如郡司空）及核心城池/前线零维护城墙（如土城）
+                        if (hasEconBase && snapHasCashSurplus)
+                        {
+                            if (isDurabilityRepair)
+                            {
+                                mult *= facCfg.SurplusDurabilityRepairBoost;
+                            }
+                            if (isCityWall && snapIsCoreOrKeyCity)
+                            {
+                                mult *= facCfg.CoreCityWallSurplusBoost;
+                            }
+                        }
+                        else if (!snapHasCashSurplus && isCityWall && !snapIsActiveFront)
+                        {
+                            mult *= 0.65f;
+                        }
 
-                        if (mult < 0.65f) mult = 0.65f;
-                        else if (mult > 1.65f) mult = 1.65f;
+                        // 后方城池压制高维护费、非经济、非募兵、非城防/耐久的杂项设施（如酒馆/郡狱/鼓楼）
+                        if (snapIsSafeRear && !isCoreEcon && !hasRecruitOrTrain && !isDurabilityRepair && !isCityWall && level.MaintenanceCost > 0)
+                        {
+                            mult *= facCfg.RearLowValueFacilityPenalty;
+                        }
+
+                        // 叠加城池特质专精导向与配置表按 KindId 自定义权重倍率
+                        if (HasAgriSpecialty && (level.IsFoodProducing || level.HasAnyInfluenceKind(facCfg.EconomySupportInfluenceIds))) mult *= facCfg.AgriSpecialtyMult;
+                        if (HasCommerceSpecialty && level.IsProfitable) mult *= facCfg.CommerceSpecialtyMult;
+                        if (HasMilitarySpecialty && (hasRecruitOrTrain || hasFrontlineCombatBuff)) mult *= facCfg.MilitarySpecialtyMult;
+                        mult *= level.ConfiguredWeightMultiplier;
+
+                        if (mult < facCfg.RoleMultiplierMin) mult = facCfg.RoleMultiplierMin;
+                        else if (mult > facCfg.RoleMultiplierMax) mult = facCfg.RoleMultiplierMax;
                         return mult;
                     }
 
@@ -1935,7 +2179,7 @@ namespace GameObjects
 
                     int GetReserveSnapshot(FacilityKindLevel candidateLevel)
                     {
-                        if (candidateLevel != null && candidateLevel.KindId == 0 && candidateLevel.Level == 1)
+                        if (candidateLevel != null && candidateLevel.IsBasicOffice)
                         {
                             return Math.Min(snapBaseFundReserve, 1500);
                         }
@@ -1946,16 +2190,51 @@ namespace GameObjects
                             if (snapFrontlineUnderGarrisoned) reserve += 10000;
                             else if (snapFrontOrHostile) reserve += 3500;
                         }
+                        if (BelongedFaction != null
+                            && BelongedFaction.PlanExpandArchitecture == this
+                            && CanExpandExceptFund())
+                        {
+                            reserve += ExpandFund();
+                        }
                         return reserve;
                     }
 
                     void EvaluateCandidate(FacilityKindLevel candidateLevel, Facility upgradeTarget)
                     {
+                        var buildStage = candidateLevel.AIBuildStage;
+                        bool isBasicOffice = candidateLevel.IsBasicOffice;
+                        bool isEconomic = candidateLevel.IsEconomic || candidateLevel.IsCoreEconBundle;
+
+                        // 三阶段建设顺序：1. 先出钱粮 -> 2. 后出兵/城防 -> 3. 再搞进阶功能与大型设施
+                        if (buildStage == FacilityBuildStage.Major)
+                        {
+                            if (!hasEconBase || !hasMilBase) return;
+                        }
+                        else if (!hasEconBase)
+                        {
+                            bool emergencyAllowed = (snapIsActiveFront || RecentlyAttacked > 0 || snapFrontlineUnderGarrisoned)
+                                && candidateLevel.IsEmergencyDefenseOrBarracks;
+                            if (buildStage != FacilityBuildStage.Root
+                                && buildStage != FacilityBuildStage.Economy
+                                && !emergencyAllowed)
+                            {
+                                return;
+                            }
+                        }
+                        else if (!hasMilBase)
+                        {
+                            if (buildStage != FacilityBuildStage.Root
+                                && buildStage != FacilityBuildStage.Economy
+                                && buildStage != FacilityBuildStage.MilitaryDefense)
+                            {
+                                return;
+                            }
+                        }
+
                         int deltaMaintenance = upgradeTarget != null
                             ? Math.Max(0, candidateLevel.MaintenanceCost - upgradeTarget.MaintenanceCost)
                             : candidateLevel.MaintenanceCost;
 
-                        bool isEconomic = candidateLevel.IsEconomic;
                         if (!isEconomic)
                         {
                             if (!CanAffordNonEconSnapshot(deltaMaintenance)) return;
@@ -1965,7 +2244,6 @@ namespace GameObjects
                             return;
                         }
 
-                        bool isBasicOffice = candidateLevel.KindId == 0 && candidateLevel.Level == 1;
                         if (snapFrontlineUnderGarrisoned && !isEconomic && !isBasicOffice)
                         {
                             if (!snapIsFundIncomeEnough || !snapIsFoodIncomeEnough) return;
@@ -1975,7 +2253,30 @@ namespace GameObjects
 
                         int fundCost = GetFacilityFundCost(candidateLevel);
                         int fundReserve = GetReserveSnapshot(candidateLevel);
-                        if (Fund - fundCost < fundReserve) return;
+                        int cashDeficit = Math.Max(0, fundCost - (Fund - fundReserve));
+                        int estWaitMonths = 0;
+
+                        if (candidateLevel.IsMajorFacility)
+                        {
+                            // 大型/奇观设施严禁跨月规划攒钱，必须现款与全势力统筹门禁同步满足
+                            if (cashDeficit > 0) return;
+                            if (snapFactionTechPoint < GetFacilityPointCost(candidateLevel)) return;
+                            if (!CanAIBuildMajorFacility(candidateLevel, fundCost, snapBaseFundReserve)) return;
+                        }
+                        else if (cashDeficit > 0)
+                        {
+                            // 非大型设施（如二级市集/良田/军营/城墙）允许短期跨月规划攒钱，避免中等造价升级永远卡死
+                            if (!isEconomic && !isBasicOffice && snapFrontlineUnderGarrisoned) return;
+                            if (snapExpectedNetFund <= 0) return;
+
+                            int maxWaitMonths = buildStage <= FacilityBuildStage.MilitaryDefense
+                                ? facCfg.MaxPlanWaitMonthsEconMil
+                                : facCfg.MaxPlanWaitMonthsAdvanced;
+                            int monthlySave = Math.Max(snapExpectedNetFund, snapExpectedFund / 2);
+                            if (monthlySave <= 0) return;
+                            estWaitMonths = (cashDeficit + monthlySave - 1) / monthlySave;
+                            if (estWaitMonths > maxWaitMonths) return;
+                        }
 
                         float value = candidateLevel.AiValue(this, forExisting: upgradeTarget != null);
                         foreach (var (condition, weight) in candidateLevel.AIBuildConditionWeight)
@@ -1986,6 +2287,12 @@ namespace GameObjects
                             }
                         }
                         value *= GetRoleMultiplierSnapshot(candidateLevel);
+
+                        // 经济成型后、核心军事设施尚未补齐前，提高核心军营/兵种营/城防权重，快速完成“后出兵”阶段
+                        if (hasEconBase && !hasMilBase && candidateLevel.IsCoreMilitaryAnchor)
+                        {
+                            value *= facCfg.CoreMilitaryAnchorStage2Boost;
+                        }
 
                         int neededSpace = upgradeTarget != null
                             ? GetUpgradeExtraSpace(upgradeTarget, candidateLevel)
@@ -2008,6 +2315,17 @@ namespace GameObjects
                             if (value <= existingVal) return;
                             float gain = value - Math.Max(0f, existingVal) * 0.55f;
                             value = neededSpace == 0 ? gain * 1.15f : gain;
+
+                            // 鼓励 AI 像玩家一样优先把草市→市集(Lv2)、农田→良田(Lv2)、渔港→商港升级起来做强造血引擎
+                            if (isEconomic && !candidateLevel.IsMajorFacility)
+                            {
+                                value *= facCfg.EconomicUpgradePriorityBoost;
+                            }
+                        }
+
+                        if (estWaitMonths > 0)
+                        {
+                            value /= (1.0f + 0.12f * estWaitMonths);
                         }
 
                         if (snapFrontlineUnderGarrisoned && !isEconomic && !isBasicOffice)
@@ -2017,8 +2335,8 @@ namespace GameObjects
 
                         if (value <= 0) return;
 
-                        int fundMonthToWait = (fundCost - (Fund - fundReserve)) / snapExpectedFund + 1;
-                        if (!(value > maxValue && GameObject.GetChance((int)(100 - fundMonthToWait * Session.Parameters.AIFacilityFundMonthWaitParam))))
+                        int fundMonthToWait = estWaitMonths;
+                        if (!(value > maxValue && GameObject.GetChance(Math.Clamp((int)(100 - fundMonthToWait * Session.Parameters.AIFacilityFundMonthWaitParam), 15, 100))))
                         {
                             return;
                         }
@@ -2119,20 +2437,21 @@ namespace GameObjects
 
                     if (toBuild != null)
                     {
-                        // 替换更好的设施
-                        DemolishFacility(realToDestroy);
-
+                        var toBuildFundCost = GetFacilityFundCost(toBuild);
+                        var toBuildPointCost = GetFacilityPointCost(toBuild);
+                        int toBuildFundReserve = GetAIFacilityFundReserve(toBuild);
                         int neededSpace = toUpgrade != null
                             ? GetUpgradeExtraSpace(toUpgrade, toBuild)
                             : toBuild.PositionOccupied;
+                        bool canStartNow = BelongedFaction != null
+                            && Fund - toBuildFundCost >= toBuildFundReserve
+                            && BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility >= toBuildPointCost;
 
-                        if (neededSpace <= FacilityPositionLeft)
+                        if (canStartNow)
                         {
-                            var toBuildFundCost = GetFacilityFundCost(toBuild);
-                            var toBuildPointCost = GetFacilityPointCost(toBuild);
-                            int toBuildFundReserve = GetAIFacilityFundReserve(toBuild);
-                            //actually build/upgrade it, or put to plan if fund is not enough
-                            if (BelongedFaction != null && Fund - toBuildFundCost >= toBuildFundReserve && BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility >= toBuildPointCost)
+                            // 确认现款与技巧都已足够真正动工，再拆除旧设施腾空间
+                            DemolishFacility(realToDestroy);
+                            if (neededSpace <= FacilityPositionLeft)
                             {
                                 BelongedFaction.DepositTechniquePointForFacility(toBuildPointCost);
                                 if (toUpgrade != null)
@@ -2144,15 +2463,15 @@ namespace GameObjects
                                     BeginToBuildAFacility(toBuild);
                                 }
                             }
-                            else
+                        }
+                        else if (!toBuild.IsMajorFacility && realToDestroy.Count == 0 && neededSpace <= FacilityPositionLeft)
+                        {
+                            PlanFacilityKind = toBuild;
+                            PlanUpgradeFacilityId = toUpgrade?.ID ?? -1;
+                            var planDays = Math.Max(1, GetFacilityDays(PlanFacilityKind));
+                            if (BelongedFaction != null && GameObject.GetChance(33) && BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility < toBuildPointCost)
                             {
-                                PlanFacilityKind = toBuild;
-                                PlanUpgradeFacilityId = toUpgrade?.ID ?? -1;
-                                var planDays = Math.Max(1, GetFacilityDays(PlanFacilityKind));
-                                if (BelongedFaction != null && GameObject.GetChance(33) && BelongedFaction.TechniquePoint + BelongedFaction.TechniquePointForFacility < toBuildPointCost)
-                                {
-                                    BelongedFaction.SaveTechniquePointForFacility(toBuildPointCost / planDays);
-                                }
+                                BelongedFaction.SaveTechniquePointForFacility(toBuildPointCost / planDays);
                             }
                         }
                     }
@@ -2609,6 +2928,11 @@ namespace GameObjects
 
         public int CallMilitary(Architecture src, int scale, int srcKeepScale, bool urgent)
         {
+            return CallMilitary(src, scale, srcKeepScale, urgent, false);
+        }
+
+        public int CallMilitary(Architecture src, int scale, int srcKeepScale, bool urgent, bool urgentFrontlineReinforce)
+        {
             if (src == null || src == this || scale <= 0 || src.MilitaryCount == 0 || src.IsSurrounded() || this.IsSurrounded())
             {
                 return 0;
@@ -2616,6 +2940,9 @@ namespace GameObjects
 
             var candidates = new List<Military>();
             bool srcIsActiveFront = src.IsActiveFrontLine || src.HasHostileTroopsInView();
+            bool srcIsSecondary = BelongedFaction != null && BelongedFaction.IsSecondaryFrontline(src);
+            bool srcIsSafeRear = !srcIsActiveFront && !src.PotentialFrontLine && !src.FrontLine;
+            var milCfg = FactionScaleHelper.MilitaryAI;
             var mayors = BelongedFaction?.GetMayors();
 
             foreach (var military in src.Militaries)
@@ -2623,6 +2950,36 @@ namespace GameObjects
                 if (military == null || military.IsTransport) continue;
                 if (military.Scales < military.MaxScale && IsTroopExceedsLimit) continue;
                 if (!src.CanTransferMilitaryTo(military, this, urgent)) continue;
+
+                // 非城下急救（!urgent）时，后方城池优先把编队补充到满编/近满编再往前线输送；
+                // 但若目标城是直面主敌/玩家且严重缺兵的重压前线（urgentFrontlineReinforce），允许将门槛下调至 UrgentFrontlineMinTransferFillRate 先驰援（仍优先挑满编高的整编）
+                if (!urgent && (!srcIsActiveFront || srcIsSecondary) && military.Kind != null && military.Kind.MaxScale > 0)
+                {
+                    float fillRate = (float)military.Quantity / military.Kind.MaxScale;
+                    bool srcCanFillFurther = src._architectureKind.HasPopulation
+                        && military.Quantity < military.Kind.MaxScale
+                        && src.MilitaryPopulation >= military.Kind.MinScale
+                        && src.Population > src.RecruitmentPopulationBoundary
+                        && src.EffectiveMilitaryPersonCount > 0;
+
+                    if (urgentFrontlineReinforce)
+                    {
+                        float minUrgentFill = Math.Min(milCfg.UrgentFrontlineMinTransferFillRate, milCfg.RearMinTransferFillRate);
+                        if (srcCanFillFurther && fillRate < minUrgentFill) continue;
+                        if (!srcCanFillFurther && fillRate < milCfg.MinNormalTransferFillRate && military.Scales < 15) continue;
+                    }
+                    else if (srcCanFillFurther)
+                    {
+                        float requiredFill = srcIsSafeRear
+                            ? milCfg.SafeRearMinTransferFillRate
+                            : milCfg.RearMinTransferFillRate;
+                        if (fillRate < requiredFill) continue;
+                    }
+                    else if (fillRate < milCfg.MinNormalTransferFillRate && military.Scales < 20)
+                    {
+                        continue;
+                    }
+                }
 
                 if (military.FollowedLeader != null)
                 {
@@ -2639,9 +2996,15 @@ namespace GameObjects
                 return 0;
             }
 
-            // 优先调拨整编主力（规模大、战力强），避免只运碎兵而把满编大队卡在后方
+            // 优先调拨满编率高、规模大、阶位强的主力整编，避免把残编先运出去
             candidates.Sort((a, b) =>
             {
+                float fillA = a.Kind != null && a.Kind.MaxScale > 0 ? (float)a.Quantity / a.Kind.MaxScale : 0f;
+                float fillB = b.Kind != null && b.Kind.MaxScale > 0 ? (float)b.Quantity / b.Kind.MaxScale : 0f;
+                bool fullA = fillA >= 0.85f;
+                bool fullB = fillB >= 0.85f;
+                int fullCmp = fullB.CompareTo(fullA);
+                if (fullCmp != 0) return fullCmp;
                 int cmp = b.Scales.CompareTo(a.Scales);
                 if (cmp != 0) return cmp;
                 return b.FightingForce.CompareTo(a.FightingForce);
@@ -2655,10 +3018,10 @@ namespace GameObjects
                 int mScale = military.Scales;
                 if (mScale <= 0) continue;
 
-                // 保证来源城不会因调兵跌破底线；后方/潜在前线只要当前高于留守线，允许整支满编调出
+                // 保证来源城不会因调兵跌破底线；后方/潜在前线/次要战区只要当前高于留守线，允许整支主力编队调出
                 if (srcKeepScale > 0 && remainingSrcScale - mScale < srcKeepScale)
                 {
-                    if (srcIsActiveFront)
+                    if (srcIsActiveFront && !srcIsSecondary)
                     {
                         continue;
                     }
@@ -2760,6 +3123,10 @@ namespace GameObjects
             bool destUrgent = this.HasHostileTroopsInView() || this.RecentlyAttacked > 0;
             bool destNeedsCombat = this.IsActiveFrontLine || destUrgent;
             bool srcIsActiveFront = src.IsActiveFrontLine || src.HasHostileTroopsInView() || src.RecentlyAttacked > 0;
+            bool srcIsPriorityFront = BelongedFaction != null && BelongedFaction.IsPriorityFrontline(src);
+            bool destIsPriorityFront = BelongedFaction != null && BelongedFaction.IsPriorityFrontline(this);
+            bool srcIsSecondaryFront = BelongedFaction != null && BelongedFaction.IsSecondaryFrontline(src);
+            var theaterCfg = FactionScaleHelper.TheaterAI;
             var protectedOfficers = BelongedFaction?.GetProtectedCityOfficers();
 
             int GetOfficePriority(Person x)
@@ -2812,27 +3179,34 @@ namespace GameObjects
                     continue;
                 }
 
-                // 不从活跃前线把高统武主力将领调回后方
+                // 不从活跃前线把高统武主力将领调回后方；也不允许次要战区把主敌/玩家重战区的一线猛将反向抽走
                 if (!destNeedsCombat && srcIsActiveFront && (p.Command >= 70 || p.Strength >= 70 || p.FightingForce >= 30000))
                 {
                     continue;
                 }
+                if (theaterCfg.ProtectMajorFrontlineStars && srcIsPriorityFront && !destIsPriorityFront
+                    && BelongedFaction != null && BelongedFaction.IsTopCombatOrStrategistStar(p))
+                {
+                    continue;
+                }
 
-                // 保护在任主官：非前线绝不挖走；活跃前线之间不拆东墙补西墙；
-                // 仅在后方主官确属一线强将、任期达标（或前线兵临城下急缺战将）且来源大城尚有替补时，才允许破例调往前线
+                // 保护在任主官：非前线绝不挖走；主战区之间不拆东墙补西墙；
+                // 后方或次要战区的一线名将任期达标且留有替补时，允许抽调支援主敌/玩家重战区
+                bool allowOfficerFromSrc = !srcIsActiveFront || (srcIsSecondaryFront && destIsPriorityFront);
                 if (p == src.Mayor)
                 {
-                    if (!destNeedsCombat || srcIsActiveFront || !IsFrontlineCombatOrStrategist(p))
+                    if (!destNeedsCombat || !allowOfficerFromSrc || !IsFrontlineCombatOrStrategist(p))
                     {
                         continue;
                     }
 
                     bool urgentRescue = destUrgent
-                        && (this.PersonCount + this.MovingPersonCount < 4)
+                        && (this.EffectiveMilitaryPersonCount < 4)
                         && (src.MayorOnDutyDays >= 60 || !src.RequiresGovernor);
+                    int reqDays = srcIsSecondaryFront ? Math.Max(30, theaterCfg.SecondaryOfficerSwapMinTenureDays) : mayorMinTransferDays;
                     bool regularFrontlineTransfer = src.RequiresGovernor
-                        ? (src.MayorOnDutyDays >= mayorMinTransferDays && src.GetPersonsExcludeNvGuan().Count >= 3)
-                        : (src.MayorOnDutyDays >= 90);
+                        ? (src.MayorOnDutyDays >= reqDays && src.GetPersonsExcludeNvGuan().Count >= (srcIsSecondaryFront ? 2 : 3))
+                        : (src.MayorOnDutyDays >= Math.Min(90, reqDays));
 
                     if (!urgentRescue && !regularFrontlineTransfer)
                     {
@@ -2841,12 +3215,13 @@ namespace GameObjects
                 }
                 else if (p == src.CivilDeputy || p == src.MilitaryDeputy)
                 {
-                    if (!destNeedsCombat || srcIsActiveFront || !IsFrontlineCombatOrStrategist(p))
+                    if (!destNeedsCombat || !allowOfficerFromSrc || !IsFrontlineCombatOrStrategist(p))
                     {
                         continue;
                     }
                     int deputyDays = p == src.CivilDeputy ? src.CivilDeputyOnDutyDays : src.MilitaryDeputyOnDutyDays;
-                    if (!destUrgent && deputyDays < deputyMinTransferDays)
+                    int reqDays = srcIsSecondaryFront ? Math.Max(30, theaterCfg.SecondaryOfficerSwapMinTenureDays) : deputyMinTransferDays;
+                    if (!destUrgent && deputyDays < reqDays)
                     {
                         continue;
                     }
@@ -3080,7 +3455,41 @@ namespace GameObjects
                 && !mk.IsTransport
                 && mk.Type != MilitaryType.Navy
                 && mk.Type != MilitaryType.SiegeEquipment
-                && mk.Merit <= 20;
+                && mk.Merit < FactionScaleHelper.MilitaryAI.HighTierMeritThreshold;
+        }
+
+        /// <summary>
+        /// 检测本城是否已具备技术与条件解锁高阶/精锐陆战兵种，且现款或在 WaitForHighTierMaxMonths 月内即可买得起（避免后方抢建白板低阶兵）
+        /// </summary>
+        private bool HasUnlockableHighTierWaitCandidate()
+        {
+            if (BelongedFaction == null) return false;
+            var milCfg = FactionScaleHelper.MilitaryAI;
+            int maxBudget = Fund + (int)(Math.Max(0, ExpectedNetFund) * Math.Max(0f, milCfg.WaitForHighTierMaxMonths));
+
+            bool CheckKind(MilitaryKind mk)
+            {
+                if (mk == null || mk.IsShell || !IsKindLinkCompatible(mk)) return false;
+                if (mk.Type == MilitaryType.Navy || mk.Type == MilitaryType.SiegeEquipment) return false;
+                if (mk.Merit < milCfg.HighTierMeritThreshold) return false;
+                if (Technology < mk.CreateTechnology) return false;
+                if (mk.CreateBesideWater && !IsBesideWater) return false;
+                if (BelongedFaction.IsMilitaryKindOverLimit(mk.ID)) return false;
+                if (!mk.CheckConditions(this)) return false;
+
+                int cost = (int)(mk.CreateCost * mk.GetRateOfNewMilitary(this));
+                return cost > 0 && cost <= maxBudget;
+            }
+
+            foreach (var mk in privateMilitaryKinds.Values)
+            {
+                if (CheckKind(mk)) return true;
+            }
+            foreach (var mk in BelongedFaction.AvailableMilitaryKinds.Values)
+            {
+                if (CheckKind(mk)) return true;
+            }
+            return false;
         }
 
         private bool IsKindLinkCompatible(MilitaryKind mk)
@@ -3094,13 +3503,14 @@ namespace GameObjects
         private bool HasCreatableEliteMilitaryKind()
         {
             if (BelongedFaction == null) return false;
+            int highTierMin = FactionScaleHelper.MilitaryAI.HighTierMeritThreshold;
 
             foreach (var mk in privateMilitaryKinds.Values)
             {
                 if (IsKindLinkCompatible(mk)
                     && mk.Type != MilitaryType.Navy
                     && mk.Type != MilitaryType.SiegeEquipment
-                    && mk.Merit >= 50
+                    && mk.Merit >= highTierMin
                     && mk.CreateAvail(this))
                 {
                     return true;
@@ -3112,7 +3522,7 @@ namespace GameObjects
                 if (IsKindLinkCompatible(mk)
                     && mk.Type != MilitaryType.Navy
                     && mk.Type != MilitaryType.SiegeEquipment
-                    && mk.Merit >= 50
+                    && mk.Merit >= highTierMin
                     && mk.CreateAvail(this))
                 {
                     return true;
@@ -3164,14 +3574,28 @@ namespace GameObjects
                 }
             }
 
-            int maxRecommendedSquads = Math.Max(4, (int)(BelongedFaction.PersonCount * 1.2f));
+            float perOfficer = Math.Clamp(FactionScaleHelper.MilitaryAI.MaxFactionSquadsPerOfficer, 0.4f, 1.5f);
+            int maxRecommendedSquads = Math.Max(4, (int)(BelongedFaction.PersonCount * perOfficer));
             return factionCombatCount >= maxRecommendedSquads;
         }
 
         private bool ShouldRestrictBasicMilitaryCreation(bool recentlyAttacked, int unfullArmyCount, int unfullArmyCountThreshold = 1)
         {
-            if (recentlyAttacked || this.HasHostileTroopsInView() || this.EffectiveMilitaryCount == 0)
+            if (recentlyAttacked || this.HasHostileTroopsInView())
             {
+                return false;
+            }
+
+            var milCfg = FactionScaleHelper.MilitaryAI;
+            bool isSafeRear = !IsActiveFrontLine && !FrontLine && !HostileLine;
+
+            if (this.EffectiveMilitaryCount == 0)
+            {
+                // 和平后方城若已解锁高阶/精锐兵种且短期内买得起，禁止抢建白板低阶兵，改为攒一两月直接出高阶主力
+                if (isSafeRear && HasUnlockableHighTierWaitCandidate())
+                {
+                    return true;
+                }
                 return false;
             }
 
@@ -3180,16 +3604,13 @@ namespace GameObjects
                 return true;
             }
 
-            // 大型募兵枢纽或高威胁前线在兵役充足、人数足够且未达并行扩编上限时，允许并行建新编队
-            bool canParallelBuild = (IsBigRecruitmentHub || IsActiveFrontLine)
-                && MilitaryPopulation >= 15000
-                && PersonCount >= 3
-                && unfullArmyCount < unfullArmyCountThreshold;
-            if (canParallelBuild)
+            // 已具备可建/短期可建高阶兵种时，非危急状态下优先出高阶兵，不再无休止复制白板低阶队
+            if (HasUnlockableHighTierWaitCandidate() && !IsFrontlineUnderGarrisoned())
             {
-                return false;
+                return true;
             }
 
+            // 已有编队未达到推荐平均满编率前，先专心把现有部队补到满编，不再新开低阶残编
             int combatCount = 0;
             float totalFillRate = 0f;
             foreach (var military in Militaries)
@@ -3199,7 +3620,7 @@ namespace GameObjects
                 totalFillRate += (float)military.Quantity / military.Kind.MaxScale;
             }
 
-            if (combatCount > 0 && (unfullArmyCount >= 1 || (totalFillRate / combatCount) < 0.70f))
+            if (combatCount > 0 && (unfullArmyCount >= 1 || (totalFillRate / combatCount) < milCfg.RestrictBasicMinAvgFillRate))
             {
                 return true;
             }
@@ -3293,23 +3714,39 @@ namespace GameObjects
                 bool hasCreatableElite = HasCreatableEliteMilitaryKind();
                 bool factionHasActiveWar = BelongedFaction != null && BelongedFaction.HasActiveWarFrontline();
 
+                int effectiveMilPersons = this.EffectiveMilitaryPersonCount;
                 int unfullArmyCountThreshold;
                 if (this.IsFoodAbundant && this.IsFundAbundant)
                 {
                     unfullArmyCountThreshold = Math.Min((this.MilitaryPopulation) * (this.BelongedFaction.Leader.Ambition + 1) / Session.Parameters.AINewMilitaryPopulationThresholdDivide + 1,
-                        (this.PersonCount + this.MovingPersonCount) * (this.BelongedFaction.Leader.Ambition + 1) / Session.Parameters.AINewMilitaryPersonThresholdDivide + 1);
+                        effectiveMilPersons * (this.BelongedFaction.Leader.Ambition + 1) / Session.Parameters.AINewMilitaryPersonThresholdDivide + 1);
                 }
                 else
                 {
                     unfullArmyCountThreshold = 1;
                 }
 
-                // 战时大后方募兵基地与高威胁前线：只要粮钱够、兵役和武将够，允许并行扩编 2~3 支编队，避免永远被压死在 1 支
+                // 战时大后方募兵基地与高威胁前线：仅当全势力未超编且现有编队已接近满编（>=60%）时，才允许并行扩编第 2~3 支编队
+                float avgFillHere = 1f;
+                int combatHere = 0;
+                if (Militaries.Count > 0)
+                {
+                    float sumFill = 0f;
+                    foreach (var m in Militaries)
+                    {
+                        if (m == null || m.IsTransport || m.Kind == null || m.Kind.MaxScale <= 0) continue;
+                        combatHere++;
+                        sumFill += (float)m.Quantity / m.Kind.MaxScale;
+                    }
+                    if (combatHere > 0) avgFillHere = sumFill / combatHere;
+                }
+
                 bool highCapacityHub = (IsBigRecruitmentHub && factionHasActiveWar)
                     || (IsActiveFrontLine && ActiveMaxEnemyScale > ArmyScale);
-                if (highCapacityHub && IsFoodEnough && IsFundEnough && MilitaryPopulation >= 15000 && PersonCount >= 3)
+                if (highCapacityHub && !IsFactionOverMilitaryCap() && (combatHere == 0 || avgFillHere >= 0.60f)
+                    && IsFoodEnough && IsFundEnough && MilitaryPopulation >= 15000 && effectiveMilPersons >= 3)
                 {
-                    int parallelCap = Math.Min(3, Math.Max(2, Math.Min(MilitaryPopulation / 15000, PersonCount - 1)));
+                    int parallelCap = Math.Min(3, Math.Max(2, Math.Min(MilitaryPopulation / 15000, effectiveMilPersons - 1)));
                     unfullArmyCountThreshold = Math.Max(unfullArmyCountThreshold, parallelCap);
                 }
                 else if (!flag2 && !hasCreatableElite && unfullArmyCountThreshold > 1)
@@ -3317,7 +3754,8 @@ namespace GameObjects
                     unfullArmyCountThreshold = 1;
                 }
 
-                if (hasCreatableElite && unfullArmyCount >= unfullArmyCountThreshold && unfullArmyCount <= 2)
+                if (hasCreatableElite && !IsFactionOverMilitaryCap() && (combatHere == 0 || avgFillHere >= 0.60f)
+                    && unfullArmyCount >= unfullArmyCountThreshold && unfullArmyCount <= 1)
                 {
                     unfullArmyCountThreshold = unfullArmyCount + 1;
                 }
@@ -3523,8 +3961,15 @@ namespace GameObjects
                             knownArch.Sort((a, b) => a.PersonCount.CompareTo(b.PersonCount));
                         }
 
-                        if (HasPerson() 
-                            && GameObject.Random(Fund) >= GossipArchitectureFund 
+                        int tacticsReserve = EnoughFund + Math.Max(0, FactionScaleHelper.EconomyAI.TacticsMinSurplusBuffer);
+                        if (PlanFacilityKind != null && !PlanFacilityKind.IsMajorFacility)
+                        {
+                            tacticsReserve += Math.Min(GetFacilityFundCost(PlanFacilityKind), FactionScaleHelper.FacilityAI.NonMajorPlanFundReserveCap);
+                        }
+
+                        if (HasPerson()
+                            && Fund >= tacticsReserve + GossipArchitectureFund
+                            && GameObject.Random(Fund) >= GossipArchitectureFund
                             && GameObject.GetChance(50))
                         {
                             var list3 = new List<Architecture>();
@@ -3563,9 +4008,10 @@ namespace GameObjects
                             }
                         }
 
-                        if (HasPerson() 
-                            && GameObject.Random(Fund) >= ConvincePersonFund 
-                            && GameObject.GetChance(50) 
+                        if (HasPerson()
+                            && Fund >= tacticsReserve + ConvincePersonFund
+                            && GameObject.Random(Fund) >= ConvincePersonFund
+                            && GameObject.GetChance(50)
                             && BelongedSection.AIDetail.AllowPersonTactics)
                         {
                             var list4 = new List<Architecture>();
@@ -3628,9 +4074,10 @@ namespace GameObjects
                             }
                         }
 
-                        if (HasPerson() 
-                            && GameObject.Random(Fund) >= JailBreakArchitectureFund 
-                            && GameObject.GetChance(50) && JailBreakAvail() 
+                        if (HasPerson()
+                            && Fund >= tacticsReserve + JailBreakArchitectureFund
+                            && GameObject.Random(Fund) >= JailBreakArchitectureFund
+                            && GameObject.GetChance(50) && JailBreakAvail()
                             && BelongedSection.AIDetail.AllowPersonTactics)
                         {
                             var a = new List<Architecture>();
@@ -4526,6 +4973,23 @@ namespace GameObjects
                     }
                 }
 
+                var milCfg = FactionScaleHelper.MilitaryAI;
+                bool hasHighTierPreferred = false;
+                foreach (var mk in newMilitaryKinds.Values)
+                {
+                    if (mk.IsTransport) continue;
+                    if (mk.Type == MilitaryType.Navy && this.AIWaterLinks.Count == 0) continue;
+                    if (mk.Type != MilitaryType.Navy && this.AILandLinks.Count == 0) continue;
+                    if (reservedTechFund > 0 && this.Fund - (int)(mk.CreateCost * mk.GetRateOfNewMilitary(this)) < reservedTechFund) continue;
+                    bool matchesFilter = ((water && mk.Type == MilitaryType.Navy) || (!water && mk.Type != MilitaryType.Navy))
+                        && ((siege && mk.Type == MilitaryType.SiegeEquipment) || (!siege && mk.Type != MilitaryType.SiegeEquipment));
+                    if (matchesFilter && mk.Merit >= milCfg.HighTierMeritThreshold)
+                    {
+                        hasHighTierPreferred = true;
+                        break;
+                    }
+                }
+
                 foreach (var mk in newMilitaryKinds.Values)
                 {
                     current = mk;
@@ -4543,7 +5007,11 @@ namespace GameObjects
                             weight *= c.Value;
                         }
                     }
-                    weight *= Math.Max(1, current.Merit);
+                    weight *= (float)Math.Pow(Math.Max(1, current.Merit), Math.Clamp(milCfg.MilitaryMeritWeightExponent, 0.5f, 3.0f));
+                    if (hasHighTierPreferred && IsBasicLowTierKind(current))
+                    {
+                        weight *= Math.Clamp(milCfg.BasicUnitWeightPenaltyWhenHighTierAvail, 0.05f, 1.0f);
+                    }
                     weight *= GetUnitKindMatchAndCounterMultiplier(current, null, enemyInf, enemyCav, enemyBow, ownInf, ownCav, ownBow, ownSiege);
 
                     if (((water && current.Type == MilitaryType.Navy) || (!water && current.Type != MilitaryType.Navy))
@@ -4659,25 +5127,40 @@ namespace GameObjects
 
                 if (!traded && this.SellFoodAvail())
                 {
+                    var econCfg = FactionScaleHelper.EconomyAI;
+                    int sellDivisor = Math.Max(1, this.CurrentSellFoodDivisor);
                     int sellFood = 0;
-                    if (!this.IsFundEnough && this.Food > this.EnoughFood * 2)
+
+                    int emergencyFundTrigger = Math.Max(300, (int)(this.EnoughFund * Math.Clamp(econCfg.EmergencyFoodSaleTriggerRatio, 0.1f, 1.0f)));
+                    if (this.Fund < emergencyFundTrigger && this.Food > this.EnoughFood * 2)
                     {
-                        sellFood = this.Food - this.EnoughFood * 2;
+                        // 仅当现金真跌破紧急底线才卖粮救急，且单次最多动用少量超额余粮，避免按 230:1 贱卖数百万粮草
+                        int targetFund = (int)Math.Ceiling(this.EnoughFund * econCfg.EmergencyFoodSaleFundBufferRatio);
+                        int needFund = Math.Max(1, targetFund - this.Fund);
+                        long neededFood = (long)needFund * sellDivisor;
+                        long maxAvail = Math.Max(0L, (long)this.Food - (long)this.EnoughFood * 2L);
+                        long cappedAvail = Math.Max(sellDivisor, (long)(maxAvail * Math.Clamp(econCfg.EmergencyFoodSaleMaxSurplusShare, 0.05f, 1.0f)));
+                        sellFood = (int)Math.Min(Math.Min(maxAvail, cappedAvail), Math.Min(neededFood, int.MaxValue));
                     }
                     else if (isLeanSeason && !this.IsFundAbundant && this.Food > this.AbundantFood * 2)
                     {
-                        sellFood = this.Food - this.AbundantFood * 2;
+                        int needFund = Math.Max(0, this.AbundantFund - this.Fund);
+                        long neededFood = (long)needFund * sellDivisor;
+                        long surplus = Math.Max(0L, (long)this.Food - (long)this.AbundantFood * 2L);
+                        long cappedSurplus = (long)(surplus * Math.Clamp(econCfg.LeanSeasonFoodSaleMaxShare, 0.05f, 1.0f));
+                        sellFood = (int)Math.Min(cappedSurplus, Math.Min(neededFood, int.MaxValue));
                     }
                     else if (isLeanSeason && this.Fund < this.FundCeiling / 2 && this.Food >= this.FoodCeiling / 2)
                     {
-                        sellFood = this.Food - this.FoodCeiling / 2;
+                        long surplus = Math.Max(0L, (long)this.Food - this.FoodCeiling / 2L);
+                        sellFood = (int)Math.Min((long)(surplus * Math.Clamp(econCfg.LeanSeasonFoodSaleMaxShare, 0.05f, 1.0f)), int.MaxValue);
                     }
                     else if (this.Food > this.FoodCeiling && this.Food > this.AbundantFood * 2)
                     {
                         sellFood = Math.Min(this.Food - this.FoodCeiling, this.Food - this.AbundantFood * 2);
                     }
 
-                    if (sellFood >= this.CurrentSellFoodDivisor)
+                    if (sellFood >= sellDivisor)
                     {
                         this.SellFood(sellFood);
                     }
@@ -5945,11 +6428,21 @@ namespace GameObjects
             militaries.Sort((a, b) => b.Merit.CompareTo(a.Merit));
 
             bool targetIsEmpty = destination != null && destination.BelongedFaction == null;
+            float offensiveMinFill = FactionScaleHelper.MilitaryAI.OffensiveMinFillRate;
+            bool canStillRecruitHere = _architectureKind.HasPopulation && Population > RecruitmentPopulationBoundary && EffectiveMilitaryPersonCount > 0;
             //Label_0309:
             foreach (var military in militaries)
             {
                 double minCampaignScales = targetIsEmpty ? Math.Max(4.0, military.RetreatScale) : Math.Max(6.0, military.RetreatScale * 1.35);
                 if (military.Scales < minCampaignScales) continue;
+                if (offensive && !targetIsEmpty && military.Kind != null && military.Kind.MaxScale > 0)
+                {
+                    float fillRate = (float)military.Quantity / military.Kind.MaxScale;
+                    if (canStillRecruitHere && MilitaryPopulation >= military.Kind.MinScale && fillRate < offensiveMinFill)
+                    {
+                        continue;
+                    }
+                }
                 if (!military.Kind.Movable) continue;
                 if (military.IsTransport) continue; //never deal with transports in this function
 
@@ -6525,10 +7018,15 @@ namespace GameObjects
         }
 
         /// <summary>
-        /// 罢免县令
+        /// 罢免县令（若玩家未先派亲信压阵便强行罢免高危实权主官，可能触发削藩逼反检定）
         /// </summary>
         public void RecallMayor()
         {
+            var curMayor = Mayor;
+            if (curMayor != null && GameObjects.FactionDetail.FactionRebellionHelper.TryTriggerAbruptRemovalMutiny(Session.Current?.Scenario, curMayor, this))
+            {
+                return;
+            }
             foreach (Person person in BelongedFaction.Persons)
             {
                 if (person.ID == MayorID)
@@ -6585,6 +7083,12 @@ namespace GameObjects
         {
             if (Person != null)
             {
+                var prevMayor = Mayor;
+                if (prevMayor != null && prevMayor != Person
+                    && GameObjects.FactionDetail.FactionRebellionHelper.TryTriggerAbruptRemovalMutiny(Session.Current?.Scenario, prevMayor, this))
+                {
+                    return;
+                }
                 ClearOfficerFromDeputies(Person);
                 if (MayorID != Person.ID)
                 {
@@ -9692,7 +10196,37 @@ namespace GameObjects
 
         public void DevelopMilitaryPopulation()
         {
+            if (this.BelongedFaction == null || !_architectureKind.HasPopulation) return;
+            if (this.Population <= 1000 || this.youzainan || this.RecentlyAttacked > 0 || this.HasHostileTroopsInView()) return;
 
+            var milCfg = FactionScaleHelper.MilitaryAI;
+            bool isSafeRear = !this.IsActiveFrontLine && !this.FrontLine && !this.HostileLine && !this.PotentialFrontLine;
+
+            // 和平季度由现有适龄人口温和转为预备兵役：基础目标走配置（常规 15%，和平后方额外 +5% 方便练满编），叠加将军府/预备兵役特技加成
+            float bonusRate = this.militaryPopulationRateIncrease > 1f
+                ? this.militaryPopulationRateIncrease / 100f
+                : Math.Max(0f, this.militaryPopulationRateIncrease);
+            float baseRatio = milCfg.SeasonalMilPopBaseRatio + (isSafeRear ? milCfg.SafeRearBonusMilPopRatio : 0f);
+            float targetRatio = Math.Clamp(baseRatio + bonusRate, baseRatio, milCfg.SeasonalMilPopMaxRatio);
+            int targetMilPop = Math.Min(this.Population, (int)(this.Population * targetRatio));
+            if (this.MilitaryPopulation >= targetMilPop) return;
+
+            // 统治与民心越高，每季按缺口比例补充越顺畅，不额外扣减总人口
+            float domFactor = this.DominationCeiling > 0
+                ? Math.Clamp((float)this.Domination / this.DominationCeiling, 0f, 1f)
+                : 0.5f;
+            float moraleFactor = this.MoraleCeiling > 0
+                ? Math.Clamp((float)this.Morale / this.MoraleCeiling, 0f, 1f)
+                : 0.5f;
+            float orderFactor = Math.Clamp(0.35f + 0.65f * (domFactor * 0.5f + moraleFactor * 0.5f), 0.35f, 1.0f);
+
+            float reloadParam = Math.Clamp((float)Session.Parameters.MilitaryPopulationReloadQuantity, 0.2f, 3.0f);
+            int deficit = targetMilPop - this.MilitaryPopulation;
+            int gain = (int)Math.Round(deficit * milCfg.SeasonalMilPopRecoveryRate * orderFactor * reloadParam);
+            if (gain <= 0) gain = 1;
+            gain = Math.Min(gain, deficit);
+
+            this.IncreaseMilitaryPopulation(gain);
         }
 
         private void DevelopMonth()
@@ -10940,10 +11474,36 @@ namespace GameObjects
 
         public InformationKind GetFirstHalfInformationKind()
         {
+            bool isAI = BelongedFaction != null && !Session.Current.Scenario.IsPlayer(BelongedFaction);
+            var econCfg = FactionScaleHelper.EconomyAI;
+            int maxAllowedInfoCost = isAI
+                ? Math.Max(300, (int)(ExpectedFund * Math.Clamp(econCfg.MaxInfoMonthlyFundShare, 0.01f, 0.50f)))
+                : int.MaxValue;
+            if (isAI)
+            {
+                if (econCfg.MaxFactionAIInformations <= 0
+                    || !IsFundAbundant
+                    || InformationDayCost * 30 >= maxAllowedInfoCost
+                    || BelongedFaction.InformationCount >= econCfg.MaxFactionAIInformations)
+                {
+                    return null;
+                }
+                long factionFund = 0;
+                foreach (var a in BelongedFaction.Architectures)
+                {
+                    if (a != null && !a.Abandoned) factionFund += a.Fund;
+                }
+                if (factionFund < econCfg.InfoRichFactionMinFund)
+                {
+                    return null;
+                }
+            }
+
             var availKinds = new List<InformationKind>();
             foreach (var informationKind in Session.Current.Scenario.GameCommonData.AllInformationKinds.Values)
             {
                 if (informationKind.CostFund > Fund) continue;
+                if (isAI && (Fund - informationKind.CostFund < EnoughFund || informationKind.CostFund > maxAllowedInfoCost)) continue;
 
                 if (informationKind.Level <= InformationLevel.Medium || GameObject.GetChance(20))
                 {
@@ -12638,6 +13198,40 @@ namespace GameObjects
 
         private void InformationDayEvent()
         {
+            // AI 城池严格按配置控费与限额，避免像旧版一样单城情报网每月烧掉上万资金拖垮财政
+            if (Informations.Count > 0 && BelongedFaction != null && !Session.Current.Scenario.IsPlayer(BelongedFaction))
+            {
+                var econCfg = FactionScaleHelper.EconomyAI;
+                int maxMonthlyInfoCost = Math.Max(300, (int)(ExpectedFund * Math.Clamp(econCfg.MaxInfoMonthlyFundShare, 0.01f, 0.50f)));
+                bool canPrune = econCfg.PruneInfoEvenIfAbundant || !IsFundAbundant;
+                if (canPrune)
+                {
+                    long factionFund = 0;
+                    foreach (var a in BelongedFaction.Architectures)
+                    {
+                        if (a != null && !a.Abandoned) factionFund += a.Fund;
+                    }
+                    bool factionNotRich = factionFund < econCfg.InfoRichFactionMinFund;
+                    while (Informations.Count > 0
+                        && (factionNotRich
+                            || BelongedFaction.InformationCount > econCfg.MaxFactionAIInformations
+                            || InformationDayCost * 30 > maxMonthlyInfoCost))
+                    {
+                        Information costliest = null;
+                        for (int i = 0; i < Informations.Count; i++)
+                        {
+                            var inf = Informations[i];
+                            if (costliest == null || inf.DayCost > costliest.DayCost)
+                            {
+                                costliest = inf;
+                            }
+                        }
+                        if (costliest == null) break;
+                        RemoveInformations(new List<Information> { costliest });
+                    }
+                }
+            }
+
             int cost = this.InformationDayCost;
             if (this.Fund >= cost)
             {
@@ -13666,6 +14260,37 @@ namespace GameObjects
 
             Person leader = this.BelongedFaction.Leader;
             int reserveBase = this.getArmyReserveForOffensive();
+            var theaterCfg = FactionScaleHelper.TheaterAI;
+            bool isAiFaction = this.BelongedFaction != null && !this.BelongedFaction.IsAlien && !Session.Current.Scenario.IsPlayer(this.BelongedFaction);
+            bool isPriorityFront = isAiFaction && this.BelongedFaction.IsPriorityFrontline(this);
+            bool isSecondaryFront = isAiFaction && this.BelongedFaction.IsSecondaryFrontline(this);
+            bool blockMajorDiversion = isPriorityFront
+                && this.ArmyScale < Math.Max(35, (int)(this.ActiveMaxEnemyScale * theaterCfg.BlockMajorFrontDiversionRatio));
+            bool throttleSecondaryOffense = isSecondaryFront && this.BelongedFaction.IsMajorTheaterPressured();
+
+            bool IsSideTargetDisallowed(Architecture targetArch)
+            {
+                if (targetArch == null) return false;
+                var tf = targetArch.BelongedFaction;
+                bool isMainOrPlayer = tf != null && (tf == this.BelongedFaction.MainEnemyFaction || Session.Current.Scenario.IsPlayer(tf));
+                if (blockMajorDiversion && !isMainOrPlayer)
+                {
+                    return true;
+                }
+                if (throttleSecondaryOffense && !isMainOrPlayer)
+                {
+                    // 主战区吃紧时，次要战区仅允许在绝对盈余时顺手占空城，禁止向次要敌国大规模派兵消耗顶级名将与兵力
+                    if (tf != null) return true;
+                    if (this.ArmyScale < 45) return true;
+                }
+                return false;
+            }
+
+            if (this.PlanArchitecture != null && IsSideTargetDisallowed(this.PlanArchitecture))
+            {
+                this.RemoveRoutewayToArchitecture(this.PlanArchitecture);
+                this.PlanArchitecture = null;
+            }
 
             if (this.actuallyUnreachableArch.Contains(this.PlanArchitecture))
             {
@@ -13722,6 +14347,10 @@ namespace GameObjects
                             continue;
                         }
                         if (this.IsFriendly(i.A.BelongedFaction) || i.Kind == LinkKind.None)
+                        {
+                            continue;
+                        }
+                        if (IsSideTargetDisallowed(i.A))
                         {
                             continue;
                         }
@@ -15951,7 +16580,10 @@ namespace GameObjects
                 num += this.BelongedFaction.Capital == this ? Math.Min(Math.Max(0, this.BelongedFaction.FundToAdvance), 80000) : 0;
                 num += this.InformationDayCost * 15;
                 bool reserveAIPlans = !this.IsPlayerManualArchitecture;
-                num += (!reserveAIPlans || this.PlanFacilityKind == null) ? 0 : this.PlanFacilityKind.FundCost;
+                // 仅为非大型规划设施预留建造成本（上限走配置 NonMajorPlanFundReserveCap），保护城池攒钱升二级经济/军事设施而不锁死全势力大额资金
+                num += (!reserveAIPlans || this.PlanFacilityKind == null || this.PlanFacilityKind.IsMajorFacility)
+                    ? 0
+                    : Math.Min(this.PlanFacilityKind.FundCost, FactionScaleHelper.FacilityAI.NonMajorPlanFundReserveCap);
                 num += (reserveAIPlans && this.BelongedFaction != null && this.BelongedFaction.PlanTechniqueArchitecture == this && this.BelongedFaction.PlanTechnique != null)
                     ? this.BelongedFaction.getTechniqueActualFundCost(this.BelongedFaction.PlanTechnique)
                     : 0;
@@ -16305,8 +16937,8 @@ namespace GameObjects
                 int num = this.FacilityMaintenanceCost * 30;
                 num += this.RoutewayActiveCost * 30;
                 num += this.InformationDayCost * 15;
+                // EnoughFund 仅反映城池日常运转与军费保底线，不再计入 PlanFacilityKind.FundCost，避免规划贵重设施误判“缺钱”导致停招兵、抛粮和锁钱
                 bool reserveAIPlans = !this.IsPlayerManualArchitecture;
-                num += (!reserveAIPlans || this.PlanFacilityKind == null) ? 0 : this.PlanFacilityKind.FundCost;
                 num += (reserveAIPlans && this.BelongedFaction != null && this.BelongedFaction.PlanTechniqueArchitecture == this && this.BelongedFaction.PlanTechnique != null)
                     ? this.BelongedFaction.getTechniqueActualFundCost(this.BelongedFaction.PlanTechnique)
                     : 0;
