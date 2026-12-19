@@ -173,6 +173,7 @@ namespace GameObjects
             TrainPolicyIDString = config.TrainPolicyIDString;
             Tags = config.Tags;
             TempLoyaltyChange = config.TempLoyaltyChange;
+            TreasureAwardRewardCooldownDays = config.TreasureAwardRewardCooldownDays;
             wasMayor = config.wasMayor;
             DaySinceAvailable = config.DaySinceAvailable;
             NvGuan = config.NvGuan;
@@ -299,6 +300,7 @@ namespace GameObjects
                 TrainPolicyIDString = TrainPolicyIDString,
                 Tags = Tags,
                 TempLoyaltyChange = TempLoyaltyChange,
+                TreasureAwardRewardCooldownDays = TreasureAwardRewardCooldownDays,
                 wasMayor = wasMayor,
                 DaySinceAvailable = DaySinceAvailable,
                 NvGuan = NvGuan,
@@ -631,6 +633,8 @@ namespace GameObjects
         public String Tags {get; set;}
         [DataMember]
         public int TempLoyaltyChange = 0;
+        [DataMember]
+        public int TreasureAwardRewardCooldownDays { get; set; }
         [DataMember]
         public bool wasMayor = false;
 
@@ -1410,6 +1414,10 @@ namespace GameObjects
             }
             //ReturnedDaySince++;
             ReturnedDaySince += Session.Parameters.DayInTurn;
+            if (TreasureAwardRewardCooldownDays > 0)
+            {
+                TreasureAwardRewardCooldownDays = Math.Max(0, TreasureAwardRewardCooldownDays - Session.Parameters.DayInTurn);
+            }
         } 
 
         /*
@@ -2294,17 +2302,37 @@ namespace GameObjects
 
         #region 宝物
 
+        private const int TreasureAwardRewardCooldown = 90;
+        private const int MaxTreasureAwardTempLoyalty = 20;
+        private const int MinTreasureConfiscateTempLoyalty = -200;
+
         /// <summary>
         /// 授予宝物
         /// </summary>
         /// <param name="treasure"></param>
         public void AwardedTreasure(Treasure treasure)
         {
+            if (treasure == null) return;
+
             ReceiveTreasure(treasure);
 
-            eventManager.Publish(new AwardedTreasureEvent(this, treasure));
+            Person leader = BelongedFaction?.Leader;
+            bool isEffective = effectiveTreasures.TryGetValue(treasure.TreasureGroup, out var active) && active == treasure;
+            if (isEffective && leader != null && leader != this && TreasureAwardRewardCooldownDays <= 0)
+            {
+                int worth = Math.Max(0, treasure.Worth);
+                AdjustRelation(leader, worth / 15f, 1f);
 
-            // this.AdjustIdealToFactionLeader(-treasure.Worth / 50);
+                int loyaltyBonus = Math.Clamp(worth / 15, 1, 5);
+                if (TempLoyaltyChange < MaxTreasureAwardTempLoyalty)
+                {
+                    TempLoyaltyChange = Math.Min(MaxTreasureAwardTempLoyalty, TempLoyaltyChange + loyaltyBonus);
+                }
+
+                TreasureAwardRewardCooldownDays = TreasureAwardRewardCooldown;
+            }
+
+            eventManager.Publish(new AwardedTreasureEvent(this, treasure));
         }
 
         /// <summary>
@@ -2313,7 +2341,33 @@ namespace GameObjects
         /// <param name="treasure"></param>
         public void ConfiscatedTreasure(Treasure treasure)
         {
-            AdjustRelation(BelongedFaction.Leader, -treasure.Worth, -5);
+            if (treasure == null) return;
+
+            bool wasEffective = effectiveTreasures.TryGetValue(treasure.TreasureGroup, out var active) && active == treasure;
+            Person leader = BelongedFaction?.Leader;
+            if (leader != null && leader != this)
+            {
+                int worth = Math.Max(0, treasure.Worth);
+                int loyaltyLoss;
+                if (wasEffective)
+                {
+                    AdjustRelation(leader, -worth / 6f, -Math.Max(5f, worth / 2f));
+                    loyaltyLoss = Math.Clamp(worth / 10, 2, 10);
+                }
+                else
+                {
+                    AdjustRelation(leader, -worth / 12f, -Math.Max(2f, worth / 4f));
+                    loyaltyLoss = Math.Clamp(worth / 20, 1, 5);
+                }
+
+                if (TempLoyaltyChange > MinTreasureConfiscateTempLoyalty)
+                {
+                    TempLoyaltyChange = Math.Max(MinTreasureConfiscateTempLoyalty, TempLoyaltyChange - loyaltyLoss);
+                }
+
+                TreasureAwardRewardCooldownDays = Math.Max(TreasureAwardRewardCooldownDays, TreasureAwardRewardCooldown);
+            }
+
             LoseTreasure(treasure);
 
             eventManager.Publish(new ConfiscatedTreasureEvent(this, treasure));

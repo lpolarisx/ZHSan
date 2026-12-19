@@ -134,8 +134,6 @@ namespace GameObjects
         public const int BaseCombativityCeiling = 100;
         public const int BaseMoraleCeiling = 100;
         public const int BaseRoutewayWorkForce = 100;
-        public const int BeConfiscatedTreasureLeaveFactionChance = 10;
-        public const int BeConfiscatedTreasureLoyaltyDownMultiple = 2;
         public const int BeRoutedPersonReputationConst = 10;
         public const int BlankArchitectureOcupiedDiplomaticRalationMinusUnit = -5;
         public const int BoostDivisor = 20;

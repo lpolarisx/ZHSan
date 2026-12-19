@@ -182,6 +182,7 @@ namespace PersonDetailPlugin
         private VerticalStackPanel treasureSlotsPanel;
         private RadarChart radarChart;
         private Label treasureCountLabel;
+        private Label loyaltyValueLabel;
 
         private Panel mask;
         private MyraPopover popover;
@@ -345,7 +346,7 @@ namespace PersonDetailPlugin
             info.Widgets.Add(row);
             row = new HorizontalStackPanel();
             row.Widgets.Add(CreateInfoRow("工作", p.WorkKindString, TextPrimary, cellWidth));
-            row.Widgets.Add(CreateInfoRow("忠诚", p.BelongedFaction == null ? "----" : p.Loyalty.ToString(), TextPrimary, cellWidth));
+            row.Widgets.Add(CreateInfoRow("忠诚", p.BelongedFaction == null ? "----" : p.Loyalty.ToString(), TextPrimary, cellWidth, out this.loyaltyValueLabel));
             info.Widgets.Add(row);
             if (this.hasLocalOffice)
             {
@@ -558,6 +559,11 @@ namespace PersonDetailPlugin
 
         private static Widget CreateInfoRow(string title, string value, Color valueColor, int width)
         {
+            return CreateInfoRow(title, value, valueColor, width, out _);
+        }
+
+        private static Widget CreateInfoRow(string title, string value, Color valueColor, int width, out Label valueLabel)
+        {
             var row = new HorizontalStackPanel
             {
                 Width = width,
@@ -567,9 +573,9 @@ namespace PersonDetailPlugin
             label.Width = InfoLabelWidth;
             label.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(label);
-            Label text = CreateLabel(value, MyraSkin.FontSizeCaption, valueColor);
-            text.VerticalAlignment = VerticalAlignment.Center;
-            row.Widgets.Add(text);
+            valueLabel = CreateLabel(value, MyraSkin.FontSizeCaption, valueColor);
+            valueLabel.VerticalAlignment = VerticalAlignment.Center;
+            row.Widgets.Add(valueLabel);
             return row;
         }
 
@@ -998,6 +1004,10 @@ namespace PersonDetailPlugin
                 p.BelongedFaction.Leader.LoseTreasure(treasure);
                 p.AwardedTreasure(treasure);
                 this.RefreshTreasures(slotSize);
+                if (this.loyaltyValueLabel != null)
+                {
+                    this.loyaltyValueLabel.Text = p.BelongedFaction == null ? "----" : p.Loyalty.ToString();
+                }
             });
         }
 

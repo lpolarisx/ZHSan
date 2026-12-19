@@ -75,6 +75,8 @@ public class PersonConfig : BaseConfig
 
     public int TempLoyaltyChange { get; set; }
 
+    public int TreasureAwardRewardCooldownDays { get; set; }
+
     public bool wasMayor { get; set; }
 
     public int DaySinceAvailable { get; set; }
