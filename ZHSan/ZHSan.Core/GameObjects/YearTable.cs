@@ -445,12 +445,14 @@ namespace GameObjects
 
         public void addAppointMayorEntry(GameDate date, Person p, Person leader)//太守
         {
+            var arch = p?.LocationArchitecture ?? p?.BelongedArchitecture;
+            if (p == null || leader == null || arch == null) return;
             this.addTableEntry(date, composeFactionList(p.BelongedFaction),
-                String.Format(yearTableStrings["appointMayor"], p.Name, p.BelongedArchitecture.Name, leader.Name), false);
+                String.Format(yearTableStrings["appointMayor"], p.Name, arch.Name, leader.Name), false);
             this.addPersonInGameBiography(p, date,
-                String.Format(yearTableStrings["appointMayor_p"], p.Name, p.BelongedArchitecture.Name, leader.Name));
+                String.Format(yearTableStrings["appointMayor_p"], p.Name, arch.Name, leader.Name));
             //this.addPersonInGameBiography(leader, date,
-            // String.Format(yearTableStrings["appointMayor_q"], p.Name, p.BelongedArchitecture.Name, leader.Name));
+            // String.Format(yearTableStrings["appointMayor_q"], p.Name, arch.Name, leader.Name));
         }
 
         public void addZhaoXianEntry(GameDate date, Person p, Person leader)

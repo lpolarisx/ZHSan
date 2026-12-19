@@ -10037,33 +10037,37 @@ namespace GameObjects
         /// <summary>
         /// 战场核心主帅光环（实时战局计算）：
         /// 仅当本势力君主、高阶官职（≥5阶实职官位）或 2~3 阶地方实权主官（太守/州牧/刺史/都督）亲自作为主将带队，
-        /// 且未陷入混乱、处于本队/主帅相互视野内或同军团战场近距（≤12格）时生效；单战场只取最高 1 位主帅，不重复叠加。
-        /// 数值严格按该核心主帅自身属性超出普通线(55)部分结算，彻底取消千里之外低属性君主白送保底。
+        /// 且未陷入混乱、处于本队可见视野范围（ViewArea，含地形遮挡）内时，为周围友军提供攻防加成（主帅自身部队不吃自身光环）；
+        /// 单战场只取最高 1 位主帅，不重复叠加。数值严格按主帅属性超出普通线(55)部分结算。
         /// </summary>
-        private float GetBattlefieldCommanderAura(bool isOffence, out string commanderLabel, out Person bestCommander)
+        private float GetBattlefieldCommanderAura(bool isOffence, out string commanderLabel)
         {
             commanderLabel = null;
-            bestCommander = null;
-            if (this.BelongedFaction == null || this.BelongedFaction.Troops.Count == 0) return 0f;
+            if (this.BelongedFaction == null || this.BelongedFaction.Troops.Count <= 1) return 0f;
+
+            int viewRadius = this.Army?.Kind != null ? this.ViewRadius : 0;
+            if (viewRadius <= 0) return 0f;
 
             float bestBonus = 0f;
             Person factionLeader = this.BelongedFaction.Leader;
+            bool obliqueView = this.ObliqueView;
+            GameArea myViewArea = null;
 
             foreach (Troop candTroop in this.BelongedFaction.Troops)
             {
-                if (candTroop == null || candTroop.Destroyed || candTroop.BelongedFaction != this.BelongedFaction) continue;
+                if (candTroop == null || candTroop == this || candTroop.Destroyed || candTroop.BelongedFaction != this.BelongedFaction) continue;
                 if (candTroop.Status == TroopStatus.Chaos) continue;
 
                 Person cmd = candTroop.Leader;
                 if (cmd == null || !cmd.Alive || cmd.Status == PersonStatus.Captive) continue;
 
-                // 范围判定：本队自身、相互视野内，或同军团战场近距（<=12格）
-                bool inRange = candTroop == this
-                    || (this.ViewArea != null && this.ViewArea.HasPoint(candTroop.Position))
-                    || (candTroop.ViewArea != null && candTroop.ViewArea.HasPoint(this.Position))
-                    || (this.BelongedLegion != null && candTroop.BelongedLegion == this.BelongedLegion
-                        && Math.Max(Math.Abs(this.Position.X - candTroop.Position.X), Math.Abs(this.Position.Y - candTroop.Position.Y)) <= 12);
-                if (!inRange) continue;
+                // 范围判定：仅限其他友军主帅且处于本队可见视野范围内（先做 O(1) 视野半径粗筛，再校验地形遮挡）
+                int dx = Math.Abs(this.Position.X - candTroop.Position.X);
+                int dy = Math.Abs(this.Position.Y - candTroop.Position.Y);
+                if (dx > viewRadius || dy > viewRadius || (!obliqueView && dx + dy > viewRadius)) continue;
+
+                myViewArea ??= this.ViewArea;
+                if (myViewArea == null || !myViewArea.HasPoint(candTroop.Position)) continue;
 
                 float rankWeight = 0f;
                 string roleTitle = null;
@@ -10126,7 +10130,6 @@ namespace GameObjects
                 {
                     bestBonus = clamped;
                     commanderLabel = roleTitle;
-                    bestCommander = cmd;
                 }
             }
 
@@ -10193,16 +10196,9 @@ namespace GameObjects
                 }
             }
 
-            // 战场核心主帅光环 vs 本城主官亲征：同一主将不重复叠两份，取高者生效
-            float cmdDelta = GetBattlefieldCommanderAura(isOffence, out string cmdLabel, out Person bestCommander);
+            // 战场核心主帅光环（仅来自周围可见友军主帅）与本城主官亲征（自身主场加成）分别结算
+            float cmdDelta = GetBattlefieldCommanderAura(isOffence, out string cmdLabel);
             float officeDelta = GetCityOfficeCombatMultiplier(isOffence, out string officeAuraLabel) - 1f;
-
-            bool sameCommanderAndOffice = bestCommander != null && bestCommander == this.Leader && cmdDelta > 0.005f && officeDelta > 0.005f;
-            if (sameCommanderAndOffice)
-            {
-                if (cmdDelta >= officeDelta) officeDelta = 0f;
-                else cmdDelta = 0f;
-            }
 
             if (cmdDelta > 0.005f)
             {

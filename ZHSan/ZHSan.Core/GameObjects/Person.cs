@@ -6668,10 +6668,15 @@ namespace GameObjects
                                 this.TargetArchitecture.TodayPersonArriveNote = true;
                                 Session.MainGame.mainGameScreen.renwudaodatishi(this, this.TargetArchitecture);
                             }
-                            if (this.TargetArchitecture.Mayor == null && this.wasMayor && this.TargetArchitecture.BelongedFaction == this.BelongedFaction)
+                            if (this.TargetArchitecture.Mayor == null
+                                && this.wasMayor
+                                && this.TargetArchitecture.BelongedFaction == this.BelongedFaction
+                                && this.TargetArchitecture.OfficeTier >= 0
+                                && !this.TargetArchitecture.IsMonarchInCity
+                                && this != this.BelongedFaction.Leader)
                             {
-                                this.TargetArchitecture.MayorID = this.ID;
-                                this.TargetArchitecture.MayorOnDutyDays = 0;
+                                this.TargetArchitecture.Mayor = this;
+                                this.TargetArchitecture.LastOfficeReviewDay = Session.Current.Scenario.Date.DayIndex;
                             }
                             this.wasMayor = false;
 

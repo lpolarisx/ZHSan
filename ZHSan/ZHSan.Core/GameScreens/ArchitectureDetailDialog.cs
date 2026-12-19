@@ -617,7 +617,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (garrisonFood > 0)
             {
                 AddGarrisonCostBreakdown(panel, foodMilitaries, m => m.GarrisonFoodCostPerMonth, width, maxGroups: 5);
-                panel.Widgets.Add(CreateWrappedLabel("注：驻城耗粮按野外月耗粮 25% 计（高阶精锐随兵种基础耗粮配置自然递增）。", 12, MyraSkin.TextSecondary, width));
+                panel.Widgets.Add(CreateWrappedLabel("注：驻城月粮按兵种「每千兵月粮」配置线性计算，野外月耗粮为驻城的 4 倍。", 12, MyraSkin.TextSecondary, width));
             }
 
             panel.Widgets.Add(CreatePopoverDivider(width));
@@ -687,7 +687,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 panel.Widgets.Add(CreateWrappedLabel("人口接近上限（>75%），已触发自然拥挤减速。", 12, MyraSkin.TextWarning, width));
             }
-            panel.Widgets.Add(CreateWrappedLabel("注：每日增幅以实际人口为主体，避免仅靠扩建上限虚增人口。", 12, MyraSkin.TextSecondary, width));
+            panel.Widgets.Add(CreateWrappedLabel("注：每日增幅以实际人口为主体，避免仅靠增筑上限虚增人口。", 12, MyraSkin.TextSecondary, width));
         }
 
         private void AddIncomeFactorNotes(VerticalStackPanel panel, int width, bool isFood)

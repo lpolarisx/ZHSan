@@ -1156,8 +1156,6 @@ namespace GameObjects
 
         public float DesertRate => Kind.DesertRate;
 
-        public int FoodPerSoldier => Kind.FoodPerSoldier;
-
         public int FoodPer1000Soldiers => Kind.EffectiveFoodPer1000Soldiers;
 
         public int FundPer1000Soldiers => Kind.EffectiveFundPer1000Soldiers;

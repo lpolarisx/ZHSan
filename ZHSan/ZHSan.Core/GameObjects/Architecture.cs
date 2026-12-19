@@ -2757,20 +2757,38 @@ namespace GameObjects
             if (src == null || cnt <= 0) return 0;
 
             var list = src.MovablePersons;
-            bool destNeedsCombat = this.IsActiveFrontLine || this.HasHostileTroopsInView();
-            bool srcIsActiveFront = src.IsActiveFrontLine || src.HasHostileTroopsInView();
+            bool destUrgent = this.HasHostileTroopsInView() || this.RecentlyAttacked > 0;
+            bool destNeedsCombat = this.IsActiveFrontLine || destUrgent;
+            bool srcIsActiveFront = src.IsActiveFrontLine || src.HasHostileTroopsInView() || src.RecentlyAttacked > 0;
+            var protectedOfficers = BelongedFaction?.GetProtectedCityOfficers();
+
+            int GetOfficePriority(Person x)
+            {
+                if (x == null) return 3;
+                if (x == src.Mayor) return 2;
+                if (x == src.CivilDeputy || x == src.MilitaryDeputy) return 1;
+                return 0;
+            }
 
             if (list.Count > 1)
             {
                 if (destNeedsCombat)
                 {
-                    list.Sort((a, b) => b.FightingForce.CompareTo(a.FightingForce));
+                    list.Sort((a, b) =>
+                    {
+                        // 始终优先抽调非在任地方官，避免城内尚有闲员时频繁拔走主官/佐官
+                        int officeCmp = GetOfficePriority(a).CompareTo(GetOfficePriority(b));
+                        if (officeCmp != 0) return officeCmp;
+                        return b.FightingForce.CompareTo(a.FightingForce);
+                    });
                 }
                 else
                 {
                     // 后方/内政/募兵大城优先调入高内政/魅力且非一线猛将型人物，避免把前线名将抽回后方
                     list.Sort((a, b) =>
                     {
+                        int officeCmp = GetOfficePriority(a).CompareTo(GetOfficePriority(b));
+                        if (officeCmp != 0) return officeCmp;
                         int scoreA = (a.Politics + a.Intelligence + a.Glamour) * 2 - (a.Command + a.Strength);
                         int scoreB = (b.Politics + b.Intelligence + b.Glamour) * 2 - (b.Command + b.Strength);
                         int cmp = scoreB.CompareTo(scoreA);
@@ -2779,33 +2797,73 @@ namespace GameObjects
                 }
             }
 
+            var rot = CityOfficeSettings.AIRotation;
+            int mayorMinTransferDays = Math.Max(90, rot.GovernorTenureProtectionDays / 2);
+            int deputyMinTransferDays = Math.Max(90, rot.DeputyTenureProtectionDays / 2);
+
             int num2 = 0;
             int called = 0;
-            var mayors = BelongedFaction?.GetMayors();
             while (called < cnt && num2 < list.Count)
             {
-                Person p = list[num2] as Person;
-                if (p != null && !p.DontMoveMeUnlessIMust)
+                Person p = list[num2];
+                num2++;
+                if (p == null || p.Status != PersonStatus.Normal || p.LocationArchitecture != src || p.DontMoveMeUnlessIMust)
                 {
-                    // 不从活跃前线把高统武主力将领调回后方
-                    if (!destNeedsCombat && srcIsActiveFront && (p.Command >= 70 || p.Strength >= 70 || p.FightingForce >= 30000))
+                    continue;
+                }
+
+                // 不从活跃前线把高统武主力将领调回后方
+                if (!destNeedsCombat && srcIsActiveFront && (p.Command >= 70 || p.Strength >= 70 || p.FightingForce >= 30000))
+                {
+                    continue;
+                }
+
+                // 保护在任主官：非前线绝不挖走；活跃前线之间不拆东墙补西墙；
+                // 仅在后方主官确属一线强将、任期达标（或前线兵临城下急缺战将）且来源大城尚有替补时，才允许破例调往前线
+                if (p == src.Mayor)
+                {
+                    if (!destNeedsCombat || srcIsActiveFront || !IsFrontlineCombatOrStrategist(p))
                     {
-                        num2++;
                         continue;
                     }
 
-                    p.MoveToArchitecture(this);
-                    called++;
-                    foreach (Person q in p.AvailableVeryClosePersons)
+                    bool urgentRescue = destUrgent
+                        && (this.PersonCount + this.MovingPersonCount < 4)
+                        && (src.MayorOnDutyDays >= 60 || !src.RequiresGovernor);
+                    bool regularFrontlineTransfer = src.RequiresGovernor
+                        ? (src.MayorOnDutyDays >= mayorMinTransferDays && src.GetPersonsExcludeNvGuan().Count >= 3)
+                        : (src.MayorOnDutyDays >= 90);
+
+                    if (!urgentRescue && !regularFrontlineTransfer)
                     {
-                        if (mayors == null || !mayors.Contains(q))
-                        {
-                            q.MoveToArchitecture(this);
-                            called++;
-                        }
+                        continue;
                     }
                 }
-                num2++;
+                else if (p == src.CivilDeputy || p == src.MilitaryDeputy)
+                {
+                    if (!destNeedsCombat || srcIsActiveFront || !IsFrontlineCombatOrStrategist(p))
+                    {
+                        continue;
+                    }
+                    int deputyDays = p == src.CivilDeputy ? src.CivilDeputyOnDutyDays : src.MilitaryDeputyOnDutyDays;
+                    if (!destUrgent && deputyDays < deputyMinTransferDays)
+                    {
+                        continue;
+                    }
+                }
+
+                p.MoveToArchitecture(this);
+                called++;
+                foreach (Person q in p.AvailableVeryClosePersons)
+                {
+                    if (q != null
+                        && !q.DontMoveMeUnlessIMust
+                        && (protectedOfficers == null || !protectedOfficers.Contains(q)))
+                    {
+                        q.MoveToArchitecture(this);
+                        called++;
+                    }
+                }
             }
             return called;
         }
@@ -6523,7 +6581,7 @@ namespace GameObjects
             return result;
         }
 
-        public void AppointMayor(Person Person)
+        public void AppointMayor(Person Person, bool notify = true)
         {
             if (Person != null)
             {
@@ -6535,8 +6593,14 @@ namespace GameObjects
             }
             ExpectedFoodCache = -1;
             ExpectedFundCache = -1;
-            Session.Current.Scenario.YearTable.addAppointMayorEntry(Session.Current.Scenario.Date, Person, this.BelongedFaction.Leader);
-            eventManager.Publish(new AppointMayorEvent(BelongedFaction.Leader, Person));
+            if (Person != null && this.BelongedFaction?.Leader != null)
+            {
+                Session.Current.Scenario.YearTable.addAppointMayorEntry(Session.Current.Scenario.Date, Person, this.BelongedFaction.Leader);
+                if (notify)
+                {
+                    eventManager.Publish(new AppointMayorEvent(BelongedFaction.Leader, Person));
+                }
+            }
         }
 
         public bool SelectPrinceAvail()

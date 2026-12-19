@@ -2552,16 +2552,30 @@ namespace GameObjects
 
         public void PersonRegroupTransfer(List<Architecture> archs)
         {
-            if (GameObject.Random(30 / Session.Current.Scenario.Parameters.DayInTurn) == 0)
+            if (archs == null || archs.Count <= 1) return;
+            if (GameObject.Random(Math.Max(1, 30 / Math.Max(1, Session.Current.Scenario.Parameters.DayInTurn))) == 0)
             {
+                var protectedOfficers = GetProtectedCityOfficers();
+                var archSet = new HashSet<Architecture>(archs);
+
+                bool CanRegroupMove(Person target, Architecture dest)
+                {
+                    if (target == null || target == Leader || target.Status != PersonStatus.Normal) return false;
+                    if (target.BelongedFaction != this || target.LocationTroop != null) return false;
+                    var srcArch = target.LocationArchitecture;
+                    if (srcArch == null || srcArch == dest || !archSet.Contains(srcArch)) return false;
+                    if (target.BelongedArchitecture?.BelongedSection?.AIDetail?.AutoRun != true) return false;
+                    if (target.DontMoveMeUnlessIMust || protectedOfficers.Contains(target)) return false;
+                    return true;
+                }
+
                 foreach (var a in archs)
                 {
                     foreach (var p in a.GetPersonsExcludeNvGuan())
                     {
                         if (p.Status == PersonStatus.Normal && p.LocationArchitecture != null && p.LocationTroop == null)
                         {
-                            if (p.Spouse != null && p.Spouse.Status == PersonStatus.Normal && p.Spouse.BelongedFaction == p.BelongedFaction && p.Spouse.BelongedArchitecture.BelongedSection.AIDetail.AutoRun 
-                                && p.LocationArchitecture != p.Spouse.LocationArchitecture && p.Spouse.LocationArchitecture != null && p.Spouse.LocationTroop == null)
+                            if (CanRegroupMove(p.Spouse, p.LocationArchitecture))
                             {
                                 foreach (var military in p.Spouse.LeadingArmies)
                                 {
@@ -2569,13 +2583,12 @@ namespace GameObjects
                                 }
                                 p.Spouse.MoveToArchitecture(p.LocationArchitecture);
                             }
-                            
+
                             if (p.Brothers.Count > 0)
                             {
                                 foreach (Person q in p.Brothers)
                                 {
-                                    if (q != null && q.Status == PersonStatus.Normal && q.BelongedFaction == p.BelongedFaction && q.BelongedArchitecture.BelongedSection.AIDetail.AutoRun 
-                                            && p.LocationArchitecture != q.LocationArchitecture && q.LocationArchitecture != null && q.LocationTroop == null)
+                                    if (CanRegroupMove(q, p.LocationArchitecture))
                                     {
                                         foreach (var military in q.LeadingArmies)
                                         {
@@ -2673,8 +2686,12 @@ namespace GameObjects
             if (IsAlien || Session.Current.Scenario.IsPlayer(this) || archs.Count <= 1) return;
             if (GameObject.Random(Math.Max(1, 5 / Math.Max(1, Session.Current.Scenario.Parameters.DayInTurn))) != 0) return;
 
+            var rot = Architecture.CityOfficeSettings.AIRotation;
+            int minMayorSwapDays = Math.Max(180, rot.GovernorTenureProtectionDays / 2);
+            int minDeputySwapDays = Math.Max(180, rot.DeputyTenureProtectionDays / 2);
+
             var protectedOfficers = GetProtectedCityOfficers();
-            var rearStars = new List<(Architecture arch, Person person)>();
+            var rearStars = new List<(Architecture arch, Person person, bool isOfficer)>();
             var frontCivils = new List<(Architecture arch, Person person)>();
 
             foreach (var arch in archs)
@@ -2700,13 +2717,30 @@ namespace GameObjects
                 }
                 else if (arch.RecentlyAttacked <= 0 && !arch.HasHostileTroopsInView())
                 {
+                    bool safeRear = !arch.FrontLine && !arch.PotentialFrontLine;
                     foreach (var p in movable)
                     {
-                        if (p == null || p.DontMoveMeUnlessIMust || p.HasFollowingArmy || p.HasLeadingArmy) continue;
-                        if (protectedOfficers.Contains(p)) continue;
-                        if (Architecture.IsFrontlineCombatOrStrategist(p) || p.FightingForce >= 32000)
+                        if (p == null || p == Leader || p.DontMoveMeUnlessIMust || p.HasFollowingArmy || p.HasLeadingArmy) continue;
+                        bool isOfficer = protectedOfficers.Contains(p);
+                        if (!isOfficer)
                         {
-                            rearStars.Add((arch, p));
+                            if (Architecture.IsFrontlineCombatOrStrategist(p) || p.FightingForce >= 32000)
+                            {
+                                rearStars.Add((arch, p, false));
+                            }
+                        }
+                        else if (safeRear
+                            && Architecture.IsFrontlineCombatOrStrategist(p)
+                            && (p.FightingForce >= 32000 || p.Command >= 78 || p.Strength >= 78))
+                        {
+                            // 若高战力一线强将滞留在安全后方任地方官且已稳定履职满半年，允许低频对调至前线（并由前线文官到后方接班）
+                            bool tenureMet = (p == arch.Mayor && arch.MayorOnDutyDays >= minMayorSwapDays)
+                                || (p == arch.CivilDeputy && arch.CivilDeputyOnDutyDays >= minDeputySwapDays)
+                                || (p == arch.MilitaryDeputy && arch.MilitaryDeputyOnDutyDays >= minDeputySwapDays);
+                            if (tenureMet)
+                            {
+                                rearStars.Add((arch, p, true));
+                            }
                         }
                     }
                 }
@@ -2714,7 +2748,13 @@ namespace GameObjects
 
             if (rearStars.Count == 0 || frontCivils.Count == 0) return;
 
-            rearStars.Sort((a, b) => b.person.FightingForce.CompareTo(a.person.FightingForce));
+            // 永远优先调动非在任地方官，仅在闲散强将用尽时才考虑对调后方任满半年的强将官职
+            rearStars.Sort((a, b) =>
+            {
+                int offCmp = a.isOfficer.CompareTo(b.isOfficer);
+                if (offCmp != 0) return offCmp;
+                return b.person.FightingForce.CompareTo(a.person.FightingForce);
+            });
             frontCivils.Sort((a, b) =>
             {
                 int threatA = (a.arch.HasBorderWithPlayerHostile() ? 300 : 0) + a.arch.ActiveTotalEnemyScale;
@@ -2727,18 +2767,25 @@ namespace GameObjects
             var usedStars = new HashSet<Person>();
             var usedCivils = new HashSet<Person>();
             int swapped = 0;
+            int swappedOfficers = 0;
 
             foreach (var fc in frontCivils)
             {
                 if (swapped >= maxSwaps) break;
                 if (usedCivils.Contains(fc.person)) continue;
 
-                (Architecture arch, Person person) bestStar = default;
+                (Architecture arch, Person person, bool isOfficer) bestStar = default;
                 bool found = false;
                 foreach (var rs in rearStars)
                 {
                     if (usedStars.Contains(rs.person)) continue;
                     if (rs.arch == fc.arch) continue;
+                    if (rs.isOfficer)
+                    {
+                        if (swappedOfficers >= 1) continue;
+                        // 破例抽调后方在任强将时，换去后方的文官至少应具备基础内政能力，便于平稳接班
+                        if (fc.person.Politics < 55 && fc.person.Intelligence < 55) continue;
+                    }
                     bestStar = rs;
                     found = true;
                     break;
@@ -2751,6 +2798,7 @@ namespace GameObjects
                 usedStars.Add(bestStar.person);
                 usedCivils.Add(fc.person);
                 swapped++;
+                if (bestStar.isOfficer) swappedOfficers++;
             }
         }
 
@@ -5093,10 +5141,13 @@ namespace GameObjects
             {
                 if (architecture == null || architecture.OfficeTier < 0) continue;
 
-                bool isAutoSection = architecture.BelongedSection != null && architecture.BelongedSection.AIDetail.AutoRun;
+                bool isAutoSection = architecture.BelongedSection?.AIDetail?.AutoRun == true;
                 bool aiControlled = !isPlayer || isAutoSection;
                 bool playerAutoFill = isPlayer && !isAutoSection && AutoAppointCityOffices;
                 if (!aiControlled && !playerAutoFill) continue;
+
+                // 玩家委任军区（AutoRun）任免主官静默处理，不打扰玩家弹窗或刷屏提示
+                bool shouldNotify = isPlayer && !isAutoSection;
 
                 int offset = Math.Abs(architecture.ID * 7);
                 int tier = architecture.OfficeTier;
@@ -5105,18 +5156,25 @@ namespace GameObjects
                 // 1. 主官空缺补任
                 if (architecture.Mayor == null && !architecture.IsMonarchInCity)
                 {
+                    // 若原主官正处于撤退/调动返城途中，等待其归城复职，避免短暂空窗期被顶岗换官
+                    bool formerMayorReturning = architecture.GetMovingPersons().Any(mp =>
+                        mp != null && mp.wasMayor && mp.BelongedFaction == this && mp.TargetArchitecture == architecture);
+
                     bool shouldCheckVacancy = false;
-                    if (isLargeCity)
+                    if (!formerMayorReturning)
                     {
-                        // 大城/重镇/州治所空缺：首次或每 30 天检查补任
-                        shouldCheckVacancy = architecture.LastOfficeReviewDay <= 0
-                            || IsDue(Math.Max(1, rot.LargeCityVacancyCheckDays), offset);
-                    }
-                    else if (aiControlled)
-                    {
-                        // 小城/关港空缺：不强制，每半年且人手充裕时顺手补任（玩家自动补任不干涉小城）
-                        shouldCheckVacancy = IsDue(Math.Max(30, rot.SmallCityAndDeputyCheckDays), offset)
-                            && architecture.MovablePersons.Count >= rot.MinSmallCityPersonsForGovernor;
+                        if (isLargeCity)
+                        {
+                            // 大城/重镇/州治所空缺：首次或每 30 天检查补任
+                            shouldCheckVacancy = architecture.LastOfficeReviewDay <= 0
+                                || IsDue(Math.Max(1, rot.LargeCityVacancyCheckDays), offset);
+                        }
+                        else if (aiControlled)
+                        {
+                            // 小城/关港空缺：不强制，每半年且人手充裕时顺手补任（玩家自动补任不干涉小城）
+                            shouldCheckVacancy = IsDue(Math.Max(30, rot.SmallCityAndDeputyCheckDays), offset)
+                                && architecture.MovablePersons.Count >= rot.MinSmallCityPersonsForGovernor;
+                        }
                     }
 
                     if (shouldCheckVacancy && architecture.AppointMayorAvail())
@@ -5126,7 +5184,7 @@ namespace GameObjects
                         {
                             var targetPerson = persons[0];
                             architecture.Mayor = targetPerson;
-                            architecture.AppointMayor(targetPerson);
+                            architecture.AppointMayor(targetPerson, shouldNotify);
                             architecture.LastOfficeReviewDay = today;
                         }
                     }
@@ -5137,33 +5195,47 @@ namespace GameObjects
                     bool reviewDue = architecture.LastOfficeReviewDay <= 0
                         ? architecture.MayorOnDutyDays >= rot.GovernorTenureProtectionDays
                         : (today - architecture.LastOfficeReviewDay) >= Math.Max(90, rot.ReviewIntervalDays);
+                    bool regularReview = reviewDue && architecture.MayorOnDutyDays >= rot.GovernorTenureProtectionDays;
 
-                    // 紧急例外：后方突变为前线受攻且现任主官极度缺乏统武能力，允许提前换防
+                    // 紧急例外：后方突变为活跃前线/受攻且现任主官极度缺乏统武能力，允许提前换防（要求继任者确能带兵）
                     bool frontlineEmergency = isLargeCity
-                        && (architecture.FrontLine || architecture.HasHostileTroopsInView())
+                        && (architecture.IsActiveFrontLine || architecture.HasHostileTroopsInView() || architecture.RecentlyAttacked > 0)
                         && architecture.Mayor.Command < 58
                         && architecture.Mayor.Strength < 58
                         && architecture.MayorOnDutyDays >= 60
                         && IsDue(30, offset);
 
-                    if ((reviewDue && architecture.MayorOnDutyDays >= rot.GovernorTenureProtectionDays) || frontlineEmergency)
+                    if (regularReview || frontlineEmergency)
                     {
-                        architecture.LastOfficeReviewDay = today;
+                        bool replaced = false;
                         var candidates = architecture.GetAIMayorCandicates();
                         if (candidates.Count > 0)
                         {
                             var best = candidates[0];
                             if (best != architecture.Mayor)
                             {
-                                float curScore = Math.Max(1f, architecture.ScoreGovernorCandidate(architecture.Mayor));
-                                float bestScore = architecture.ScoreGovernorCandidate(best);
-                                float reqRatio = frontlineEmergency ? 1.20f : Math.Max(1.10f, rot.ReplacementScoreRatio);
-                                if (bestScore >= curScore * reqRatio)
+                                bool emergencyQualified = regularReview
+                                    || best.Command >= 65
+                                    || best.Strength >= 65
+                                    || Architecture.IsFrontlineCombatOrStrategist(best);
+                                if (emergencyQualified)
                                 {
-                                    architecture.Mayor = best;
-                                    architecture.AppointMayor(best);
+                                    float curScore = Math.Max(1f, architecture.ScoreGovernorCandidate(architecture.Mayor));
+                                    float bestScore = architecture.ScoreGovernorCandidate(best);
+                                    float reqRatio = (!regularReview && frontlineEmergency) ? 1.20f : Math.Max(1.10f, rot.ReplacementScoreRatio);
+                                    if (bestScore >= curScore * reqRatio)
+                                    {
+                                        architecture.Mayor = best;
+                                        architecture.AppointMayor(best, shouldNotify);
+                                        replaced = true;
+                                    }
                                 }
                             }
+                        }
+
+                        if (regularReview || replaced)
+                        {
+                            architecture.LastOfficeReviewDay = today;
                         }
                     }
                 }

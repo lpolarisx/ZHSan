@@ -303,7 +303,6 @@ namespace GameObjects.TroopDetail
                 CliffRate = 0.75f,
                 FireDamageRate = 1.2f,
                 RecruitLimit = 9999,
-                FoodPerSoldier = 2,
                 FoodPer1000Soldiers = 5000,
                 FundPer1000Soldiers = 120,
                 RationDays = 25,

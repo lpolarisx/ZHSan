@@ -1433,17 +1433,21 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         public override void Appointmayor(Person p, Person q)  //太守
         {
-            if ((Session.Current.Scenario.IsCurrentPlayer(p.BelongedFaction)) && Session.Current.Scenario.IsCurrentPlayer(q.BelongedFaction) && 
-                p.BelongedArchitecture != null && p.BelongedArchitecture.BelongedSection != null &&
-                !p.BelongedArchitecture.BelongedSection.AIDetail.AutoRun)
+            var targetArch = q?.LocationArchitecture ?? q?.BelongedArchitecture;
+            bool isTargetAutoSection = targetArch?.BelongedSection?.AIDetail?.AutoRun == true;
+            if (p != null && q != null
+                && Session.Current.Scenario.IsCurrentPlayer(p.BelongedFaction)
+                && Session.Current.Scenario.IsCurrentPlayer(q.BelongedFaction)
+                && targetArch != null
+                && !isTargetAutoSection)
             {
                 p.TextResultString = q.Name;
                 q.TextResultString = p.Name;
-                p.TextDestinationString = q.LocationArchitecture.Name;
+                p.TextDestinationString = targetArch.Name;
                 this.Plugins.tupianwenziPlugin.SetGameObjectBranch(p, p, TextMessageKind.AppointMayor, "AppointMayor", "AppointMayor.jpg", "");
                 this.Plugins.tupianwenziPlugin.SetPosition(ShowPosition.Bottom, Session.MainGame.mainGameScreen);
                 this.Plugins.tupianwenziPlugin.IsShowing = true;
-                this.Plugins.GameRecordPlugin.AddBranch(p, "AppointMayor", p.Position);
+                this.Plugins.GameRecordPlugin.AddBranch(p, "AppointMayor", targetArch.Position);
             }
         }
 

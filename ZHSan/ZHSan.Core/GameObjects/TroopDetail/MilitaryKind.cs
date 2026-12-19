@@ -268,7 +268,7 @@ public class MilitaryKind : GameObject
     public int RecruitLimit { get; set; }
 
     /// <summary>
-    /// 每个士兵每天消耗的粮草数（旧版字段，兼容未配置 FoodPer1000Soldiers 的数据包/MOD）
+    /// 【已弃用，仅兼容旧版数据包/MOD】旧版每兵日耗粮；主包已移除此字段，仅在未配置 FoodPer1000Soldiers 时作回退
     /// </summary>
     public int FoodPerSoldier { get; set; }
 
