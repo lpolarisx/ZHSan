@@ -22,9 +22,9 @@ namespace GameObjects.TroopDetail
         public const int EngineerKindId = 33;
 
         /// <summary>
-        /// 出征默认自动装载军资（防呆）
+        /// 玩家出征默认随身军资（默认不自动扣城池资金，需由玩家手动设置）
         /// </summary>
-        public const int DefaultCarryFund = 25000;
+        public const int DefaultCarryFund = 0;
 
         /// <summary>
         /// 工兵营携带军资上限
@@ -444,6 +444,144 @@ namespace GameObjects.TroopDetail
             var arch = troop?.StartingArchitecture;
             if (arch == null) return false;
             return arch.SiegeTrainingFacilityRate > 0f || arch.RateOfNewQixieMilitaryFundCost < 0.99f;
+        }
+
+        private static readonly int[] AIOffensiveCandidateKindIds = { 501, 32, 31, 30 };
+        private static readonly int[] AIDefensiveCandidateKindIds = { 624, 622, 620, 602, 600 };
+
+        /// <summary>
+        /// 计算 AI 派出工兵营时的合理随身军资拨款：
+        /// 1. 保留城池动态底金（至少 max(3000, 城池资金 25%)），避免掏空城池运转资金；
+        /// 2. 按势力/城池当前已解锁的攻城器械或防守工事蓝图（叠加器械坊与木材折扣）计算实际预算；
+        /// 3. 扣除留底后若不足以构筑最低门槛蓝图则返回 0，不拿走无法成事的散钱。
+        /// </summary>
+        public static int EstimateAIFundAllocation(Architecture arch, Troop troop, bool offensive, int? cityFundOverride = null)
+        {
+            if (troop == null || !troop.IsEngineerUnit || troop.Army == null) return 0;
+
+            var startArch = arch ?? troop.StartingArchitecture;
+            if (startArch == null) return 0;
+
+            var scenario = Session.Current?.Scenario;
+            if (scenario?.GameCommonData?.AllMilitaryKinds == null) return 0;
+
+            int cityFund = cityFundOverride ?? startArch.Fund;
+            int reserve = Math.Max(3000, cityFund / 4);
+            int available = Math.Max(0, cityFund - reserve);
+            int cap = troop.Army.zijinzuidazhi;
+            if (available <= 0 || cap <= 0) return 0;
+
+            var faction = startArch.BelongedFaction ?? troop.BelongedFaction;
+            int refTech = startArch.Technology;
+            if (faction != null)
+            {
+                foreach (var a in faction.Architectures)
+                {
+                    if (a != null && a.Technology > refTech)
+                    {
+                        refTech = a.Technology;
+                    }
+                }
+            }
+
+            int maxInt = troop.Leader?.Intelligence ?? 0;
+            if (troop.Persons != null)
+            {
+                foreach (var p in troop.Persons)
+                {
+                    if (p != null && p.Intelligence > maxInt)
+                    {
+                        maxInt = p.Intelligence;
+                    }
+                }
+            }
+            if (troop.Candidates != null)
+            {
+                foreach (var p in troop.Candidates)
+                {
+                    if (p != null && p.Intelligence > maxInt)
+                    {
+                        maxInt = p.Intelligence;
+                    }
+                }
+            }
+
+            bool hasWorkshop = startArch.SiegeTrainingFacilityRate > 0f || startArch.RateOfNewQixieMilitaryFundCost < 0.99f;
+            float workshopRate = hasWorkshop ? Math.Clamp(startArch.RateOfNewQixieMilitaryFundCost, 0.5f, 0.85f) : 1.0f;
+            bool hasTimber = FactionDetail.ResourceTradeHelper.ArchitectureHasDevelopedResource(startArch, 7)
+                || (faction != null && FactionDetail.ResourceTradeHelper.FactionHasResource(faction, 7));
+
+            int[] candidateIds = offensive ? AIOffensiveCandidateKindIds : AIDefensiveCandidateKindIds;
+            int minCost = int.MaxValue;
+            var unlockedCosts = new List<int>(candidateIds.Length);
+
+            foreach (int kindId in candidateIds)
+            {
+                if (!scenario.GameCommonData.AllMilitaryKinds.ContainsKey(kindId)) continue;
+                var bp = GetByTargetKindId(kindId);
+                if (bp == null) continue;
+
+                if (bp.RequiredTechniqueId > 0)
+                {
+                    bool hasTech = faction != null && faction.HasTechnique(bp.RequiredTechniqueId);
+                    bool hasAvailable = faction != null && faction.AvailableMilitaryKinds.ContainsKey(kindId);
+                    bool hasFallback = bp.FallbackTechnology > 0 && refTech >= bp.FallbackTechnology;
+                    if (!hasTech && !hasAvailable && !hasFallback) continue;
+                }
+
+                if (bp.RequiredTechnology > 0)
+                {
+                    if (kindId == 501)
+                    {
+                        bool techOk = refTech >= bp.RequiredTechnology || hasWorkshop || maxInt >= 85;
+                        if (!techOk || !hasTimber) continue;
+                    }
+                    else if (refTech < bp.RequiredTechnology)
+                    {
+                        continue;
+                    }
+                }
+
+                if (bp.RequiredIntelligence > 0 && maxInt < bp.RequiredIntelligence)
+                {
+                    continue;
+                }
+
+                float fundRate = 1.0f;
+                if (IsHeavyWoodBlueprint(kindId) && hasTimber)
+                {
+                    fundRate *= 0.85f;
+                }
+                if (hasWorkshop)
+                {
+                    fundRate *= workshopRate;
+                }
+
+                int cost = Math.Max(500, (int)Math.Round(bp.BaseFundCost * fundRate / 100.0) * 100);
+                if (cost <= cap)
+                {
+                    unlockedCosts.Add(cost);
+                    if (cost < minCost) minCost = cost;
+                }
+            }
+
+            if (unlockedCosts.Count == 0 || available < minCost) return 0;
+
+            int softBudget = offensive
+                ? Math.Min(35000, Math.Max(minCost, available / 2))
+                : Math.Min(25000, Math.Max(minCost, available / 4));
+            int budgetLimit = Math.Min(available, Math.Min(cap, softBudget));
+
+            int bestCost = 0;
+            foreach (int cost in unlockedCosts)
+            {
+                if (cost <= budgetLimit && cost > bestCost)
+                {
+                    bestCost = cost;
+                }
+            }
+
+            return bestCost;
         }
 
         /// <summary>

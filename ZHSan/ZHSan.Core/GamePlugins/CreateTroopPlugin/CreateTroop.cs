@@ -136,16 +136,8 @@ namespace CreateTroopPlugin
                 }
             }
 
-            if (this.CreatingMilitary != null && this.CreatingMilitary.IsEngineerUnit)
-            {
-                int defaultCarry = Math.Min(this.CreatingMilitary.zijinzuidazhi, GameObjects.TroopDetail.EngineerBlueprint.DefaultCarryFund);
-                this.zijin = Math.Min(this.CreatingArchitecture.Fund, defaultCarry);
-            }
-            else
-            {
-                this.zijin = 0;
-            }
-            this.CreatingTroop.zijin = this.zijin;
+            this.zijin = 0;
+            this.CreatingTroop.zijin = 0;
 
             var followedLeader = CreatingMilitary.FollowedLeader;
             var leader = CreatingMilitary.Leader;
@@ -275,6 +267,7 @@ namespace CreateTroopPlugin
 
         private void InitialCreateingTroop()
         {
+            this.zijin = 0;
             if (ShellMilitaryKind != null)
             {
                 CreatingMilitary = Military.SimCreate(CreatingArchitecture, ShellMilitaryKind);
@@ -1116,6 +1109,7 @@ namespace CreateTroopPlugin
                     CreatingTroop.PurifyPersonInfluences();
                     CreatingTroop = null;
                     CreatingPersons.Clear();
+                    this.zijin = 0;
                     this.CreatingMilitary = null;
                     this.CreatingLeader = null;
                     this.CreatingArchitecture = null;

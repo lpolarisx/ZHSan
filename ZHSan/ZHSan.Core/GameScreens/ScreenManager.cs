@@ -1793,7 +1793,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 this.CurrentTroop = this.CurrentArchitecture.CreateTroop(candidates, leader, military, this.CurrentArchitecture.Food>military.FoodMax? military.FoodMax:0, point);
                 this.CurrentTroop.zijin = military.IsEngineerUnit
-                    ? Math.Min(this.CurrentArchitecture.Fund, Math.Min(military.zijinzuidazhi, GameObjects.TroopDetail.EngineerBlueprint.DefaultCarryFund))
+                    ? 0
                     : (this.CurrentArchitecture.Fund > military.zijinzuidazhi ? military.zijinzuidazhi : 0);
                 this.CurrentTroop.ManualControl = true;
                 this.CurrentArchitecture.DecreaseFund(this.CurrentTroop.zijin);
@@ -1838,7 +1838,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 this.CurrentTroop = this.CurrentArchitecture.CreateTroop(condidates, leader, military, this.CurrentArchitecture.Food > military.FoodMax ? military.FoodMax : 0, point);
                 this.CurrentTroop.zijin = military.IsEngineerUnit
-                    ? Math.Min(this.CurrentArchitecture.Fund, Math.Min(military.zijinzuidazhi, GameObjects.TroopDetail.EngineerBlueprint.DefaultCarryFund))
+                    ? 0
                     : (this.CurrentArchitecture.Fund > military.zijinzuidazhi ? military.zijinzuidazhi : 0);
                 this.CurrentTroop.ManualControl = true;
                 this.CurrentArchitecture.DecreaseFund(this.CurrentTroop.zijin);

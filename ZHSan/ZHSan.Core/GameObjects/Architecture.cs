@@ -6571,6 +6571,7 @@ namespace GameObjects
             int combatSelected = 0;
             int siegeSelected = 0;
             int dispatchedScale = 0;
+            int simulatedFund = this.Fund;
             int emptyTargetCap = targetIsEmpty ? Math.Max(45, (destination?.Endurance ?? 300) / 10 + 15) : int.MaxValue;
 
             foreach (Troop troop2 in orderedList)
@@ -6595,12 +6596,21 @@ namespace GameObjects
                 if (selectedMilitaries.Contains(troop2.Army)) continue;
 
                 bool isSiege = troop2.Army?.Kind?.Type == MilitaryType.SiegeEquipment;
+                int plannedEngineerFund = 0;
                 if (isSiege)
                 {
                     int escortCount = combatSelected + (existingHasCombatEscort ? 2 : 0);
                     if (escortCount == 0 || siegeSelected >= Math.Max(1, escortCount / 2))
                     {
                         continue;
+                    }
+                    if (troop2.IsEngineerUnit)
+                    {
+                        plannedEngineerFund = EngineerBlueprint.EstimateAIFundAllocation(this, troop2, offensive: true, simulatedFund);
+                        if (plannedEngineerFund <= 0)
+                        {
+                            continue;
+                        }
                     }
                 }
 
@@ -6633,6 +6643,10 @@ namespace GameObjects
 
                 if (isSiege) siegeSelected++;
                 else combatSelected++;
+                if (plannedEngineerFund > 0)
+                {
+                    simulatedFund = Math.Max(0, simulatedFund - plannedEngineerFund);
+                }
                 dispatchedScale += troop2.Army.Scales;
 
                 foreach (var person in candidates)
@@ -6750,15 +6764,8 @@ namespace GameObjects
         private void AllocateAIEngineerFund(Troop troop, bool offensive)
         {
             if (troop == null || !troop.IsEngineerUnit || troop.Army == null) return;
-            int reserve = this.Fund > 3000 ? 2000 : 0;
-            int available = Math.Max(0, this.Fund - reserve);
-            if (available <= 0) return;
 
-            int cap = troop.Army.zijinzuidazhi;
-            int desired = offensive
-                ? Math.Min(35000, Math.Max(12000, available / 3))
-                : Math.Min(15000, Math.Max(6000, available / 4));
-            int alloc = Math.Min(available, Math.Min(cap, desired));
+            int alloc = EngineerBlueprint.EstimateAIFundAllocation(this, troop, offensive);
             if (alloc > 0)
             {
                 troop.zijin = alloc;
