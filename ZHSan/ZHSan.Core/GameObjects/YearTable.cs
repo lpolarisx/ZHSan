@@ -30,7 +30,10 @@ namespace GameObjects
 
             foreach (var line in lines)
             {
-                yearTableStrings[line.Substring(0, line.IndexOf(' '))] = line.Substring(line.IndexOf(' ') + 1);
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                int sep = line.IndexOf(' ');
+                if (sep <= 0) continue;
+                yearTableStrings[line.Substring(0, sep)] = line.Substring(sep + 1);
             }
 
             //while (tr.Peek() >= 0)
@@ -94,8 +97,44 @@ namespace GameObjects
             return result;
         }
 
+        private string FormatTemplate(string key, string fallback, params object[] args)
+        {
+            string fmt = (yearTableStrings != null && yearTableStrings.TryGetValue(key, out var s) && !string.IsNullOrEmpty(s))
+                ? s
+                : fallback;
+            try
+            {
+                return string.Format(fmt, args);
+            }
+            catch (FormatException)
+            {
+                return string.Format(fallback, args);
+            }
+        }
+
+        private static string FormatFactionPrefix(Faction faction)
+        {
+            return faction == null || string.IsNullOrEmpty(faction.Name) ? "" : faction.Name + "军";
+        }
+
+        private static string FormatOfficeFullTitle(Architecture arch, string officeTitle)
+        {
+            string archName = arch?.Name ?? "";
+            string title = string.IsNullOrWhiteSpace(officeTitle) || officeTitle == "----" ? "县令" : officeTitle;
+            if (string.IsNullOrEmpty(archName)) return title;
+            if (title == "京尹") return archName + "尹";
+            if (archName.EndsWith("县", StringComparison.Ordinal) && title == "县令") return archName + "令";
+            if (archName.EndsWith("关", StringComparison.Ordinal) && title.StartsWith("关", StringComparison.Ordinal)) return archName + title.Substring(1);
+            if (archName.EndsWith("港", StringComparison.Ordinal) && title.StartsWith("港", StringComparison.Ordinal)) return archName + title.Substring(1);
+            return archName + title;
+        }
+
         public void addPersonInGameBiography(Person p, GameDate date, string content)
         {
+            if (p == null || date == null || string.IsNullOrWhiteSpace(content)) return;
+            // 无名盗贼无需记录人物履历
+            if (p.Identity() == 0) return;
+
             if (p.PersonBiography == null)
             {
                 var biography = new Biography
@@ -108,7 +147,27 @@ namespace GameObjects
                 p.PersonBiography = biography;
                 Session.Current.Scenario.AllBiographies.Add(biography.ID, biography);
             }
-            p.PersonBiography.InGame = date.Year + "年" + date.Month + "月：" + content + '\n' + p.PersonBiography.InGame;
+
+            string prefix = date.Year + "年" + date.Month + "月：";
+            string fullLine = prefix + content.Trim();
+            string existing = p.PersonBiography.InGame;
+
+            if (!string.IsNullOrEmpty(existing))
+            {
+                // 同年月内避免写入完全相同的重复条目
+                foreach (var raw in existing.Split('\n'))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0) continue;
+                    if (!line.StartsWith(prefix, StringComparison.Ordinal)) break;
+                    if (line == fullLine) return;
+                }
+                p.PersonBiography.InGame = fullLine + '\n' + existing;
+            }
+            else
+            {
+                p.PersonBiography.InGame = fullLine;
+            }
         }
 
         public static List<Faction> composeFactionList(params Faction[] factions)
@@ -172,9 +231,9 @@ namespace GameObjects
         public void addChangeFactionEntry(GameDate date, Faction oldFaction, Faction newFaction)
         {
             this.addTableEntry(date, composeFactionList(oldFaction, newFaction),
-                String.Format(yearTableStrings["changeFaction"], newFaction.Name, oldFaction.Name, oldFaction.Leader.Name), true);
+                FormatTemplate("changeFaction", "{0}军与{1}军合并了。", newFaction.Name, oldFaction.Name, oldFaction.Leader.Name), true);
             this.addPersonInGameBiography(newFaction.Leader, date,
-                String.Format(yearTableStrings["changeFaction_p"], newFaction.Name, oldFaction.Name, oldFaction.Leader.Name));
+                FormatTemplate("mergeFaction_p", "任{0}军君主时，收编{2}所部{1}军。", newFaction.Name, oldFaction.Name, oldFaction.Leader.Name));
         }
 
         public void addFactionDestroyedEntry(GameDate date, Faction f)
@@ -247,23 +306,28 @@ namespace GameObjects
 
         public void addAssassinateEntry(GameDate date, Person killer, Person killed)
         {
-            String killedFactionName = killed.BelongedFaction == null ? "" : killed.BelongedFaction.Name;
+            string killedFactionName = killed.BelongedFaction == null ? "" : killed.BelongedFaction.Name;
+            string killerFactionName = killer.BelongedFaction == null ? "" : killer.BelongedFaction.Name;
+            string locName = killed.BelongedArchitecture?.Name ?? "";
             this.addTableEntry(date, composeFactionList(killer.BelongedFaction, killed.BelongedFaction),
-                String.Format(yearTableStrings["assassinate"], killedFactionName, killed.Name, killed.BelongedArchitecture.Name, killedFactionName, killer.Name, killed.Age), true);
+                FormatTemplate("assassinate", "{0}军的{1}在{2}被{3}军的{4}暗杀了，终年{5}岁。", killedFactionName, killed.Name, locName, killerFactionName, killer.Name, killed.Age), true);
             this.addPersonInGameBiography(killer, date,
-                String.Format(yearTableStrings["assassinate_p"], killedFactionName, killed.Name, killed.BelongedArchitecture.Name, killedFactionName, killer.Name, killed.Age));
+                FormatTemplate("assassinate_p", "于{2}暗杀{0}{1}。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
             this.addPersonInGameBiography(killed, date,
-                String.Format(yearTableStrings["assassinate_q"], killedFactionName, killed.Name, killed.BelongedArchitecture.Name, killedFactionName, killer.Name, killed.Age));
+                FormatTemplate("assassinate_q", "于{2}遭{4}刺杀身亡，年{5}岁。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
         }
 
         public void addReverseAssassinateEntry(GameDate date, Person killer, Person killed)
         {
+            string killedFactionName = killed.BelongedFaction?.Name ?? "";
+            string killerFactionName = killer.BelongedFaction?.Name ?? "";
+            string locName = killed.BelongedArchitecture?.Name ?? "";
             this.addTableEntry(date, composeFactionList(killer.BelongedFaction, killed.BelongedFaction),
-                String.Format(yearTableStrings["reverse_assassinate"], killed.BelongedFaction.Name, killed.Name, killed.BelongedArchitecture.Name, killer.BelongedFaction.Name, killer.Name, killed.Age), true);
+                FormatTemplate("reverse_assassinate", "{0}军的{1}在{2}对{3}军的{4}的暗杀行动失败了，而且反被杀害了，终年{5}岁。", killedFactionName, killed.Name, locName, killerFactionName, killer.Name, killed.Age), true);
             this.addPersonInGameBiography(killer, date,
-                String.Format(yearTableStrings["reverse_assassinate_p"], killed.BelongedFaction.Name, killed.Name, killed.BelongedArchitecture.Name, killer.BelongedFaction.Name, killer.Name, killed.Age));
+                FormatTemplate("reverse_assassinate_p", "于{2}行刺{3}{4}失手，反遭格杀，年{5}岁。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
             this.addPersonInGameBiography(killed, date,
-                String.Format(yearTableStrings["reverse_assassinate_q"], killed.BelongedFaction.Name, killed.Name, killed.BelongedArchitecture.Name, killer.BelongedFaction.Name, killer.Name, killed.Age));
+                FormatTemplate("reverse_assassinate_q", "于{2}识破{0}{1}行刺，反杀之。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
         }
 
         public void addChildrenBornEntry(GameDate date, Person factionLeader, Person feizi, Person born)
@@ -364,9 +428,11 @@ namespace GameObjects
                 location = p.BelongedTroop.Name;
             }
             this.addTableEntry(date, composeFactionList(p.BelongedFaction),
-                String.Format(yearTableStrings["personDeath"], p.Name, location, p.Age), true);
-            this.addPersonInGameBiography(p, date,
-                String.Format(yearTableStrings["personDeath_p"], p.Name, location, p.Age));
+                FormatTemplate("personDeath", "{0}在{1}离开了人世，终年{2}岁。", p.Name, location, p.Age), true);
+            string bio = string.IsNullOrEmpty(location)
+                ? FormatTemplate("personDeathNoLoc_p", "辞世，享年{2}岁。", p.Name, location, p.Age)
+                : FormatTemplate("personDeath_p", "于{1}辞世，享年{2}岁。", p.Name, location, p.Age);
+            this.addPersonInGameBiography(p, date, bio);
         }
 
         public void addKilledInBattleEntry(GameDate date, Person killer, Person killed)
@@ -374,11 +440,11 @@ namespace GameObjects
             String killerFaction = killer.BelongedFaction == null ? "" : killer.BelongedFaction.Name;
             String killedFaction = killed.BelongedFaction == null ? "" : killed.BelongedFaction.Name;
             this.addTableEntry(date, composeFactionList(killer.BelongedFaction, killed.BelongedFaction),
-                String.Format(yearTableStrings["personKilledInBattle"], killedFaction, killed.Name, killerFaction, killer.Name, killed.Age), true);
+                FormatTemplate("personKilledInBattle", "{0}军的{1}被{2}军的{3}突击，战死了。", killedFaction, killed.Name, killerFaction, killer.Name, killed.Age), true);
             this.addPersonInGameBiography(killer, date,
-                String.Format(yearTableStrings["personKilledInBattle_p"], killedFaction, killed.Name, killerFaction, killer.Name, killed.Age));
+                FormatTemplate("personKilledInBattle_p", "阵前突击{0}{1}，斩之于沙场。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
             this.addPersonInGameBiography(killed, date,
-                String.Format(yearTableStrings["personKilledInBattle_q"], killedFaction, killed.Name, killerFaction, killer.Name, killed.Age));
+                FormatTemplate("personKilledInBattle_q", "遭{2}{3}突击阵亡，年{4}岁。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
         }
 
         public void addDefeatedManyTroopsEntry(GameDate date, Person p, int count)
@@ -435,24 +501,61 @@ namespace GameObjects
 
         public void addSelectPrinceEntry(GameDate date, Person p, Person leader)//立储
         {
+            string archName = p.BelongedArchitecture?.Name ?? "";
+            string factionName = p.BelongedFaction?.Name ?? leader.BelongedFaction?.Name ?? leader.Name;
             this.addTableEntry(date, composeFactionList(p.BelongedFaction),
-                String.Format(yearTableStrings["selectPrince"], p.Name, p.BelongedArchitecture.Name, leader.Name), false);
+                FormatTemplate("selectPrince", "{0}在{1}被{2}立为储君了。", p.Name, archName, leader.Name), false);
             this.addPersonInGameBiography(p, date,
-                String.Format(yearTableStrings["selectPrince_p"], p.Name, leader.Name));
+                FormatTemplate("selectPrince_p", "为{1}立为{2}军储君。", p.Name, leader.Name, factionName));
             this.addPersonInGameBiography(leader, date,
-                String.Format(yearTableStrings["selectPrince_q"], p.Name, leader.Name));
+                FormatTemplate("selectPrince_q", "任君主时，立{0}为储君。", p.Name, leader.Name, factionName));
         }
 
-        public void addAppointMayorEntry(GameDate date, Person p, Person leader)//太守
+        public void addAppointMayorEntry(GameDate date, Person p, Person leader, Architecture targetArch = null)//地方主官
         {
-            var arch = p?.LocationArchitecture ?? p?.BelongedArchitecture;
+            var arch = targetArch ?? p?.LocationArchitecture ?? p?.BelongedArchitecture;
             if (p == null || leader == null || arch == null) return;
+            string officeTitle = string.IsNullOrWhiteSpace(arch.GovernorOfficeTitle) || arch.GovernorOfficeTitle == "----"
+                ? "县令"
+                : arch.GovernorOfficeTitle;
+            string fullOffice = FormatOfficeFullTitle(arch, officeTitle);
             this.addTableEntry(date, composeFactionList(p.BelongedFaction),
-                String.Format(yearTableStrings["appointMayor"], p.Name, arch.Name, leader.Name), false);
-            this.addPersonInGameBiography(p, date,
-                String.Format(yearTableStrings["appointMayor_p"], p.Name, arch.Name, leader.Name));
-            //this.addPersonInGameBiography(leader, date,
-            // String.Format(yearTableStrings["appointMayor_q"], p.Name, arch.Name, leader.Name));
+                FormatTemplate("appointMayor", "{0}在{1}被{2}任命为{3}。", p.Name, arch.Name, leader.Name, officeTitle), false);
+
+            string bioText = FormatTemplate("appointMayor_p", "受{2}委任，出任{3}。", p.Name, arch.Name, leader.Name, fullOffice);
+            // 降噪：如果最新一条履历已经是同一任职，跳过；同月内若频繁改任地方主官，仅保留最新一次
+            string existing = p.PersonBiography?.InGame;
+            if (!string.IsNullOrEmpty(existing))
+            {
+                var lines = existing.Split('\n').ToList();
+                int firstNonEmpty = lines.FindIndex(l => !string.IsNullOrWhiteSpace(l));
+                if (firstNonEmpty >= 0 && lines[firstNonEmpty].Trim().EndsWith(bioText, StringComparison.Ordinal))
+                {
+                    return;
+                }
+                string prefix = date.Year + "年" + date.Month + "月：";
+                bool changed = false;
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    string line = lines[i].Trim();
+                    if (line.Length == 0) continue;
+                    if (!line.StartsWith(prefix, StringComparison.Ordinal)) break;
+                    string body = line.Substring(prefix.Length);
+                    if ((body.StartsWith("受", StringComparison.Ordinal) && body.Contains("委任，出任"))
+                        || body.Contains("任命为县令"))
+                    {
+                        lines.RemoveAt(i);
+                        i--;
+                        changed = true;
+                    }
+                }
+                if (changed)
+                {
+                    p.PersonBiography.InGame = string.Join("\n", lines);
+                }
+            }
+
+            this.addPersonInGameBiography(p, date, bioText);
         }
 
         public void addZhaoXianEntry(GameDate date, Person p, Person leader)
@@ -468,28 +571,34 @@ namespace GameObjects
 
         public void addOutOfPrincessEntry(GameDate date, Person p, Faction capturer)
         {
+            string capturerFaction = capturer == null ? "贼军" : capturer.Name + "军";
+            string capturerLeader = capturer?.Leader?.Name ?? "贼军";
             this.addPersonInGameBiography(p, date,
-                String.Format(yearTableStrings["outOfPrincess_p"], p.Name, p.BelongedArchitecture.Name, capturer == null ? "贼军" : capturer.Name, capturer.Leader.Name));
+                FormatTemplate("outOfPrincess_p", "所在城池{1}为{2}攻陷，离宫。", p.Name, p.BelongedArchitecture?.Name ?? "", capturerFaction, capturerLeader));
         }
 
         public void addOutOfPrincessByLeaderDeathEntry(GameDate date, Person p, Faction capturer)
         {
+            string capturerFaction = capturer == null ? "贼军" : capturer.Name;
+            string capturerLeader = capturer?.Leader?.Name ?? "贼军";
             this.addTableEntry(date, composeFactionList(p.BelongedFaction, capturer),
-                String.Format(yearTableStrings["outOfPrincessByLeaderDeath"], p.Name, p.BelongedArchitecture.Name, capturer == null ? "贼军" : capturer.Name, capturer.Leader.Name), false);
+                FormatTemplate("outOfPrincessByLeaderDeath", "{0}的君主逝世了，新的君主{3}令她不再是妃子。", p.Name, p.BelongedArchitecture?.Name ?? "", capturerFaction, capturerLeader), false);
             this.addPersonInGameBiography(p, date,
-                String.Format(yearTableStrings["outOfPrincessByLeaderDeath_p"], p.Name, p.BelongedArchitecture.Name, capturer == null ? "贼军" : capturer.Name, capturer.Leader.Name));
+                FormatTemplate("outOfPrincessByLeaderDeath_p", "原君辞世，新主{3}遣散后宫，离宫。", p.Name, p.BelongedArchitecture?.Name ?? "", capturerFaction, capturerLeader));
         }
 
         public void addChangeFactionPrincessEntry(GameDate date, Person p, Faction capturer)
         {
+            string capturerFaction = capturer == null ? "贼军" : capturer.Name + "军";
+            string capturerLeader = capturer?.Leader?.Name ?? "贼军";
             this.addTableEntry(date, composeFactionList(p.BelongedFaction, capturer),
-                String.Format(yearTableStrings["changeFactionPrincess"], p.Name, p.BelongedArchitecture.Name, capturer == null ? "贼军" : capturer.Name, capturer == null ? "贼军" : capturer.Leader.Name), false);
+                FormatTemplate("changeFactionPrincess", "{0}所在的城池{1}被{2}所攻陷，成为{3}的妃子了。", p.Name, p.BelongedArchitecture?.Name ?? "", capturerFaction, capturerLeader), false);
             this.addPersonInGameBiography(p, date,
-                String.Format(yearTableStrings["changeFactionPrincess_p"], p.Name, p.BelongedArchitecture.Name, capturer == null ? "贼军" : capturer.Name, capturer == null ? "贼军" : capturer.Leader.Name));
-            if (capturer != null)
+                FormatTemplate("changeFactionPrincess_p", "所在城池{1}为{2}攻陷，改入{3}后宫。", p.Name, p.BelongedArchitecture?.Name ?? "", capturerFaction, capturerLeader));
+            if (capturer?.Leader != null)
             {
                 this.addPersonInGameBiography(capturer.Leader, date,
-                    String.Format(yearTableStrings["changeFactionPrincess_q"], p.Name, p.BelongedArchitecture.Name, capturer == null ? "贼军" : capturer.Name, capturer == null ? "贼军" : capturer.Leader.Name));
+                    FormatTemplate("changeFactionPrincess_q", "任{2}军君主时，麾下克{1}，纳{0}为妃。", p.Name, p.BelongedArchitecture?.Name ?? "", capturer.Name, capturerLeader));
             }
         }
 
@@ -542,32 +651,61 @@ namespace GameObjects
 
         public void addAwardTitleEntry(GameDate date, Person p, PersonDetail.Title title)
         {
+            if (p == null || title == null) return;
             this.addPersonInGameBiography(p, date,
-                String.Format(yearTableStrings["awardTitle_p"], title.Name));
+                FormatTemplate("awardTitle_p", "获封「{0}」。", title.Name));
+        }
+
+        public void addAwardTreasureEntry(GameDate date, Person p, Person leader, Treasure treasure)
+        {
+            if (p == null || leader == null || treasure == null) return;
+            this.addPersonInGameBiography(p, date,
+                FormatTemplate("awardTreasure_p", "获{0}赐宝「{1}」。", leader.Name, treasure.Name));
+        }
+
+        private static (string WinnerOutcome, string LoserOutcome) FormatChallengeOutcomes(string loserState)
+        {
+            return loserState switch
+            {
+                "被打下马" or "被打下馬" => ("将其斩落马下", "落马而退"),
+                "被击杀" or "被擊殺" => ("斩之于阵前", "力竭阵亡"),
+                "被俘虏" or "被俘虜" => ("将其生擒", "力屈被俘"),
+                "逃跑" => ("逐走之", "败走"),
+                "被救回" => ("敌援救走之", "赖援将救回"),
+                "被说服" => ("说降之", "遂降"),
+                _ => ("对方" + loserState, loserState)
+            };
         }
 
         public void addChallengeEntry(GameDate date, Person winner, Person loser, String loserState)
         {
-            this.addPersonInGameBiography(winner, date, String.Format(yearTableStrings["challengeWin_p"], winner.Name, loser.Name, loserState));
-            this.addPersonInGameBiography(loser, date, String.Format(yearTableStrings["challengeLose_p"], winner.Name, loser.Name, loserState));
+            if (winner == null || loser == null) return;
+            // 过滤与无名盗贼的日常单挑，避免刷屏稀释人物列传
+            if (winner.Identity() == 0 || loser.Identity() == 0) return;
+            var (winnerOutcome, loserOutcome) = FormatChallengeOutcomes(loserState);
+            this.addPersonInGameBiography(winner, date, FormatTemplate("challengeWin_p", "阵前单挑胜{1}，{2}。", winner.Name, loser.Name, winnerOutcome));
+            this.addPersonInGameBiography(loser, date, FormatTemplate("challengeLose_p", "阵前单挑败于{0}，{2}。", winner.Name, loser.Name, loserOutcome));
         }
 
         public void addChallengeDrawEntry(GameDate date, Person p, Person q)
         {
-            this.addPersonInGameBiography(p, date, String.Format(yearTableStrings["challengeDraw_p"], p.Name, q.Name));
-            this.addPersonInGameBiography(q, date, String.Format(yearTableStrings["challengeDraw_q"], p.Name, q.Name));
+            if (p == null || q == null || p.Identity() == 0 || q.Identity() == 0) return;
+            this.addPersonInGameBiography(p, date, FormatTemplate("challengeDraw_p", "与{1}阵前单挑，难分胜负。", p.Name, q.Name));
+            this.addPersonInGameBiography(q, date, FormatTemplate("challengeDraw_q", "与{0}阵前单挑，难分胜负。", p.Name, q.Name));
         }
 
         public void addChallengeDrawKilledEntry(GameDate date, Person p, Person killed)
         {
-            this.addPersonInGameBiography(p, date, String.Format(yearTableStrings["challengeDrawKilled_p"], p.Name, killed.Name));
-            this.addPersonInGameBiography(killed, date, String.Format(yearTableStrings["challengeDrawKilled_q"], p.Name, killed.Name));
+            if (p == null || killed == null || p.Identity() == 0 || killed.Identity() == 0) return;
+            this.addPersonInGameBiography(p, date, FormatTemplate("challengeDrawKilled_p", "与{1}阵前恶战，力斩之。", p.Name, killed.Name));
+            this.addPersonInGameBiography(killed, date, FormatTemplate("challengeDrawKilled_q", "与{0}阵前恶战，力竭阵亡。", p.Name, killed.Name));
         }
 
         public void addChallengeDrawBothKilledEntry(GameDate date, Person p, Person q)
         {
-            this.addPersonInGameBiography(p, date, String.Format(yearTableStrings["challengeDrawBothKilled_p"], p.Name, q.Name));
-            this.addPersonInGameBiography(q, date, String.Format(yearTableStrings["challengeDrawBothKilled_q"], p.Name, q.Name));
+            if (p == null || q == null || p.Identity() == 0 || q.Identity() == 0) return;
+            this.addPersonInGameBiography(p, date, FormatTemplate("challengeDrawBothKilled_p", "与{1}阵前死斗，同归于尽。", p.Name, q.Name));
+            this.addPersonInGameBiography(q, date, FormatTemplate("challengeDrawBothKilled_q", "与{0}阵前死斗，同归于尽。", p.Name, q.Name));
         }
         /*
         public void addBattleEntry(bool addYearTable, GameDate date, OngoingBattle ob, Person p, ArchitectureList architectures,

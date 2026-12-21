@@ -2332,6 +2332,11 @@ namespace GameObjects
                 TreasureAwardRewardCooldownDays = TreasureAwardRewardCooldown;
             }
 
+            if (leader != null && leader != this && treasure.Worth >= 70)
+            {
+                Session.Current?.Scenario?.YearTable?.addAwardTreasureEntry(Session.Current.Scenario.Date, this, leader, treasure);
+            }
+
             eventManager.Publish(new AwardedTreasureEvent(this, treasure));
         }
 

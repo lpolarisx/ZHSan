@@ -7106,7 +7106,7 @@ namespace GameObjects
             ExpectedFundCache = -1;
             if (Person != null && this.BelongedFaction?.Leader != null)
             {
-                Session.Current.Scenario.YearTable.addAppointMayorEntry(Session.Current.Scenario.Date, Person, this.BelongedFaction.Leader);
+                Session.Current.Scenario.YearTable.addAppointMayorEntry(Session.Current.Scenario.Date, Person, this.BelongedFaction.Leader, this);
                 if (notify)
                 {
                     eventManager.Publish(new AppointMayorEvent(BelongedFaction.Leader, Person));

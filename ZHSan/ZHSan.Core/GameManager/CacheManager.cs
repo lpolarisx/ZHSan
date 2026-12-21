@@ -780,9 +780,14 @@ namespace GameManager
         /// <returns></returns>
         private static string GetPersonPortraitPath(Person person, PortraitDefaultType? type = null, PortraitSize size = PortraitSize.Medium)
         {
-            var id = person == null ? (int)PortraitDefaultType.Military : person.PictureIndex;
-
             var defaultType = type ?? (person == null ? PortraitDefaultType.Military : person.GetPortraitDefaultType());
+
+            var id = person == null ? (int)PortraitDefaultType.Military : person.PictureIndex;
+            // 兼容旧存档：此前 malefaceM/U 误含女官默认图 9997，男性武将抽中时自动纠正为对应男性默认头像
+            if (person != null && !person.Sex && id == (int)PortraitDefaultType.Female)
+            {
+                id = (int)defaultType;
+            }
 
             var path = GetPersonPortraitPath(id, defaultType, size);
 
@@ -817,42 +822,46 @@ namespace GameManager
                 : $"Portraits/{portraitPack}/";
 
             var suffix = size == PortraitSize.Medium ? string.Empty : "s";
-            var customPath = $"{customDir}{index}{suffix}.jpg";
-            var defaultPath = $"{defaultDir}{index}{suffix}.jpg";
 
-            string resolved = string.Empty;
-            if (Platform.Current.FileExists(customPath))
+            string TryFind(string dir, int picIndex, string picSuffix, bool checkMod)
             {
-                resolved = customPath;
+                var path = $"{dir}{picIndex}{picSuffix}.jpg";
+                if (checkMod)
+                {
+                    var modPath = ReplaceModPath(path);
+                    if (!String.Equals(modPath, path, StringComparison.Ordinal) && Platform.Current.FileExists(modPath))
+                    {
+                        return modPath;
+                    }
+                }
+                return Platform.Current.FileExists(path) ? path : string.Empty;
             }
-            else
-            {
-                var modPath = ReplaceModPath(defaultPath);
-                if (!String.Equals(modPath, defaultPath, StringComparison.Ordinal) && Platform.Current.FileExists(modPath))
-                {
-                    resolved = modPath;
-                }
-                else if (Platform.Current.FileExists(defaultPath))
-                {
-                    resolved = defaultPath;
-                }
-                else if (suffix.Length > 0)
-                {
-                    var fullSizePath = $"{defaultDir}{index}.jpg";
-                    if (Platform.Current.FileExists(fullSizePath))
-                    {
-                        resolved = fullSizePath;
-                    }
-                }
 
-                if (resolved.Length == 0)
-                {
-                    var fallbackPath = $"{defaultDir}{defaultIndex}.jpg";
-                    if (Platform.Current.FileExists(fallbackPath))
-                    {
-                        resolved = fallbackPath;
-                    }
-                }
+            // 1. 优先查玩家自定义专属图（小图缺失时回退自身大图，避免落回默认图）
+            string resolved = TryFind(customDir, index, suffix, false);
+            if (resolved.Length == 0 && suffix.Length > 0)
+            {
+                resolved = TryFind(customDir, index, string.Empty, false);
+            }
+
+            // 2. 查 MOD 与默认/头像包专属图（优先目标尺寸，小图缺失时回退专属大图）
+            if (resolved.Length == 0)
+            {
+                resolved = TryFind(defaultDir, index, suffix, true);
+            }
+            if (resolved.Length == 0 && suffix.Length > 0)
+            {
+                resolved = TryFind(defaultDir, index, string.Empty, true);
+            }
+
+            // 3. 兜底使用默认通用头像（先按目标尺寸查小头像如 9999s.jpg，缺失时再退回大头像）
+            if (resolved.Length == 0)
+            {
+                resolved = TryFind(defaultDir, defaultIndex, suffix, true);
+            }
+            if (resolved.Length == 0 && suffix.Length > 0)
+            {
+                resolved = TryFind(defaultDir, defaultIndex, string.Empty, true);
             }
 
             lock (portraitPathCache)

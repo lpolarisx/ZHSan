@@ -15,6 +15,7 @@ using Platforms;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using WorldOfTheThreeKingdoms.GameScreens;
 using static GameManager.MyraWidgets;
@@ -132,7 +133,22 @@ namespace PersonDetailPlugin
 
         // 人物面板上显示的宝物栏位，与旧界面的顺序一致。不在这些种类里的宝物排在后面
         private static readonly int[] TreasureGroups = { 4000, 4100, 3214, 1100, 4700, 3200, 1200, 1300, 1700, 300, 2900, 2001 };
-        private static readonly Regex InGameLine = new Regex(@"^(\d+年\d+月(\d+日)?)[：:，,]\s*(.*)$");
+        private static readonly Regex InGameLine = new Regex(@"^(\d+)年(\d+)月(?:(\d+)日)?[：:，,]\s*(.*)$");
+        private static readonly Regex LifeQuoteHighlight = new Regex(@"[「『][^」』]+[」』]");
+        private static readonly Regex LifeTitleHighlight = new Regex(@"(?:获得了(?<t>[^，。]+?)称号|被封为(?<t>[^，。]+?)(?:。|$)|(?:出任|任命为)(?<t>[^，。]+?)(?:了)?(?:。|$)|(?:获封|自立为)(?<t>[^，。]+?)(?:爵位)?(?:。|$))");
+        private static readonly Regex LifeNumberHighlight = new Regex(@"\d+(?:部|支部队|岁)");
+        private static readonly Regex LifePositiveHighlight = new Regex(@"登基称帝|一统天下|统一了全国|举旗自立|将其生擒|斩之于阵前|斩之于沙场|力斩之|将其斩落马下|说降之|生擒之|对方被俘虏|对方被击杀|对方被擊殺|令对方战死沙场|义结金兰|结为伉俪|结为夫妻|结为义兄弟|结为义姊妹");
+        private static readonly Regex LifeDangerHighlight = new Regex(@"力竭阵亡|阵亡|战死了|力屈被俘|被俘虏|反遭格杀|同归于尽|覆灭|灭亡了|为[^，。]+?所斩|遭[^，。]+?刺杀身亡");
+
+        // 生平剧本页布局常量
+        private const int CareerSummaryHeight = 48;
+        private const int CareerSummaryGap = 10;
+        private const int CareerCellSpacing = 6;
+        private const int LifeAxisTrackWidth = 7;
+        private const int LifeAxisCenterX = 3;
+        private const int LifeAxisGap = 10;
+        private const int LifeMonthWidth = 38;
+        private const int LifeMonthGap = 12;
 
         // 配色沿用MyraSkin，与城池详情一致；性格印章用朱红点缀
         private static readonly Color CardSelectedColor = MyraSkin.ListRowSelectedColor;
@@ -165,6 +181,18 @@ namespace PersonDetailPlugin
         private readonly bool playVoice;
         private readonly List<Skill> skills;
         private readonly List<Tab> tabs = new List<Tab>();
+        private readonly List<LifeEntry> lifeEntries;
+        private readonly int conqueredEnemyCityCount;
+        private readonly int conqueredEmptyCityCount;
+
+        private LifeCategory selectedLifeCategory = LifeCategory.All;
+        private bool lifeAscending;
+        private Panel lifeFilterBar;
+        private VerticalStackPanel lifeTimelineHost;
+        private ScrollViewer lifeTimelineViewer;
+        private int lifeTimelineWidth;
+        private readonly List<FilterButtonItem> lifeFilterButtons = new List<FilterButtonItem>();
+        private Label lifeOrderLabel;
 
         // 随窗口大小算出来的尺寸
         private readonly int dialogWidth;
@@ -196,6 +224,7 @@ namespace PersonDetailPlugin
             this.person = person;
             this.playVoice = playVoice;
             this.skills = Session.Current.Scenario.GameCommonData.AllSkills.Values.ToList();
+            this.lifeEntries = ParseLifeEntries(person.PersonBiography?.InGame, out this.conqueredEnemyCityCount, out this.conqueredEmptyCityCount);
 
             Point size = MyraUI.LayoutSize;
             this.dialogWidth = MathHelper.Clamp(size.X - 2 * ScreenMarginX, MinDialogWidth, MaxDialogWidth);
@@ -269,8 +298,8 @@ namespace PersonDetailPlugin
         {
             this.mask = new Panel
             {
-                // 半透明遮罩铺满窗口，压暗后面的游戏界面
-                Background = new SolidBrush(new Color(0, 0, 0, 150))
+                // 半透明遮罩铺满窗口，压暗后面的游戏界面，避免底层列表文字干扰长文本阅读
+                Background = new SolidBrush(new Color(0, 0, 0, 180))
             };
             var dialog = new VerticalStackPanel
             {
@@ -1291,15 +1320,17 @@ namespace PersonDetailPlugin
 
         #region 生平页
 
-        // 生平：列传（史实，与本局无关）和剧本里的经历。两列都放得下就左右并排；
-        // 有一列要滚动时改成两个小页签切换，各占整个宽度，内容显示得多，也不会出现两条滚动条
+        // 生平：列传（史实，与本局无关）和剧本里的经历。两列都放得下且无丰富生涯统计时左右并排；
+        // 否则改成两个小页签切换，剧本页顶部固定本局生涯概览条，二级页签栏右侧提供分类筛选、仅看大事与正倒序切换
         private Widget BuildLifePage()
         {
             int columnWidth = this.HalfColumnWidth;
             int columnTextWidth = columnWidth - ScrollBarWidth;
             Widget biography = this.BuildBiography(columnTextWidth, true);
-            Widget scenario = this.BuildScenario(columnTextWidth, true);
-            if (FitsHeight(biography, columnWidth, this.contentHeight) && FitsHeight(scenario, columnWidth, this.contentHeight))
+            Widget scenario = this.BuildScenarioCompact(columnTextWidth);
+            if (!this.HasCareerSummary && this.lifeEntries.Count <= 4
+                && FitsHeight(biography, columnWidth, this.contentHeight)
+                && FitsHeight(scenario, columnWidth, this.contentHeight))
             {
                 var columns = new HorizontalStackPanel
                 {
@@ -1313,11 +1344,12 @@ namespace PersonDetailPlugin
 
             int textWidth = this.rightInnerWidth - ScrollBarWidth;
             int pageHeight = this.contentHeight - SubTabHeight - SubTabGap;
-            var subTabs = new List<Tab>
-            {
-                new Tab("列传", this.CreateColumnViewer(this.BuildBiography(textWidth, false), this.rightInnerWidth, pageHeight)),
-                new Tab("剧本", this.CreateColumnViewer(this.BuildScenario(textWidth, false), this.rightInnerWidth, pageHeight))
-            };
+            Widget bioPage = this.CreateColumnViewer(this.BuildBiography(textWidth, false), this.rightInnerWidth, pageHeight);
+            Widget scenarioPage = this.BuildScenarioTabbedPage(this.rightInnerWidth, pageHeight);
+            var bioTab = new Tab("列传", bioPage);
+            var scenarioTab = new Tab("剧本", scenarioPage);
+            var subTabs = new List<Tab> { bioTab, scenarioTab };
+
             var page = new VerticalStackPanel
             {
                 Height = this.contentHeight
@@ -1332,15 +1364,35 @@ namespace PersonDetailPlugin
                 VerticalAlignment = VerticalAlignment.Bottom,
                 Background = new SolidBrush(DividerColor)
             });
+
+            Action<Tab> selectSubTab = selected =>
+            {
+                this.popover.Hide();
+                ShowTab(subTabs, selected);
+                if (this.lifeFilterBar != null)
+                {
+                    this.lifeFilterBar.Visible = selected == scenarioTab && this.lifeEntries.Count > 0;
+                }
+            };
+
             var row = new HorizontalStackPanel
             {
-                Spacing = 4
+                Spacing = 4,
+                HorizontalAlignment = HorizontalAlignment.Left
             };
             foreach (Tab tab in subTabs)
             {
-                row.Widgets.Add(CreateTabButton(tab, MyraSkin.FontSizeBody, SubTabHeight, () => ShowTab(subTabs, tab)));
+                Tab current = tab;
+                row.Widgets.Add(CreateTabButton(current, MyraSkin.FontSizeBody, SubTabHeight, () => selectSubTab(current)));
             }
             bar.Widgets.Add(row);
+
+            if (this.lifeEntries.Count > 0)
+            {
+                this.lifeFilterBar = this.BuildLifeFilterBar();
+                bar.Widgets.Add(this.lifeFilterBar);
+            }
+
             page.Widgets.Add(bar);
             page.Widgets.Add(CreateSpacer(SubTabGap));
             var pages = new Panel
@@ -1352,8 +1404,32 @@ namespace PersonDetailPlugin
                 pages.Widgets.Add(tab.Page);
             }
             page.Widgets.Add(pages);
-            ShowTab(subTabs, subTabs[0]);
+
+            // 若无史实列传但有本局经历/战绩，默认直达「剧本」页
+            bool hasBioText = this.HasHistoricalBiography();
+            selectSubTab(!hasBioText && (this.lifeEntries.Count > 0 || this.HasCareerSummary) ? scenarioTab : bioTab);
             return page;
+        }
+
+        private bool HasHistoricalBiography()
+        {
+            Biography data = this.person.PersonBiography;
+            return data != null && (!string.IsNullOrWhiteSpace(data.Brief)
+                || !string.IsNullOrWhiteSpace(data.Romance)
+                || !string.IsNullOrWhiteSpace(data.History));
+        }
+
+        private int ConqueredCityCount => this.conqueredEnemyCityCount + this.conqueredEmptyCityCount;
+
+        private bool HasCareerSummary
+        {
+            get
+            {
+                Person p = this.person;
+                return p.ServedYears > 0 || this.ConqueredCityCount > 0 || p.RoutCount > 0
+                    || p.TroopDamageDealt > 0 || p.OfficerKillCount > 0 || p.CaptiveCount > 0
+                    || p.StratagemSuccessCount > 0;
+            }
         }
 
         // 按给定宽度排版，看内容高度是否放得下
@@ -1394,16 +1470,252 @@ namespace PersonDetailPlugin
             return biography;
         }
 
-        // 剧本：本局里的经历，排成时间线
-        private Widget BuildScenario(int textWidth, bool withTitle)
+        // 并排模式用的紧凑版剧本列
+        private Widget BuildScenarioCompact(int textWidth)
         {
             var scenario = new VerticalStackPanel();
-            if (withTitle)
-            {
-                scenario.Widgets.Add(CreateSectionTitle("剧本", null, out _));
-            }
-            scenario.Widgets.Add(this.BuildTimeline(textWidth));
+            scenario.Widgets.Add(CreateSectionTitle("剧本", null, out _));
+            var host = new VerticalStackPanel();
+            this.PopulateTimeline(host, textWidth, false);
+            scenario.Widgets.Add(host);
             return scenario;
+        }
+
+        // 子页签模式：顶部固定本局生涯概览条，下方滚动展示编年史时间轴
+        private Widget BuildScenarioTabbedPage(int width, int height)
+        {
+            var container = new VerticalStackPanel
+            {
+                Width = width,
+                Height = height
+            };
+            int timelineHeight = height;
+            if (this.HasCareerSummary)
+            {
+                container.Widgets.Add(this.BuildCareerSummaryBar(width));
+                container.Widgets.Add(CreateSpacer(CareerSummaryGap));
+                timelineHeight -= CareerSummaryHeight + CareerSummaryGap;
+            }
+
+            this.lifeTimelineWidth = width - ScrollBarWidth;
+            this.lifeTimelineHost = new VerticalStackPanel();
+            this.PopulateTimeline(this.lifeTimelineHost, this.lifeTimelineWidth, true);
+            this.lifeTimelineViewer = this.CreateColumnViewer(this.lifeTimelineHost, width, timelineHeight);
+            container.Widgets.Add(this.lifeTimelineViewer);
+            return container;
+        }
+
+        // 本局生涯战绩概览条：6张并排小卡片，风格与左栏战力/性情格一致，悬停看明细
+        private Widget BuildCareerSummaryBar(int width)
+        {
+            Person p = this.person;
+            int cellWidth = (width - 5 * CareerCellSpacing) / 6;
+            int lastWidth = width - 5 * (cellWidth + CareerCellSpacing);
+
+            var row = new HorizontalStackPanel
+            {
+                Spacing = CareerCellSpacing,
+                Height = CareerSummaryHeight
+            };
+
+            bool inService = p.BelongedFaction != null || p.ServedYears > 0;
+            string servedText = p.ServedYears > 0 ? p.ServedYears + "年" : (inService ? "未满1年" : "--");
+            row.Widgets.Add(this.CreateCareerCell("仕官", servedText, inService ? TextPrimary : TextMuted, cellWidth,
+                (panel, w) =>
+                {
+                    panel.Widgets.Add(CreateLabel("仕官履历", MyraSkin.FontSizeCaption, TextSecondary));
+                    string joinDesc;
+                    if (!inService)
+                    {
+                        joinDesc = p.YearJoin > 0 ? p.YearJoin + "年入仕 · 当前在野" : "尚未出仕";
+                    }
+                    else if (p.YearJoin > 0)
+                    {
+                        joinDesc = p.ServedYears > 0
+                            ? p.YearJoin + "年入仕 · 本局历仕 " + p.ServedYears + " 年"
+                            : p.YearJoin + "年入仕 · 未满 1 年";
+                    }
+                    else
+                    {
+                        joinDesc = p.ServedYears > 0
+                            ? "开局即出仕 · 本局历仕 " + p.ServedYears + " 年"
+                            : "开局即出仕 · 未满 1 年";
+                    }
+                    panel.Widgets.Add(CreateWrappedLabel(joinDesc, MyraSkin.FontSizeBody, TextPrimary, w));
+                    panel.Widgets.Add(CreateLabel("累计功绩 " + p.OfficerMerit.ToString("#,0"), MyraSkin.FontSizeCaption, Gold));
+                }));
+
+            row.Widgets.Add(this.CreateCareerCell("克城", this.ConqueredCityCount + "座", this.ConqueredCityCount > 0 ? TextPrimary : TextMuted, cellWidth,
+                (panel, w) =>
+                {
+                    panel.Widgets.Add(CreateLabel("领军克城", MyraSkin.FontSizeCaption, TextSecondary));
+                    panel.Widgets.Add(CreateWrappedLabel("攻克敌城 " + this.conqueredEnemyCityCount + " 座 · 进驻空城 " + this.conqueredEmptyCityCount + " 座", MyraSkin.FontSizeBody, TextPrimary, w));
+                }));
+
+            row.Widgets.Add(this.CreateCareerCell("击破", p.RoutCount + "队", p.RoutCount > 0 ? TextPrimary : TextMuted, cellWidth,
+                (panel, w) =>
+                {
+                    panel.Widgets.Add(CreateLabel("击破部队", MyraSkin.FontSizeCaption, TextSecondary));
+                    panel.Widgets.Add(CreateWrappedLabel("累计击溃敌军部队 " + p.RoutCount.ToString("#,0") + " 队", MyraSkin.FontSizeBody, TextPrimary, w));
+                    if (p.RoutedCount > 0)
+                    {
+                        panel.Widgets.Add(CreateLabel("曾遭溃败 " + p.RoutedCount + " 次", MyraSkin.FontSizeCaption, TextSecondary));
+                    }
+                }));
+
+            row.Widgets.Add(this.CreateCareerCell("歼敌", FormatCompactNumber(p.TroopDamageDealt), p.TroopDamageDealt > 0 ? TextPrimary : TextMuted, cellWidth,
+                (panel, w) =>
+                {
+                    panel.Widgets.Add(CreateLabel("战场歼敌", MyraSkin.FontSizeCaption, TextSecondary));
+                    panel.Widgets.Add(CreateLabel("累计歼灭敌兵 " + p.TroopDamageDealt.ToString("#,0"), MyraSkin.FontSizeBody, Gold));
+                    panel.Widgets.Add(CreateLabel("承受战损 " + p.TroopBeDamageDealt.ToString("#,0"), MyraSkin.FontSizeCaption, TextSecondary));
+                }));
+
+            bool hasKillOrCaptive = p.OfficerKillCount > 0 || p.CaptiveCount > 0;
+            row.Widgets.Add(this.CreateCareerCell("斩 / 俘", p.OfficerKillCount + " / " + p.CaptiveCount, hasKillOrCaptive ? TextPrimary : TextMuted, cellWidth,
+                (panel, w) =>
+                {
+                    panel.Widgets.Add(CreateLabel("阵斩与俘敌", MyraSkin.FontSizeCaption, TextSecondary));
+                    panel.Widgets.Add(CreateLabel("阵斩敌将 " + p.OfficerKillCount + " 人 · 生擒 " + p.CaptiveCount + " 人", MyraSkin.FontSizeBody, TextPrimary));
+                    if (p.ExecuteCount > 0 || p.HeldCaptiveCount > 0)
+                    {
+                        panel.Widgets.Add(CreateLabel("处决 " + p.ExecuteCount + " 人 · 曾被俘 " + p.HeldCaptiveCount + " 次", MyraSkin.FontSizeCaption, TextSecondary));
+                    }
+                }));
+
+            row.Widgets.Add(this.CreateCareerCell("计略", p.StratagemSuccessCount + "次", p.StratagemSuccessCount > 0 ? TextPrimary : TextMuted, lastWidth,
+                (panel, w) =>
+                {
+                    panel.Widgets.Add(CreateLabel("计略谋划", MyraSkin.FontSizeCaption, TextSecondary));
+                    panel.Widgets.Add(CreateLabel("计略成功 " + p.StratagemSuccessCount + " 次 · 失败 " + p.StratagemFailCount + " 次", MyraSkin.FontSizeBody, TextPrimary));
+                    if (p.StratagemBeSuccessCount > 0 || p.StratagemBeFailCount > 0)
+                    {
+                        panel.Widgets.Add(CreateLabel("识破敌计 " + p.StratagemBeFailCount + " 次 · 中计 " + p.StratagemBeSuccessCount + " 次", MyraSkin.FontSizeCaption, TextSecondary));
+                    }
+                }));
+
+            return row;
+        }
+
+        private Button CreateCareerCell(string title, string value, Color valueColor, int width, Action<VerticalStackPanel, int> popoverFill)
+        {
+            Widget content = CreateCellContent(title, value, MyraSkin.FontSizeBody, valueColor);
+            Button cell = CreateFlatButton(content, width, CareerSummaryHeight, new FrameBrush(CardColor, LineColor, false));
+            cell.Padding = new Thickness(2, 0, 2, 0);
+            this.popover.Attach(cell, popoverFill);
+            return cell;
+        }
+
+        private static string FormatCompactNumber(int value)
+        {
+            if (value >= 100000)
+            {
+                return (value / 10000.0).ToString("0.0") + "万";
+            }
+            return value.ToString("#,0");
+        }
+
+        // 二级页签栏右侧的紧凑工具栏：分类筛选 + 仅看大事 + 正/倒序切换
+        private Panel BuildLifeFilterBar()
+        {
+            this.lifeFilterButtons.Clear();
+            var bar = new Panel
+            {
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Height = SubTabHeight
+            };
+            var controls = new HorizontalStackPanel
+            {
+                Spacing = 3,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var categories = new[]
+            {
+                new KeyValuePair<LifeCategory, string>(LifeCategory.All, "全部"),
+                new KeyValuePair<LifeCategory, string>(LifeCategory.Battle, "征战"),
+                new KeyValuePair<LifeCategory, string>(LifeCategory.Career, "仕途"),
+                new KeyValuePair<LifeCategory, string>(LifeCategory.Relation, "人际")
+            };
+            SpriteFontBase font = TextManager.GetFont(MyraSkin.FontSizeMicro);
+            foreach (var item in categories)
+            {
+                LifeCategory category = item.Key;
+                int btnWidth = (int)Math.Ceiling(font.MeasureString(item.Value).X) + 12;
+                Label lbl = CreateLabel(item.Value, MyraSkin.FontSizeMicro, TextSecondary);
+                lbl.HorizontalAlignment = HorizontalAlignment.Center;
+                lbl.VerticalAlignment = VerticalAlignment.Center;
+                var btn = CreateFlatButton(lbl, btnWidth, 24, Transparent);
+                btn.Click += (s, e) =>
+                {
+                    if (this.selectedLifeCategory == category) return;
+                    this.selectedLifeCategory = category;
+                    this.RefreshLifeTimeline();
+                };
+                this.lifeFilterButtons.Add(new FilterButtonItem(category, btn, lbl));
+                controls.Widgets.Add(btn);
+            }
+
+            // 细竖分隔线（略微提亮并拉开间距，区分分类与排序）
+            controls.Widgets.Add(new Panel
+            {
+                Width = 1,
+                Height = 14,
+                Margin = new Thickness(6, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = new SolidBrush(LineColor)
+            });
+
+            // 正序 / 倒序切换（统一轻按钮风格）
+            int orderWidth = (int)Math.Ceiling(font.MeasureString("倒序").X) + 12;
+            this.lifeOrderLabel = CreateLabel("倒序", MyraSkin.FontSizeMicro, TextSecondary);
+            this.lifeOrderLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            this.lifeOrderLabel.VerticalAlignment = VerticalAlignment.Center;
+            Button orderButton = CreateFlatButton(this.lifeOrderLabel, orderWidth, 24, Transparent);
+            orderButton.Click += (s, e) =>
+            {
+                this.lifeAscending = !this.lifeAscending;
+                this.RefreshLifeTimeline();
+            };
+            this.popover.Attach(orderButton, (panel, w) =>
+            {
+                panel.Widgets.Add(CreateLabel("切换时间排序", MyraSkin.FontSizeCaption, Gold));
+                panel.Widgets.Add(CreateWrappedLabel("倒序：最新经历在前；正序：从初出茅庐顺读一生。", MyraSkin.FontSizeCaption, TextPrimary, w));
+            });
+            controls.Widgets.Add(orderButton);
+
+            bar.Widgets.Add(controls);
+            this.UpdateLifeFilterStyles();
+            return bar;
+        }
+
+        private void UpdateLifeFilterStyles()
+        {
+            IBrush selectedBrush = new FrameBrush(Gold * 0.14f, GoldDim, false);
+            foreach (var item in this.lifeFilterButtons)
+            {
+                bool active = item.Category == this.selectedLifeCategory;
+                SetFlatBackground(item.Button, active ? selectedBrush : Transparent);
+                item.Label.TextColor = active ? GoldLight : TextSecondary;
+            }
+            if (this.lifeOrderLabel != null)
+            {
+                this.lifeOrderLabel.Text = this.lifeAscending ? "正序" : "倒序";
+                this.lifeOrderLabel.TextColor = this.lifeAscending ? GoldLight : TextSecondary;
+            }
+        }
+
+        private void RefreshLifeTimeline()
+        {
+            this.UpdateLifeFilterStyles();
+            if (this.lifeTimelineHost == null) return;
+            this.lifeTimelineHost.Widgets.Clear();
+            this.PopulateTimeline(this.lifeTimelineHost, this.lifeTimelineWidth, true);
+            if (this.lifeTimelineViewer != null)
+            {
+                this.lifeTimelineViewer.ScrollPosition = Point.Zero;
+            }
         }
 
         private ScrollViewer CreateColumnViewer(Widget content, int width, int height)
@@ -1442,65 +1754,327 @@ namespace PersonDetailPlugin
             return true;
         }
 
-        // 剧本里的经历每行一条，格式是“190年4月：内容”，新的写在前面，按时间倒序（最新在上）展示
-        private Widget BuildTimeline(int width)
+        // 解析本局履历：兼容新旧存档文本，自动分类、判定重要度，并折叠同年月完全相同的重复旧条目
+        private static List<LifeEntry> ParseLifeEntries(string inGame, out int enemyCities, out int emptyCities)
         {
-            var entries = new List<KeyValuePair<string, string>>();
-            string inGame = this.person.PersonBiography?.InGame;
-            if (!string.IsNullOrEmpty(inGame))
+            enemyCities = 0;
+            emptyCities = 0;
+            var rawEntries = new List<LifeEntry>();
+            if (string.IsNullOrEmpty(inGame))
             {
-                foreach (string raw in inGame.Split('\n'))
+                return rawEntries;
+            }
+
+            int index = 0;
+            foreach (string raw in inGame.Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0)
                 {
-                    string line = raw.Trim();
-                    if (line.Length == 0)
+                    continue;
+                }
+
+                int year = 0;
+                int month = 0;
+                int day = 0;
+                string body = line;
+                Match match = InGameLine.Match(line);
+                if (match.Success)
+                {
+                    int.TryParse(match.Groups[1].Value, out year);
+                    int.TryParse(match.Groups[2].Value, out month);
+                    if (match.Groups[3].Success)
+                    {
+                        int.TryParse(match.Groups[3].Value, out day);
+                    }
+                    body = match.Groups[4].Value.Trim();
+                }
+
+                if (body.StartsWith("领军攻克", StringComparison.Ordinal)
+                    || (body.StartsWith("领军占领了", StringComparison.Ordinal) && body.Contains("的"))
+                    || body.Contains("成功攻占了"))
+                {
+                    enemyCities++;
+                }
+                else if (body.StartsWith("领军进驻", StringComparison.Ordinal)
+                    || body.StartsWith("领军占领了", StringComparison.Ordinal))
+                {
+                    emptyCities++;
+                }
+
+                LifeCategory category = ClassifyLifeEntry(body);
+                rawEntries.Add(new LifeEntry(year, month, day, body, category, index++));
+            }
+
+            // 同年月内合并完全相同的重复条目（兼容旧存档里重复记录的打跑盗贼等刷屏行）
+            var merged = new List<LifeEntry>(rawEntries.Count);
+            var seenInMonth = new Dictionary<string, LifeEntry>();
+            foreach (LifeEntry entry in rawEntries)
+            {
+                if (entry.Year > 0)
+                {
+                    string key = entry.Year + "-" + entry.Month + "|" + entry.Text;
+                    if (seenInMonth.TryGetValue(key, out LifeEntry existing))
+                    {
+                        existing.RepeatCount++;
+                        continue;
+                    }
+                    seenInMonth[key] = entry;
+                }
+                merged.Add(entry);
+            }
+            return merged;
+        }
+
+        private static LifeCategory ClassifyLifeEntry(string text)
+        {
+            // 分类精简为 3 项：征战（Battle）、仕途（Career，含官职/称号/修习）、人际（Relation，含生卒/亲缘/刺杀处决）
+
+            if (text.Contains("阵亡") || text.Contains("战死了") || text.Contains("同归于尽")
+                || text.Contains("单挑") || text.Contains("阵前恶战") || text.Contains("阵前死斗") || text.Contains("突击")
+                || text.Contains("领军攻克") || text.Contains("领军占领") || text.Contains("领军进驻")
+                || text.Contains("击破") || text.Contains("攻占") || text.Contains("守住")
+                || text.Contains("守备") || text.Contains("战斗"))
+            {
+                return LifeCategory.Battle;
+            }
+
+            if (text.Contains("辞世") || text.Contains("逝世") || text.Contains("离开人世")
+                || text.Contains("处决") || text.Contains("所斩") || text.Contains("暗杀") || text.Contains("刺杀") || text.Contains("行刺")
+                || text.Contains("伉俪") || text.Contains("夫妻") || text.Contains("金兰") || text.Contains("义兄弟")
+                || text.Contains("义姊妹") || text.Contains("育有") || text.Contains("诞下")
+                || text.Contains("妃") || text.Contains("后宫") || text.Contains("离宫")
+                || text.Contains("成年") || text.Contains("长大成人"))
+            {
+                return LifeCategory.Relation;
+            }
+
+            return LifeCategory.Career;
+        }
+
+        // 填充编年史时间轴：年份+虚岁分组、同月合并，统一透明净底，年份处保留原版 7x7 古金小方块
+        private void PopulateTimeline(VerticalStackPanel host, int width, bool allowFilter)
+        {
+            if (this.lifeEntries.Count == 0)
+            {
+                host.Widgets.Add(CreateLabel("尚无经历", MyraSkin.FontSizeCaption, TextSecondary));
+                return;
+            }
+
+            IEnumerable<LifeEntry> query = this.lifeEntries;
+            if (allowFilter && this.selectedLifeCategory != LifeCategory.All)
+            {
+                query = query.Where(x => x.Category == this.selectedLifeCategory);
+            }
+
+            List<LifeEntry> filtered = (allowFilter && this.lifeAscending
+                ? query.OrderByDescending(x => x.OriginalIndex)
+                : query.OrderBy(x => x.OriginalIndex)).ToList();
+
+            if (filtered.Count == 0)
+            {
+                host.Widgets.Add(CreateLabel("当前筛选条件下暂无经历", MyraSkin.FontSizeCaption, TextSecondary));
+                return;
+            }
+
+            var timeline = new VerticalStackPanel
+            {
+                Spacing = 8,
+                Padding = new Thickness(0, 2, 0, 8),
+                Background = new TimelineBrush(DividerColor, LifeAxisCenterX, 10)
+            };
+
+            int lastYear = int.MinValue;
+            int lastMonth = int.MinValue;
+            bool firstGroup = true;
+            foreach (LifeEntry entry in filtered)
+            {
+                if (entry.Year != lastYear)
+                {
+                    if (!firstGroup)
+                    {
+                        timeline.Widgets.Add(CreateSpacer(10));
+                    }
+                    timeline.Widgets.Add(this.CreateYearGroupHeader(entry.Year, width));
+                    lastYear = entry.Year;
+                    lastMonth = int.MinValue;
+                    firstGroup = false;
+                }
+
+                bool showMonth = entry.Year > 0 && entry.Month > 0 && entry.Month != lastMonth;
+                if (entry.Year > 0 && entry.Month > 0)
+                {
+                    lastMonth = entry.Month;
+                }
+
+                timeline.Widgets.Add(this.CreateTimelineEntryRow(entry, showMonth, width));
+            }
+
+            host.Widgets.Add(timeline);
+        }
+
+        // 年份分段头：沿用最早的 7x7 古金实心小方块 + 年份 + 虚岁 + 延伸细横线
+        private Widget CreateYearGroupHeader(int year, int width)
+        {
+            var row = new HorizontalStackPanel
+            {
+                Width = width
+            };
+            var nodeTrack = new Panel
+            {
+                Width = LifeAxisTrackWidth,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            nodeTrack.Widgets.Add(new Panel
+            {
+                Width = LifeAxisTrackWidth,
+                Height = LifeAxisTrackWidth,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = new SolidBrush(GoldDim)
+            });
+            row.Widgets.Add(nodeTrack);
+            row.Widgets.Add(new Panel { Width = LifeAxisGap });
+
+            string yearText = year > 0 ? year + "年" : "其他经历";
+            Label yearLabel = CreateLabel(yearText, MyraSkin.FontSizePrimary, Gold);
+            yearLabel.VerticalAlignment = VerticalAlignment.Center;
+            row.Widgets.Add(yearLabel);
+
+            int usedWidth = LifeAxisTrackWidth + LifeAxisGap
+                + (int)Math.Ceiling(TextManager.GetFont(MyraSkin.FontSizePrimary).MeasureString(yearText).X);
+
+            // 与全游戏 Person.Age / DisplayedAge 口径一致：仅开启武将寿命且非不老不死时显示周岁
+            if (year > 0 && Session.GlobalVariables.PersonNaturalDeath == true && !this.person.Immortal
+                && this.person.YearBorn > 0 && year >= this.person.YearBorn)
+            {
+                int age = year - this.person.YearBorn;
+                if (age > 0)
+                {
+                    string ageText = " · " + age + "岁";
+                    Label ageLabel = CreateLabel(ageText, MyraSkin.FontSizeCaption, TextSecondary);
+                    ageLabel.VerticalAlignment = VerticalAlignment.Center;
+                    row.Widgets.Add(ageLabel);
+                    usedWidth += (int)Math.Ceiling(TextManager.GetFont(MyraSkin.FontSizeCaption).MeasureString(ageText).X);
+                }
+            }
+
+            int lineWidth = width - usedWidth - 14;
+            if (lineWidth >= 16)
+            {
+                row.Widgets.Add(new Panel
+                {
+                    Width = lineWidth,
+                    Height = 1,
+                    Margin = new Thickness(10, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Background = new SolidBrush(DividerColor * 0.55f)
+                });
+            }
+            return row;
+        }
+
+        // 单条履历行：左侧只留安静的时间轴引导线（不再堆砌杂点），统一透明净底，右对齐月份 + 克制高亮正文
+        private Widget CreateTimelineEntryRow(LifeEntry entry, bool showMonth, int width)
+        {
+            var row = new HorizontalStackPanel
+            {
+                Width = width
+            };
+            row.Widgets.Add(new Panel { Width = LifeAxisTrackWidth + LifeAxisGap + 2 });
+
+            string monthText = showMonth ? entry.Month + "月" : "";
+            Label monthLabel = CreateLabel(monthText, MyraSkin.FontSizeCaption, TextSecondary);
+            monthLabel.Width = LifeMonthWidth;
+            monthLabel.TextAlign = FontStashSharp.RichText.TextHorizontalAlignment.Right;
+            monthLabel.VerticalAlignment = VerticalAlignment.Top;
+            monthLabel.Margin = new Thickness(0, 1, 0, 0);
+            row.Widgets.Add(monthLabel);
+            row.Widgets.Add(new Panel { Width = LifeMonthGap });
+
+            int bodyWidth = width - (LifeAxisTrackWidth + LifeAxisGap + 2) - LifeMonthWidth - LifeMonthGap - 6;
+            string richText = HighlightLifeText(entry.Text, entry.RepeatCount);
+            Label bodyLabel = CreateWrappedLabel(richText, MyraSkin.FontSizeBody, TextPrimary, Math.Max(100, bodyWidth));
+            bodyLabel.VerticalAlignment = VerticalAlignment.Top;
+            row.Widgets.Add(bodyLabel);
+            return row;
+        }
+
+        // 对单条履历做克制的关键词富文本着色（全篇只用古金与暗赭红，保持史书观感）
+        private static string HighlightLifeText(string text, int repeatCount)
+        {
+            string safe = (text ?? "").Replace("/", "／");
+            var spans = new List<(int Start, int Length, Color Color)>();
+
+            foreach (Match m in LifeQuoteHighlight.Matches(safe))
+            {
+                spans.Add((m.Index, m.Length, GoldLight));
+            }
+            foreach (Match m in LifeTitleHighlight.Matches(safe))
+            {
+                Group g = m.Groups["t"];
+                if (g.Success && g.Length > 0 && g.Length <= 12)
+                {
+                    spans.Add((g.Index, g.Length, GoldLight));
+                }
+            }
+            foreach (Match m in LifeNumberHighlight.Matches(safe))
+            {
+                spans.Add((m.Index, m.Length, GoldLight));
+            }
+            foreach (Match m in LifePositiveHighlight.Matches(safe))
+            {
+                spans.Add((m.Index, m.Length, GoldLight));
+            }
+            foreach (Match m in LifeDangerHighlight.Matches(safe))
+            {
+                spans.Add((m.Index, m.Length, Hostile));
+            }
+
+            string normal = FormatColorCode(TextPrimary);
+            var sb = new StringBuilder(safe.Length + 64);
+            sb.Append(normal);
+
+            if (spans.Count == 0)
+            {
+                sb.Append(safe);
+            }
+            else
+            {
+                // 起点在前优先，同起点较长优先，自动跳过重叠区间
+                spans.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : b.Length.CompareTo(a.Length));
+                int cursor = 0;
+                foreach (var span in spans)
+                {
+                    if (span.Start < cursor)
                     {
                         continue;
                     }
-                    Match match = InGameLine.Match(line);
-                    entries.Add(match.Success
-                        ? new KeyValuePair<string, string>(match.Groups[1].Value, match.Groups[3].Value)
-                        : new KeyValuePair<string, string>("", line));
+                    if (span.Start > cursor)
+                    {
+                        sb.Append(safe, cursor, span.Start - cursor);
+                    }
+                    sb.Append(FormatColorCode(span.Color))
+                        .Append(safe, span.Start, span.Length)
+                        .Append(normal);
+                    cursor = span.Start + span.Length;
+                }
+                if (cursor < safe.Length)
+                {
+                    sb.Append(safe, cursor, safe.Length - cursor);
                 }
             }
-            if (entries.Count == 0)
-            {
-                return CreateLabel("尚无经历", MyraSkin.FontSizeCaption, TextSecondary);
-            }
 
-            // 左边一条竖线，每条经历前一个圆点
-            var list = new VerticalStackPanel
+            if (repeatCount > 1)
             {
-                Spacing = 14,
-                Padding = new Thickness(0, 4, 0, 4),
-                Background = new TimelineBrush(DividerColor, 3)
-            };
-            // 日期栏按最长的日期定宽，和内容只隔一点
-            const int dotWidth = 7;
-            const int dotGap = 10;
-            SpriteFontBase dateFont = TextManager.GetFont(MyraSkin.FontSizeCaption);
-            int dateWidth = (int)Math.Ceiling(entries.Max(x => dateFont.MeasureString(x.Key).X)) + 8;
-            foreach (var entry in entries)
-            {
-                var row = new HorizontalStackPanel();
-                var dot = new Panel
-                {
-                    Padding = new Thickness(0, 6, dotGap, 0),
-                    VerticalAlignment = VerticalAlignment.Top
-                };
-                dot.Widgets.Add(new Panel
-                {
-                    Width = dotWidth,
-                    Height = dotWidth,
-                    Background = new SolidBrush(GoldDim)
-                });
-                row.Widgets.Add(dot);
-                Label date = CreateLabel(entry.Key, MyraSkin.FontSizeCaption, TextSecondary);
-                date.Width = dateWidth;
-                row.Widgets.Add(date);
-                row.Widgets.Add(CreateWrappedLabel(entry.Value, MyraSkin.FontSizeBody, TextPrimary, width - dotWidth - dotGap - dateWidth));
-                list.Widgets.Add(row);
+                sb.Append(FormatColorCode(TextSecondary)).Append("（共").Append(repeatCount).Append("次）");
             }
-            return list;
+            return sb.Append("/cd").ToString();
+        }
+
+        private static string FormatColorCode(Color color)
+        {
+            return "/c[#" + color.R.ToString("X2") + color.G.ToString("X2") + color.B.ToString("X2") + "]";
         }
 
         #endregion
@@ -1784,21 +2358,68 @@ namespace PersonDetailPlugin
             }
         }
 
-        // 时间线左边的竖线，画在圆点中间
+        private enum LifeCategory
+        {
+            All,
+            Battle,
+            Career,
+            Relation
+        }
+
+        private class LifeEntry
+        {
+            public readonly int Year;
+            public readonly int Month;
+            public readonly int Day;
+            public readonly string Text;
+            public readonly LifeCategory Category;
+            public readonly int OriginalIndex;
+            public int RepeatCount = 1;
+
+            public LifeEntry(int year, int month, int day, string text, LifeCategory category, int originalIndex)
+            {
+                this.Year = year;
+                this.Month = month;
+                this.Day = day;
+                this.Text = text;
+                this.Category = category;
+                this.OriginalIndex = originalIndex;
+            }
+        }
+
+        private class FilterButtonItem
+        {
+            public readonly LifeCategory Category;
+            public readonly Button Button;
+            public readonly Label Label;
+
+            public FilterButtonItem(LifeCategory category, Button button, Label label)
+            {
+                this.Category = category;
+                this.Button = button;
+                this.Label = label;
+            }
+        }
+
+        // 时间线左边的竖线，画在节点中心，顶部从首个年份框内起笔不向上冒尖
         private class TimelineBrush : IBrush
         {
             private readonly Color line;
             private readonly int x;
+            private readonly int topOffset;
 
-            public TimelineBrush(Color line, int x)
+            public TimelineBrush(Color line, int x, int topOffset = 0)
             {
                 this.line = line;
                 this.x = x;
+                this.topOffset = topOffset;
             }
 
             public void Draw(RenderContext context, Rectangle dest, Color color)
             {
-                context.FillRectangle(new Rectangle(dest.X + this.x, dest.Y, 1, dest.Height), this.line);
+                int height = dest.Height - this.topOffset;
+                if (height <= 0) return;
+                context.FillRectangle(new Rectangle(dest.X + this.x, dest.Y + this.topOffset, 1, height), this.line);
             }
         }
 
