@@ -6527,20 +6527,35 @@ namespace GameObjects
 
             // 混合兵种编成排序：优先确保步/盾抗线 + 弓/弩输出 + 骑兵侧翼 + 攻城器械（有护卫时）配齐，再按战力补满
             var orderedList = new List<Troop>();
-            var pickedSet = new HashSet<Troop>();
+            // 模拟部队未分配正式 ID（均为 0），GameObject.Equals 按 ID 判等，必须按引用去重否则会全部碰撞坍缩为 1 支
+            var pickedSet = new HashSet<Troop>(ReferenceEqualityComparer.Instance);
+            var pickedLeaders = new HashSet<Person>();
             bool wantSiege = destination != null && destination.Endurance > 100;
 
             void PickFirstByType(MilitaryType mType)
             {
+                Troop fallback = null;
                 foreach (Troop t in list)
                 {
                     if (pickedSet.Contains(t)) continue;
-                    if (t.Army?.Kind?.Type == mType)
+                    if (t.Army?.Kind?.Type != mType) continue;
+                    Person tLeader = t.Candidates != null && t.Candidates.Count > 0 ? t.Candidates[0] as Person : t.Leader;
+                    if (tLeader == null || !pickedLeaders.Contains(tLeader))
                     {
                         orderedList.Add(t);
                         pickedSet.Add(t);
-                        break;
+                        if (tLeader != null) pickedLeaders.Add(tLeader);
+                        return;
                     }
+                    if (fallback == null)
+                    {
+                        fallback = t;
+                    }
+                }
+                if (fallback != null)
+                {
+                    orderedList.Add(fallback);
+                    pickedSet.Add(fallback);
                 }
             }
 
@@ -11481,16 +11496,21 @@ namespace GameObjects
 
         public InformationKind GetFirstHalfInformationKind()
         {
+            return GetFirstHalfInformationKind(false);
+        }
+
+        public InformationKind GetFirstHalfInformationKind(bool forOffensiveRecon)
+        {
             bool isAI = BelongedFaction != null && !Session.Current.Scenario.IsPlayer(BelongedFaction);
             var econCfg = FactionScaleHelper.EconomyAI;
-            int maxAllowedInfoCost = isAI
+            int maxAllowedMonthlyInfoCost = isAI
                 ? Math.Max(300, (int)(ExpectedFund * Math.Clamp(econCfg.MaxInfoMonthlyFundShare, 0.01f, 0.50f)))
                 : int.MaxValue;
-            if (isAI)
+            if (isAI && !forOffensiveRecon)
             {
                 if (econCfg.MaxFactionAIInformations <= 0
                     || !IsFundAbundant
-                    || InformationDayCost * 30 >= maxAllowedInfoCost
+                    || InformationDayCost * 30 >= maxAllowedMonthlyInfoCost
                     || BelongedFaction.InformationCount >= econCfg.MaxFactionAIInformations)
                 {
                     return null;
@@ -11510,9 +11530,21 @@ namespace GameObjects
             foreach (var informationKind in Session.Current.Scenario.GameCommonData.AllInformationKinds.Values)
             {
                 if (informationKind.CostFund > Fund) continue;
-                if (isAI && (Fund - informationKind.CostFund < EnoughFund || informationKind.CostFund > maxAllowedInfoCost)) continue;
+                if (isAI)
+                {
+                    if (forOffensiveRecon)
+                    {
+                        // 战前临时侦察只需承担数天情报费，保留基本运转底线即可，不受“25万富裕门槛/闲置月费上限”卡死
+                        int minReserve = Math.Min(EnoughFund, 3000);
+                        if (Fund - informationKind.CostFund * 4 < minReserve) continue;
+                    }
+                    else
+                    {
+                        if (Fund - informationKind.CostFund < EnoughFund || informationKind.CostFund * 30 > maxAllowedMonthlyInfoCost) continue;
+                    }
+                }
 
-                if (informationKind.Level <= InformationLevel.Medium || GameObject.GetChance(20))
+                if (forOffensiveRecon || informationKind.Level <= InformationLevel.Medium || GameObject.GetChance(20))
                 {
                     availKinds.Add(informationKind);
                 }
@@ -11521,6 +11553,13 @@ namespace GameObjects
             var count = availKinds.Count;
 
             if (count == 0) return null;
+
+            if (isAI && forOffensiveRecon)
+            {
+                // 战前侦察优先选用成本最低的情报网，用完即撤，避免无效烧钱
+                availKinds.Sort((x, y) => x.CostFund.CompareTo(y.CostFund));
+                return availKinds[0];
+            }
 
             var index = StaticMethods.Random(count / 2);
 
@@ -13203,9 +13242,53 @@ namespace GameObjects
             RemoveInformations(Informations.ToList());
         }
 
+        private bool IsInformationProtectedForCampaign(Information inf)
+        {
+            if (inf == null || inf.Area == null || BelongedFaction == null) return false;
+
+            int dayInTurn = Math.Max(1, Session.Parameters.DayInTurn);
+            int maxCampaignReconDays = Math.Max(15, 4 * dayInTurn);
+            if (inf.DaysStarted > maxCampaignReconDays) return false;
+
+            var scenario = Session.Current.Scenario;
+            bool hasOwnTroop = false;
+            bool hasEnemyTroop = false;
+
+            foreach (var point in inf.Area.Area)
+            {
+                var arch = scenario.GetArchitectureByPosition(point);
+                if (arch != null)
+                {
+                    if (PlanArchitecture != null && arch == PlanArchitecture)
+                    {
+                        return true;
+                    }
+                    var legion = BelongedFaction.GetLegion(arch);
+                    if (legion != null && legion.Kind == LegionKind.Offensive && legion.Troops.Count > 0)
+                    {
+                        return true;
+                    }
+                }
+
+                if (inf.DaysStarted <= 2 * dayInTurn && (!hasOwnTroop || !hasEnemyTroop))
+                {
+                    var troop = scenario.GetTroopByPosition(point);
+                    if (troop != null)
+                    {
+                        if (troop.BelongedFaction == BelongedFaction) hasOwnTroop = true;
+                        else if (!IsFriendly(troop.BelongedFaction)) hasEnemyTroop = true;
+                        if (hasOwnTroop && hasEnemyTroop) return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         private void InformationDayEvent()
         {
-            // AI 城池严格按配置控费与限额，避免像旧版一样单城情报网每月烧掉上万资金拖垮财政
+            // AI 城池严格按配置控费与限额，避免像旧版一样单城情报网每月烧掉上万资金拖垮财政；
+            // 但豁免正在支撑 PlanArchitecture 出征侦察或活跃进攻军团的短期情报网，用完即裁撤
             if (Informations.Count > 0 && BelongedFaction != null && !Session.Current.Scenario.IsPlayer(BelongedFaction))
             {
                 var econCfg = FactionScaleHelper.EconomyAI;
@@ -13228,6 +13311,7 @@ namespace GameObjects
                         for (int i = 0; i < Informations.Count; i++)
                         {
                             var inf = Informations[i];
+                            if (IsInformationProtectedForCampaign(inf)) continue;
                             if (costliest == null || inf.DayCost > costliest.DayCost)
                             {
                                 costliest = inf;
@@ -14667,28 +14751,39 @@ namespace GameObjects
                                 }
                             }
                     }
+                    else if (GettingInformationArchitectures().Contains(wayToTarget.A))
+                    {
+                        this.PlanArchitecture = wayToTarget.A;
+                    }
                     else if (this.InformationAvail())
                     {
                         Routeway routeway = this.GetRouteway(wayToTarget, true);
-                        if ((routeway != null) && ((routeway.LastPoint.BuildFundCost * (4 + ((wayToTarget.A.AreaCount >= 4) ? 2 : 0))) <= this.Fund))
+                        bool routewayFundOk = routeway != null
+                            && (!Session.GlobalVariables.LiangdaoXitong
+                                || (routeway.LastPoint.BuildFundCost * (4 + ((wayToTarget.A.AreaCount >= 4) ? 2 : 0))) <= this.Fund);
+                        if (routeway == null)
+                        {
+                            this.PlanArchitecture = null;
+                        }
+                        else if (routewayFundOk)
                         {
                             double foodRateBySeason = Session.Current.Scenario.Date.GetFoodRateBySeason(Session.Current.Scenario.Date.GetSeason(routeway.Length));
                             if (((this.Food * foodRateBySeason) >= (this.FoodCeiling / 3)) || this.IsSelfFoodEnoughForOffensive(wayToTarget, routeway))
                             {
-                                this.PlanArchitecture = wayToTarget.A;
                                 Person firstHalfPerson = GetFirstHalfPerson(x => x.InformationAbility);
                                 if (firstHalfPerson != null && firstHalfPerson.LocationArchitecture != null)
                                 {
-                                    var informationKind = GetFirstHalfInformationKind();
+                                    var informationKind = GetFirstHalfInformationKind(forOffensiveRecon: true);
                                     firstHalfPerson.InformationKindID = informationKind?.ID ?? -1;
-                                    
+
                                     if (informationKind != null)
                                     {
-                                        List<Architecture> gettingInfo = GettingInformationArchitectures();
-                                        if (!gettingInfo.Contains(wayToTarget.A))
-                                        {
-                                            firstHalfPerson.GoForInformation(Session.Current.Scenario.GetClosestPoint(wayToTarget.A.ArchitectureArea, this.Position));
-                                        }
+                                        this.PlanArchitecture = wayToTarget.A;
+                                        firstHalfPerson.GoForInformation(Session.Current.Scenario.GetClosestPoint(wayToTarget.A.ArchitectureArea, this.Position));
+                                    }
+                                    else
+                                    {
+                                        this.PlanArchitecture = null;
                                     }
                                 }
                                 else
@@ -14697,6 +14792,10 @@ namespace GameObjects
                                 }
                             }
                         }
+                    }
+                    else
+                    {
+                        this.PlanArchitecture = null;
                     }
 
                 }
