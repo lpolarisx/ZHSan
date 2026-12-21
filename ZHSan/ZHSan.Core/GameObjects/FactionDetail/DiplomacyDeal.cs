@@ -102,6 +102,7 @@ namespace GameObjects.FactionDetail
         public bool Marriage;
         public Person SourceMarriagePerson;
         public Person TargetMarriagePerson;
+        public int PaidMarriageFee;
 
         /// <summary>
         /// 质子期限月数（GiveHostagePerson 或 RequestHostagePerson 任一不为空时生效）
@@ -141,6 +142,19 @@ namespace GameObjects.FactionDetail
 
         public bool HasGiveTribute => GiveTributeFund > 0 && GiveTributeMonths > 0;
         public bool HasRequestTribute => RequestTributeFund > 0 && RequestTributeMonths > 0;
+        public bool HasSpecificMarriagePersons => Marriage && SourceMarriagePerson != null && TargetMarriagePerson != null;
+        public bool IsSourceMarryingTargetFemale => HasSpecificMarriagePersons && !SourceMarriagePerson.Sex && TargetMarriagePerson.Sex;
+        public bool IsSourceMarryingOutFemale => HasSpecificMarriagePersons && SourceMarriagePerson.Sex && !TargetMarriagePerson.Sex;
+
+        /// <summary>
+        /// 当前协议需由提议方承担的联姻礼金（使者已出发则取实际预扣数额）
+        /// </summary>
+        public int GetMarriageBetrothalFee()
+        {
+            if (!this.Marriage) return 0;
+            if (this.PaidMarriageFee > 0) return this.PaidMarriageFee;
+            return DiplomacyTreatyHelper.GetMarriageBetrothalFee(this.Source, this.SourceMarriagePerson, this.Target, this.TargetMarriagePerson);
+        }
 
         public bool IsEmpty =>
             GiveFund == 0 && GiveFood == 0 && GiveArchitectures.Count == 0 && !HasGiveTribute
@@ -186,6 +200,7 @@ namespace GameObjects.FactionDetail
             Marriage = false;
             SourceMarriagePerson = null;
             TargetMarriagePerson = null;
+            PaidMarriageFee = 0;
             HostageMonths = 12;
             VassalMonths = DefaultVassalMonths;
         }
@@ -282,6 +297,7 @@ namespace GameObjects.FactionDetail
                 Marriage = Marriage,
                 SourceMarriagePersonID = SourceMarriagePerson?.ID ?? 0,
                 TargetMarriagePersonID = TargetMarriagePerson?.ID ?? 0,
+                MarriageFee = PaidMarriageFee > 0 ? PaidMarriageFee : GetMarriageBetrothalFee(),
                 HostageMonths = HostageMonths,
                 VassalMonths = VassalMonths
             };
@@ -341,6 +357,7 @@ namespace GameObjects.FactionDetail
                 Marriage = config.Marriage,
                 SourceMarriagePerson = config.SourceMarriagePersonID > 0 ? scenario.AllPersons.GetValueOrDefault(config.SourceMarriagePersonID) : null,
                 TargetMarriagePerson = config.TargetMarriagePersonID > 0 ? scenario.AllPersons.GetValueOrDefault(config.TargetMarriagePersonID) : null,
+                PaidMarriageFee = Math.Max(0, config.MarriageFee),
                 HostageMonths = config.HostageMonths > 0 ? config.HostageMonths : 12,
                 VassalMonths = config.VassalMonths > 0 ? config.VassalMonths : DefaultVassalMonths
             };
@@ -393,9 +410,13 @@ namespace GameObjects.FactionDetail
             }
             if (!sourcePaid && this.SourceArchitecture != null)
             {
-                if (this.GiveFund > this.SourceArchitecture.Fund)
+                int marriageFee = this.GetMarriageBetrothalFee();
+                int totalFundNeeded = this.GiveFund + marriageFee;
+                if (totalFundNeeded > this.SourceArchitecture.Fund)
                 {
-                    return this.SourceArchitecture.Name + "资金不足。";
+                    return marriageFee > 0
+                        ? $"{this.SourceArchitecture.Name}资金不足（需 {totalFundNeeded:N0}，含联姻礼金 {marriageFee:N0}）。"
+                        : this.SourceArchitecture.Name + "资金不足。";
                 }
                 if (this.GiveFood > this.SourceArchitecture.Food)
                 {
@@ -602,15 +623,20 @@ namespace GameObjects.FactionDetail
                 {
                     return "双方关系须达到 20 以上方可提请联姻。";
                 }
+                if ((this.SourceMarriagePerson != null) != (this.TargetMarriagePerson != null))
+                {
+                    return "指定人物联姻须同时选定双方人选。";
+                }
                 if (this.SourceMarriagePerson != null && this.TargetMarriagePerson != null)
                 {
-                    if (!this.SourceMarriagePerson.Alive || this.SourceMarriagePerson.Spouse != null || this.SourceMarriagePerson.BelongedFaction != this.Source)
+                    if (!DiplomacyTreatyHelper.CanMarryDiplomatically(
+                        this.SourceMarriagePerson, this.Source, this.TargetMarriagePerson, this.Target, out string marriageReason))
                     {
-                        return "我方联姻人选状态已变化。";
+                        return marriageReason;
                     }
-                    if (!this.TargetMarriagePerson.Alive || this.TargetMarriagePerson.Spouse != null || this.TargetMarriagePerson.BelongedFaction != this.Target)
+                    if (this.Envoys != null && this.Envoys.Contains(this.SourceMarriagePerson))
                     {
-                        return "对方联姻人选状态已变化。";
+                        return $"{this.SourceMarriagePerson.Name}乃此次婚配当事人，不便兼充议亲使者，请另择他人出使。";
                     }
                 }
             }
@@ -677,20 +703,24 @@ namespace GameObjects.FactionDetail
         }
 
         /// <summary>
-        /// 使者出发时先扣下提议方的钱粮，由使者带去
+        /// 使者出发时先扣下提议方的钱粮及联姻礼金，由使者带去
         /// </summary>
         public void PaySource()
         {
-            this.SourceArchitecture.DecreaseFund(this.GiveFund);
+            int marriageFee = this.GetMarriageBetrothalFee();
+            this.PaidMarriageFee = marriageFee;
+            this.SourceArchitecture.DecreaseFund(this.GiveFund + marriageFee);
             this.SourceArchitecture.DecreaseFood(this.GiveFood);
         }
 
         /// <summary>
-        /// 谈不成时退回提议方的钱粮
+        /// 谈不成时退回提议方的钱粮及联姻礼金
         /// </summary>
         public void RefundSource()
         {
-            Refund(this.Source, this.SourceArchitecture, this.GiveFund, this.GiveFood);
+            int marriageFee = this.PaidMarriageFee > 0 ? this.PaidMarriageFee : this.GetMarriageBetrothalFee();
+            Refund(this.Source, this.SourceArchitecture, this.GiveFund + marriageFee, this.GiveFood);
+            this.PaidMarriageFee = 0;
         }
 
         public static void RefundSource(DiplomacyDealConfig config)
@@ -699,7 +729,7 @@ namespace GameObjects.FactionDetail
             Faction source = scenario.Factions.GetValueOrDefault(config.SourceFactionID);
             if (source != null)
             {
-                Refund(source, scenario.Architectures.GetValueOrDefault(config.SourceArchitectureID), config.GiveFund, config.GiveFood);
+                Refund(source, scenario.Architectures.GetValueOrDefault(config.SourceArchitectureID), config.GiveFund + Math.Max(0, config.MarriageFee), config.GiveFood);
             }
         }
 
@@ -937,26 +967,40 @@ namespace GameObjects.FactionDetail
                 // 联姻
                 if (this.Marriage)
                 {
+                    int marriageFee = this.PaidMarriageFee > 0 ? this.PaidMarriageFee : this.GetMarriageBetrothalFee();
                     relation.MarriageMonths = DefaultMarriageMonths;
-                    relation.Relation += 55;
-                    this.Source.Leader?.AdjustRelation(this.Target.Leader, 15f, 5);
-                    this.Target.Leader?.AdjustRelation(this.Source.Leader, 15f, 5);
-                    if (this.SourceMarriagePerson != null && this.TargetMarriagePerson != null
-                        && this.SourceMarriagePerson.Alive && this.TargetMarriagePerson.Alive
-                        && this.SourceMarriagePerson.Spouse == null && this.TargetMarriagePerson.Spouse == null)
+
+                    if (this.HasSpecificMarriagePersons
+                        && DiplomacyTreatyHelper.ExecuteDiplomaticPersonMarriage(
+                            scenario, this.SourceMarriagePerson, this.Source, this.TargetMarriagePerson, this.Target,
+                            out Person groom, out Person bride, out bool enteredHougong, out Architecture destArch))
                     {
-                        this.SourceMarriagePerson.Spouse = this.TargetMarriagePerson;
-                        this.TargetMarriagePerson.Spouse = this.SourceMarriagePerson;
-                        this.SourceMarriagePerson.AdjustRelation(this.TargetMarriagePerson, 25f, 5);
-                        this.TargetMarriagePerson.AdjustRelation(this.SourceMarriagePerson, 25f, 5);
-                        scenario.YearTable.addCreateSpouseEntry(scenario.Date, this.SourceMarriagePerson, this.TargetMarriagePerson);
-                        relation.MarriageNote = $"{this.SourceMarriagePerson.Name}×{this.TargetMarriagePerson.Name}";
-                        parts.Add($"缔结政治联姻（{relation.MarriageNote}，姻亲{DefaultMarriageMonths}个月）");
+                        bool royalInvolved = groom == this.Source.Leader || groom == this.Target.Leader
+                            || (this.Source.Leader != null && this.SourceMarriagePerson.HasCloseStrainTo(this.Source.Leader))
+                            || (this.Target.Leader != null && this.TargetMarriagePerson.HasCloseStrainTo(this.Target.Leader));
+                        relation.Relation += royalInvolved ? 75 : 60;
+                        this.Source.Leader?.AdjustRelation(this.Target.Leader, 20f, 5);
+                        this.Target.Leader?.AdjustRelation(this.Source.Leader, 20f, 5);
+
+                        if (this.IsSourceMarryingTargetFemale && marriageFee > 0)
+                        {
+                            this.Target.Capital?.IncreaseFund(marriageFee);
+                        }
+
+                        string groomFactionName = groom == this.SourceMarriagePerson ? this.Source.Name : this.Target.Name;
+                        relation.MarriageNote = $"{groom.Name}×{bride.Name}";
+                        string roleResult = enteredHougong ? $"入{groom.Name}后宫" : $"与{groom.Name}结为连理，赴{destArch.Name}完婚";
+                        string feeNote = marriageFee > 0 ? $"，奉聘礼{marriageFee:N0}" : "";
+                        parts.Add($"喜结秦晋之好（{bride.Name}远嫁{groomFactionName}，{roleResult}{feeNote}，姻亲{DefaultMarriageMonths}个月）");
                     }
                     else
                     {
+                        relation.Relation += 40;
+                        this.Source.Leader?.AdjustRelation(this.Target.Leader, 12f, 4);
+                        this.Target.Leader?.AdjustRelation(this.Source.Leader, 12f, 4);
                         relation.MarriageNote = $"{this.Source.Name}与{this.Target.Name}宗室联姻";
-                        parts.Add($"缔结宗室联姻（姻亲{DefaultMarriageMonths}个月）");
+                        string feeNote = marriageFee > 0 ? $"，备礼{marriageFee:N0}" : "";
+                        parts.Add($"宗室互通婚好（姻亲{DefaultMarriageMonths}个月{feeNote}）");
                     }
                     primaryRecordKind = "Marriage";
                 }
@@ -1083,9 +1127,18 @@ namespace GameObjects.FactionDetail
             if (this.JointCampaignTarget != null) parts.Add("共同讨伐 " + this.JointCampaignTarget.Name);
             if (this.Marriage)
             {
-                parts.Add(this.SourceMarriagePerson != null && this.TargetMarriagePerson != null
-                    ? $"联姻({this.SourceMarriagePerson.Name}×{this.TargetMarriagePerson.Name})"
-                    : "宗室联姻");
+                int fee = this.GetMarriageBetrothalFee();
+                if (this.HasSpecificMarriagePersons)
+                {
+                    string dir = this.IsSourceMarryingTargetFemale
+                        ? $"{this.SourceMarriagePerson.Name}娶{this.TargetMarriagePerson.Name}，备聘{fee:N0}"
+                        : $"{this.SourceMarriagePerson.Name}远嫁{this.TargetMarriagePerson.Name}";
+                    parts.Add($"联姻({dir})");
+                }
+                else
+                {
+                    parts.Add(fee > 0 ? $"宗室联姻(备礼{fee:N0})" : "宗室联姻");
+                }
             }
             return parts.Count == 0 ? "无" : string.Join("、", parts);
         }

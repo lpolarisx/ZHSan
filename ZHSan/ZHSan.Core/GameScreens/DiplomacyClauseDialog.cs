@@ -525,17 +525,20 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     v => !this.relation.IsTrading || v > this.relation.TradeMonths);
 
                     bool allied = this.relation.IsAlliance || this.deal.AllianceMonths > 0;
-                    string summary = ResourceTradeHelper.FormatTradeSummary(this.deal.Source, this.deal.Target, allied);
-                    int srcUsed = ResourceTradeHelper.GetActiveTradePactCount(this.deal.Source);
-                    int srcMax = ResourceTradeHelper.GetMaxTradePacts(this.deal.Source);
-                    this.detailContent.Widgets.Add(CreateInfoBox(
-                        $"我方通商席位：{srcUsed}/{srcMax}\n{summary}",
-                        MyraSkin.TextFriendly));
+                    this.detailContent.Widgets.Add(DiplomacyDialog.BuildTradeSummaryCard(
+                        this.deal.Source, this.deal.Target, allied, DetailInnerWidth, showSlots: true));
                     break;
 
                 case DiplomacyClauseType.GiveFund:
-                    this.AddAmountConfig("资金数额", this.deal.SourceArchitecture?.Fund ?? 0, FundStep, this.deal.SourceArchitecture?.Name + "现有资金");
+                {
+                    int reservedFee = this.deal.GetMarriageBetrothalFee();
+                    int availFund = Math.Max(0, (this.deal.SourceArchitecture?.Fund ?? 0) - reservedFee);
+                    string fundTitle = reservedFee > 0
+                        ? $"{this.deal.SourceArchitecture?.Name}可赠资金（已预留联姻礼金 {reservedFee:N0}）"
+                        : this.deal.SourceArchitecture?.Name + "现有资金";
+                    this.AddAmountConfig("资金数额", availFund, FundStep, fundTitle);
                     break;
+                }
 
                 case DiplomacyClauseType.GiveFood:
                     this.AddAmountConfig("粮草数额", this.deal.SourceArchitecture?.Food ?? 0, FoodStep, this.deal.SourceArchitecture?.Name + "现有粮草");
@@ -610,7 +613,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
         }
 
-        private void AddRadioOptions(string title, (int Value, string Label)[] options, int current, Action<int> onPick, Func<int, bool> isOptionEnabled = null)
+        private void AddRadioOptions(string title, (int Value, string Label)[] options, int current, Action<int> onPick, Func<int, bool> isOptionEnabled = null, string disabledSuffix = "（短于现存期限）")
         {
             this.detailContent.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             var list = new VerticalStackPanel { Spacing = 6 };
@@ -627,7 +630,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     VerticalAlignment = VerticalAlignment.Center
                 };
                 row.Widgets.Add(MyraSkin.CreateCheckBoxIcon(selected, enabled));
-                var label = CreateLabel(text + (enabled ? "" : "（短于现存期限）"), 16,
+                var label = CreateLabel(text + (enabled ? "" : disabledSuffix), 16,
                     !enabled ? MyraSkin.TextDisabled : selected ? MyraSkin.TextHighlight : MyraSkin.TextPrimary);
                 label.VerticalAlignment = VerticalAlignment.Center;
                 row.Widgets.Add(label);
@@ -758,26 +761,23 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             int total = this.tempMonthly * this.tempDuration;
             string payer = giving ? this.deal.Source.Name : this.deal.Target.Name;
             this.detailContent.Widgets.Add(CreateInfoBox(
-                $"{payer}都城每月初自动支付 {this.tempMonthly:N0} 资金，累计总额 {total:N0}。若资金枯竭无力缴纳，将视作违约断贡并受损信誉。",
+                $"{payer}都城每月初按约献纳 {this.tempMonthly:N0} 金，合计 {total:N0} 金。若库藏空虚无力奉贡，便算背约失信。",
                 MyraSkin.TextSecondary));
         }
 
         private void AddArchitectureChecklist(bool giving)
         {
             List<Architecture> candidates = giving ? this.deal.GetGivableArchitectures() : this.deal.GetRequestableArchitectures();
-            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择割让的接壤城池（可多选）" : "选择索要的接壤城池（可多选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(giving ? "择定割让的边城（可多选）" : "择定索求的边城（可多选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             if (candidates.Count == 0)
             {
-                this.detailContent.Widgets.Add(CreateLabel(giving ? "没有可割让的接壤城池（都城与发起城不可割让）。" : "对方没有与我方接壤的非都城城池。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel(giving ? "暂无可割让的接壤边城（都城与本城不可割让）。" : "对方暂无与我接壤的边城。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             foreach (var arch in candidates)
             {
                 bool on = this.tempArchitectures.Contains(arch);
-                int val = giving
-                    ? (int)DiplomacyEvaluator.GetReceivedArchitectureValue(arch, this.deal.Target)
-                    : DiplomacyEvaluator.GetArchitectureValue(arch);
-                string sub = $"规模{arch.JianzhuGuimo}  人口{arch.Population:N0}" + (arch.IsImportant ? "  [重镇]" : "") + $"  估值{val:N0}";
+                string sub = $"规模 {arch.JianzhuGuimo} · 人口 {arch.Population:N0}" + (arch.IsImportant ? " · 重镇" : "");
                 Architecture captured = arch;
                 this.detailContent.Widgets.Add(this.CreateSelectableRow(arch.Name, sub, on, true, () =>
                 {
@@ -792,17 +792,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             List<Captive> candidates = giving
                 ? DiplomacyTreatyHelper.GetCaptivesHeldBy(this.deal.Source, this.deal.Target)
                 : DiplomacyTreatyHelper.GetCaptivesHeldBy(this.deal.Target, this.deal.Source);
-            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择释放的对方俘虏（可多选）" : "选择赎还的我方俘虏（可多选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(giving ? "择定礼送归国的对方降俘（可多选）" : "择定赎还的我方被俘将士（可多选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             if (candidates.Count == 0)
             {
-                this.detailContent.Widgets.Add(CreateLabel(giving ? "我方目前未关押该势力的俘虏。" : "对方目前未关押我方的俘虏。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel(giving ? "我方目前并未关押对方将士。" : "对方目前并未关押我方将士。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             foreach (var c in candidates)
             {
                 bool on = this.tempCaptives.Contains(c);
                 Person p = c.CaptivePerson;
-                string sub = $"武{p.Strength} 统{p.Command} 智{p.Intelligence} 政{p.Politics}  功绩{p.Merit:N0}";
+                string sub = $"武{p.Strength} 统{p.Command} 智{p.Intelligence} 政{p.Politics} · 功绩 {p.Merit:N0}";
                 Captive captured = c;
                 this.detailContent.Widgets.Add(this.CreateSelectableRow(p.Name, sub, on, true, () =>
                 {
@@ -815,16 +815,16 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         private void AddTreasureChecklist(bool giving)
         {
             List<Treasure> candidates = DiplomacyTreatyHelper.GetTradableTreasures(giving ? this.deal.Source : this.deal.Target);
-            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择君主名宝赠予对方（可多选）" : "选择索取对方君主的名宝（可多选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(giving ? "择定赠予对方的珍宝（可多选）" : "择定向对方求取的珍宝（可多选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             if (candidates.Count == 0)
             {
-                this.detailContent.Widgets.Add(CreateLabel(giving ? "我方君主目前没有可赠予的名宝。" : "对方君主目前没有持有可索取的名宝。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel(giving ? "我方主公囊中暂无可赠之珍宝。" : "对方君主手中暂无可求之珍宝。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             foreach (var t in candidates)
             {
                 bool on = this.tempTreasures.Contains(t);
-                string sub = $"价值 {t.Worth}  （外交折算约 {(int)DiplomacyEvaluator.GetTreasureValue(t):N0} 资金）";
+                string sub = $"宝物价值 {t.Worth}";
                 Treasure captured = t;
                 this.detailContent.Widgets.Add(this.CreateSelectableRow(t.Name, sub, on, true, () =>
                 {
@@ -844,17 +844,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             Faction owner = giving ? this.deal.Source : this.deal.Target;
             List<Person> candidates = DiplomacyTreatyHelper.GetEligibleHostageCandidates(owner).Take(16).ToList();
-            this.detailContent.Widgets.Add(CreateLabel(giving ? "选择派往对方为质的武将（单选）" : "选择要求对方入质的武将（单选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
+            this.detailContent.Widgets.Add(CreateLabel(giving ? "择定派赴对方为质的臣将（单选）" : "择定令对方入质的臣将（单选）", MyraSkin.FontSizeBody, MyraSkin.TextTitle));
             if (candidates.Count == 0)
             {
-                this.detailContent.Widgets.Add(CreateLabel("没有符合条件的在任武将可作为质子。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel("暂无合宜的在任臣将可遣为质。", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 return;
             }
             foreach (var p in candidates)
             {
                 bool on = this.tempHostage == p;
-                string tag = p.ID == owner.PrinceID ? "[储君] " : "";
-                string sub = $"{tag}功绩{p.Merit:N0}  政{p.Politics}  信誉折算约 {(int)DiplomacyEvaluator.GetHostageValue(p, this.tempDuration, owner):N0}";
+                string tag = p.ID == owner.PrinceID ? "储君 · " : "";
+                string sub = $"{tag}功绩 {p.Merit:N0} · 政治 {p.Politics}";
                 Person captured = p;
                 this.detailContent.Widgets.Add(this.CreateSelectableRow(p.Name, sub, on, false, () =>
                 {
@@ -887,44 +887,118 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
         }
 
+        private int GetTempMarriageFee()
+        {
+            return this.tempUseSpecificMarriage
+                ? DiplomacyTreatyHelper.GetMarriageBetrothalFee(this.deal.Source, this.tempSourceSpouse, this.deal.Target, this.tempTargetSpouse)
+                : DiplomacyTreatyHelper.GetMarriageBetrothalFee(this.deal.Source, null, this.deal.Target, null);
+        }
+
         private void AddMarriageConfig()
         {
-            var srcCandidates = DiplomacyTreatyHelper.GetEligibleMarriagePersons(this.deal.Source).Take(8).ToList();
-            var dstCandidates = DiplomacyTreatyHelper.GetEligibleMarriagePersons(this.deal.Target).Take(8).ToList();
-            bool canPickPair = srcCandidates.Count > 0 && dstCandidates.Count > 0;
+            var srcCandidates = DiplomacyTreatyHelper.SampleMarriageCandidates(this.deal.Source, this.deal.Target, this.deal.SourceMarriagePerson);
+            bool canPickPair = srcCandidates.Count > 0;
+            if (this.tempUseSpecificMarriage && !canPickPair)
+            {
+                this.tempUseSpecificMarriage = false;
+                this.tempSourceSpouse = null;
+                this.tempTargetSpouse = null;
+            }
 
+            List<Person> dstCandidates = new List<Person>();
+            if (this.tempUseSpecificMarriage && canPickPair)
+            {
+                if (this.tempSourceSpouse == null || !srcCandidates.Contains(this.tempSourceSpouse))
+                {
+                    this.tempSourceSpouse = srcCandidates[0];
+                }
+                dstCandidates = DiplomacyTreatyHelper.SampleMarriagePartners(this.tempSourceSpouse, this.deal.Source, this.deal.Target, this.deal.TargetMarriagePerson);
+                if (this.tempTargetSpouse == null || !dstCandidates.Contains(this.tempTargetSpouse))
+                {
+                    this.tempTargetSpouse = dstCandidates.FirstOrDefault();
+                }
+            }
+
+            int royalFee = DiplomacyTreatyHelper.GetMarriageBetrothalFee(this.deal.Source, null, this.deal.Target, null);
             this.AddRadioOptions("联姻方式", new[]
             {
-                (0, "宗室联姻（两家宗室互通婚好，不占具体武将配偶位）"),
-                (1, canPickPair ? "指定人物联姻（双方未婚适龄人物正式结为配偶）" : "指定人物联姻（双方暂无合适未婚人物）")
+                (0, $"宗室联姻（备礼 {royalFee:N0}）"),
+                (1, canPickPair ? "指定人物联姻（女方远嫁男方帐下）" : "指定人物联姻（暂无合适婚配人选）")
             }, this.tempUseSpecificMarriage ? 1 : 0, v =>
             {
                 this.tempUseSpecificMarriage = v == 1;
-                if (this.tempUseSpecificMarriage)
+                if (this.tempUseSpecificMarriage && canPickPair)
                 {
-                    this.tempSourceSpouse ??= srcCandidates.FirstOrDefault();
-                    this.tempTargetSpouse ??= dstCandidates.FirstOrDefault();
+                    if (this.tempSourceSpouse == null || !srcCandidates.Contains(this.tempSourceSpouse))
+                    {
+                        this.tempSourceSpouse = srcCandidates[0];
+                    }
+                    var partners = DiplomacyTreatyHelper.SampleMarriagePartners(this.tempSourceSpouse, this.deal.Source, this.deal.Target, this.deal.TargetMarriagePerson);
+                    if (this.tempTargetSpouse == null || !partners.Contains(this.tempTargetSpouse))
+                    {
+                        this.tempTargetSpouse = partners.FirstOrDefault();
+                    }
                 }
                 this.RebuildDetail();
-            }, v => v == 0 || canPickPair);
+            }, v => v == 0 || canPickPair, disabledSuffix: "");
+
+            if (!this.tempUseSpecificMarriage)
+            {
+                this.detailContent.Widgets.Add(CreateInfoBox(
+                    $"【宗室联姻】宗室互通婚好，不另动帐下将吏，结三年姻亲之谊。须自本城备办聘礼 {royalFee:N0}（使者启程时拨付，议不成则全数退还）。",
+                    MyraSkin.TextPrimary));
+            }
+            else if (this.tempSourceSpouse != null && this.tempTargetSpouse != null)
+            {
+                if (!this.tempSourceSpouse.Sex && this.tempTargetSpouse.Sex)
+                {
+                    int fee = DiplomacyTreatyHelper.GetMarriageBetrothalFee(this.deal.Source, this.tempSourceSpouse, this.deal.Target, this.tempTargetSpouse);
+                    bool toHougong = this.tempSourceSpouse == this.deal.Source.Leader && this.deal.Source.hougongValid;
+                    string roleDesc = toHougong
+                        ? $"入主公{this.tempSourceSpouse.Name}后宫，不预兵事"
+                        : $"归{this.tempSourceSpouse.Name}为妻（{(this.tempTargetSpouse.NvGuan ? "侍奉内帷，不预兵事" : "仍可随军任事")}）";
+                    this.detailContent.Widgets.Add(CreateInfoBox(
+                        $"【求亲迎娶】对方 {this.tempTargetSpouse.Name} 将远嫁我方帐下，{roleDesc}。\n须备聘礼 {fee:N0} 奉予女方都城。",
+                        MyraSkin.TextHighlight));
+                }
+                else if (this.tempSourceSpouse.Sex && !this.tempTargetSpouse.Sex)
+                {
+                    bool toHougong = this.tempTargetSpouse == this.deal.Target.Leader && this.deal.Target.hougongValid;
+                    string roleDesc = toHougong ? $"入{this.tempTargetSpouse.Name}后宫" : $"归{this.tempTargetSpouse.Name}为妻";
+                    this.detailContent.Widgets.Add(CreateInfoBox(
+                        $"【嫁女和亲】我方 {this.tempSourceSpouse.Name} 将远嫁{this.deal.Target.Name}帐下，{roleDesc}。\n无须另备聘金，足见我方修好之诚。",
+                        MyraSkin.TextFriendly));
+                }
+            }
 
             if (this.tempUseSpecificMarriage && canPickPair)
             {
-                this.detailContent.Widgets.Add(CreateLabel("我方联姻人物", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
+                this.detailContent.Widgets.Add(CreateLabel("我方婚配人选（择男求娶 / 择女和亲）", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 foreach (var p in srcCandidates)
                 {
                     Person captured = p;
-                    this.detailContent.Widgets.Add(this.CreateSelectableRow(p.Name, $"{(p.Sex ? "女" : "男")}  {p.Age}岁  功绩{p.Merit:N0}", this.tempSourceSpouse == p, false, () =>
+                    string sub = DiplomacyTreatyHelper.GetMarriagePersonSubtitle(p, this.deal.Source);
+                    this.detailContent.Widgets.Add(this.CreateSelectableRow(p.Name, sub, this.tempSourceSpouse == p, false, () =>
                     {
                         this.tempSourceSpouse = captured;
+                        var nextPartners = DiplomacyTreatyHelper.SampleMarriagePartners(captured, this.deal.Source, this.deal.Target, this.deal.TargetMarriagePerson);
+                        if (this.tempTargetSpouse == null || !nextPartners.Contains(this.tempTargetSpouse))
+                        {
+                            this.tempTargetSpouse = nextPartners.FirstOrDefault();
+                        }
                         this.RebuildDetail();
                     }));
                 }
-                this.detailContent.Widgets.Add(CreateLabel("对方联姻人物", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
+
+                string dstTitle = this.tempSourceSpouse != null && this.tempSourceSpouse.Sex
+                    ? "对方男方人选"
+                    : "对方女方人选";
+                this.detailContent.Widgets.Add(CreateLabel(dstTitle, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary));
                 foreach (var p in dstCandidates)
                 {
                     Person captured = p;
-                    this.detailContent.Widgets.Add(this.CreateSelectableRow(p.Name, $"{(p.Sex ? "女" : "男")}  {p.Age}岁  功绩{p.Merit:N0}", this.tempTargetSpouse == p, false, () =>
+                    string sub = DiplomacyTreatyHelper.GetMarriagePersonSubtitle(p, this.deal.Target);
+                    this.detailContent.Widgets.Add(this.CreateSelectableRow(p.Name, sub, this.tempTargetSpouse == p, false, () =>
                     {
                         this.tempTargetSpouse = captured;
                         this.RebuildDetail();
@@ -1083,7 +1157,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 DiplomacyClauseType.GiveTreasures or DiplomacyClauseType.RequestTreasures => this.tempTreasures.Count > 0,
                 DiplomacyClauseType.GiveHostage or DiplomacyClauseType.RequestHostage => this.tempHostage != null && this.tempDuration > 0,
                 DiplomacyClauseType.JointCampaign or DiplomacyClauseType.RequestReinforce => this.tempTargetFaction != null,
-                DiplomacyClauseType.Marriage => !this.tempUseSpecificMarriage || (this.tempSourceSpouse != null && this.tempTargetSpouse != null),
+                DiplomacyClauseType.Marriage => !this.tempUseSpecificMarriage
+                    || (this.tempSourceSpouse != null && this.tempTargetSpouse != null
+                        && DiplomacyTreatyHelper.CanMarryDiplomatically(this.tempSourceSpouse, this.deal.Source, this.tempTargetSpouse, this.deal.Target, out _)),
                 DiplomacyClauseType.Truce => this.tempDuration > this.relation.Truce,
                 DiplomacyClauseType.NonAggression => this.tempDuration > this.relation.NonAggressionMonths,
                 DiplomacyClauseType.Alliance => this.tempDuration > (this.relation.IsAlliance ? this.relation.AllianceMonths : 0),
@@ -1221,9 +1297,19 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     if (this.tempDuration == 0) this.tempDuration = 12;
                     break;
                 case DiplomacyClauseType.Marriage:
-                    this.tempUseSpecificMarriage = this.deal.SourceMarriagePerson != null && this.deal.TargetMarriagePerson != null;
-                    this.tempSourceSpouse = this.deal.SourceMarriagePerson;
-                    this.tempTargetSpouse = this.deal.TargetMarriagePerson;
+                    if (this.deal.SourceMarriagePerson != null && this.deal.TargetMarriagePerson != null
+                        && DiplomacyTreatyHelper.CanMarryDiplomatically(this.deal.SourceMarriagePerson, this.deal.Source, this.deal.TargetMarriagePerson, this.deal.Target, out _))
+                    {
+                        this.tempUseSpecificMarriage = true;
+                        this.tempSourceSpouse = this.deal.SourceMarriagePerson;
+                        this.tempTargetSpouse = this.deal.TargetMarriagePerson;
+                    }
+                    else
+                    {
+                        this.tempUseSpecificMarriage = false;
+                        this.tempSourceSpouse = null;
+                        this.tempTargetSpouse = null;
+                    }
                     break;
                 case DiplomacyClauseType.SourceVassal:
                 case DiplomacyClauseType.TargetVassal:
@@ -1306,6 +1392,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     break;
                 case DiplomacyClauseType.Marriage:
                     this.deal.Marriage = true;
+                    this.deal.PaidMarriageFee = 0;
                     this.deal.SourceMarriagePerson = this.tempUseSpecificMarriage ? this.tempSourceSpouse : null;
                     this.deal.TargetMarriagePerson = this.tempUseSpecificMarriage ? this.tempTargetSpouse : null;
                     break;
@@ -1355,6 +1442,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 case DiplomacyClauseType.Trade: this.deal.TradeMonths = 0; break;
                 case DiplomacyClauseType.Marriage:
                     this.deal.Marriage = false;
+                    this.deal.PaidMarriageFee = 0;
                     this.deal.SourceMarriagePerson = null;
                     this.deal.TargetMarriagePerson = null;
                     break;
@@ -1367,30 +1455,30 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         {
             return type switch
             {
-                DiplomacyClauseType.Truce => "双方停止军事敌对行为，在约定期限内不得相互进攻。停战期间每月双方关系小幅回暖。",
-                DiplomacyClauseType.NonAggression => "双方约定在期限内互不侵犯、不得擅启战端，每月关系稳步提升。适合专注他线作战时稳固侧翼。",
-                DiplomacyClauseType.Alliance => "主动缔结时效性军事同盟：期间互不进攻、共享视野与战时协同夹击、允许借道通行、通商红利+25%。盟期届满将和平解除，亦可提前续约。",
-                DiplomacyClauseType.MilitaryPassage => "双方允许彼此军队与补给线安全借道通行，并打通沿途商路过境。通行期间双方互不进攻。",
-                DiplomacyClauseType.JointCampaign => "约定于十二个月内联手讨伐指定的第三方敌对势力，双方与该目标关系骤降，盟友 AI 将优先调兵出征该敌。",
-                DiplomacyClauseType.RequestReinforce => "请求对方出兵牵制正在压迫我方的敌对势力，缓解前线压力；若双方为同盟，对方还会酌情急运援粮相助。",
-                DiplomacyClauseType.Trade => "缔结地域物产通商协定：双方互补的地域物产每月为都城带来商税资金红利并温和升温关系（纯资金收益，无物产出口方仅收微薄市税，不解锁兵种与科技）。",
-                DiplomacyClauseType.GiveTribute => "我方承诺在约定期限内每月初自动从都城拨付固定资金予对方，以细水长流之贡换取停战、同盟或缓和局势。",
-                DiplomacyClauseType.RequestTribute => "要求对方在约定期限内每月初向我方都城缴纳固定资金作为岁贡或战败赔款。",
-                DiplomacyClauseType.Marriage => "仿三国孙刘联姻之故事，两家缔结三十六个月姻亲纽带：立即大幅提升关系与君主好感、每月升温，且后续外交获大幅情面加成并降低结盟门槛。",
-                DiplomacyClauseType.GiveFund => "从本城府库赠予对方一笔资金；纯赠钱粮无索求时对方必欣然接受，并显著提升双方关系。",
-                DiplomacyClauseType.GiveFood => "从本城粮仓赠予对方一笔军粮，对方缺粮时估值更高。",
-                DiplomacyClauseType.RequestFund => "向对方都城索要资金；若双方交情深厚且我方紧缺，对方可能慷慨接济。",
-                DiplomacyClauseType.RequestFood => "向对方都城索要军粮，谈成后按两地路程运抵本城。",
-                DiplomacyClauseType.GiveArchitectures => "将与对方接壤的非都城城池割让予对方（城中武将、编队与钱粮会先撤回我方都城）。注意：危城对方视作负担。",
-                DiplomacyClauseType.RequestArchitectures => "要求对方割让与我方接壤的非都城城池。钱粮最多抵城池价值两成半，须以城易城或趁战局危急逼其割地求和。",
-                DiplomacyClauseType.GiveCaptives => "释放我方关押的对方俘虏归返其都城，作为重要谈判筹码或示好之举。",
-                DiplomacyClauseType.RequestCaptives => "要求对方释放关押的我方被俘武将归国，可搭配钱粮、俘虏互换或停战协议一并议定。",
-                DiplomacyClauseType.GiveTreasures => "将我方君主所持名宝赠予对方君主，珍稀名宝在谈判中价值极高。",
-                DiplomacyClauseType.RequestTreasures => "向对方君主索取其所持名宝，对方极为珍视，须以丰厚筹码相换。",
-                DiplomacyClauseType.GiveHostage => "遣我方一名非君主武将赴对方为质：留质期间无法出征，但可换取极高信任筹码并每月升温关系。若我方期间背约，质子将被扣押为俘！",
-                DiplomacyClauseType.RequestHostage => "要求对方遣一名重臣入质我方，以担保其不敢轻启战端并巩固双方信任。",
-                DiplomacyClauseType.SourceVassal => "我方向对方称臣归附：期间双方互不进攻且可借道，我方每月初缴纳都城资金一成（封顶一万）作岁贡，以弱事强谋求休养生息。",
-                DiplomacyClauseType.TargetVassal => "迫使对方称臣纳为我方藩属：对方每月向我方纳贡并持续为我方增添声望。唯实力悬殊或兵临城下时对方方肯低头。",
+                DiplomacyClauseType.Truce => "暂息干戈，约期之内互不动兵；休战期间交情亦会渐渐缓和。",
+                DiplomacyClauseType.NonAggression => "立约互不相犯，各守疆界、不擅兴兵，久而久之邦交自会日渐深厚。",
+                DiplomacyClauseType.Alliance => "歃血结盟，共御外敌：盟期内互通军情、互允借道、临战相援，通商往来亦更有厚利；盟满自然解约，亦可提前续盟。",
+                DiplomacyClauseType.MilitaryPassage => "彼此假道而行，准许对方军马粮道经境通行，沿途商旅亦可借道往来；约期之内互不相犯。",
+                DiplomacyClauseType.JointCampaign => "与对方相约一年之内共举义兵，合击同一强敌；议定之后同仇敌忾，对方亦会整军进讨。",
+                DiplomacyClauseType.RequestReinforce => "致书请对方出兵牵制犯境之敌，以解我方燃眉之急；若早有盟约，对方仓廪宽裕时更会急运军粮驰援。",
+                DiplomacyClauseType.Trade => "互通有无、开市贸易，凭各自土产物资往来兴商，按月为国库添增商税，亦可渐渐增进邦交。",
+                DiplomacyClauseType.GiveTribute => "约期之内每月初遣人自都城奉上岁币，以长久厚礼示好，换取息兵修好或共结盟约。",
+                DiplomacyClauseType.RequestTribute => "令对方约期之内按月向我方都城献纳岁币，以充军资，或作败军之偿。",
+                DiplomacyClauseType.Marriage => "结秦晋之好，缔三年姻亲之谊：既可厚增邦交、拉近君主情分，日后议盟叙事亦更易相从。若定具体婚配，女方须远嫁男方帐下（归君主则入后宫，归臣将则为佳偶）；求娶须备重聘，嫁女和亲则无须另备聘金。",
+                DiplomacyClauseType.GiveFund => "自本城府库拨出一笔金帛馈赠对方，礼轻情重，若无别求，最能博得对方欢心、厚增交情。",
+                DiplomacyClauseType.GiveFood => "自本城仓廪拨出一批军粮相赠，若对方正值缺粮之时，更似雪中送炭。",
+                DiplomacyClauseType.RequestFund => "致书向对方都城求借金帛；若素来交厚、我方又值拮据，对方或肯解囊相助。",
+                DiplomacyClauseType.RequestFood => "向对方都城求取军粮，议定之后便依程运抵本城仓廪。",
+                DiplomacyClauseType.GiveArchitectures => "将与对方接壤的边城割让予彼（城中将吏、军马与钱粮会先撤回我方都城）。若是孤悬危城，对方多半不愿接手。",
+                DiplomacyClauseType.RequestArchitectures => "索求对方与我接壤的边城。寸土尺地乃立国之本，单凭金帛粮秣极难换得，多须以城易城，或趁其势危逼其割地求和。",
+                DiplomacyClauseType.GiveCaptives => "将我方所擒对方将士礼送归国，既显宽仁大度，亦足见修好之诚意。",
+                DiplomacyClauseType.RequestCaptives => "向对方赎回我方被俘将士，可佐以金粮、互换俘虏或借和议一并商定。",
+                DiplomacyClauseType.GiveTreasures => "将主公所藏珍宝赠予对方君主，稀世奇珍最能打动人心。",
+                DiplomacyClauseType.RequestTreasures => "向对方君主求取所藏珍宝，此等器物彼多爱若性命，非厚礼诚意难以动之。",
+                DiplomacyClauseType.GiveHostage => "遣我方一员臣将赴对方都城为质：留质期间不得出阵，却最能取信于彼、令邦交日深；倘若我方半途背约，质子必为彼所拘！",
+                DiplomacyClauseType.RequestHostage => "令对方遣一员臣将入质我方都城，以为盟信之凭，使彼不敢轻动刀兵。",
+                DiplomacyClauseType.SourceVassal => "我方向对方俯首称臣、奉为宗主：约期内两不相犯且可借道，我方按月献纳都城库藏一成为岁贡，以弱事强、暂图休养生息。",
+                DiplomacyClauseType.TargetVassal => "令对方俯首称臣、纳为藩属：此后对方按月入贡，更令我方威望日隆。唯大势所趋或兵临城下之际，诸侯方肯屈膝。",
                 _ => ""
             };
         }
@@ -1474,14 +1562,58 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     break;
 
                 case DiplomacyClauseType.Marriage:
+                {
                     list.Add(new ConditionItem(!this.relation.HasMarriage,
-                        this.relation.HasMarriage ? $"双方已在姻亲期内（余 {this.relation.MarriageMonths} 月）" : "双方当前未处于联姻期"));
-                    list.Add(new ConditionItem(this.relation.Relation >= 20, $"双方关系达到 20 以上（当前 {this.relation.Relation}）"));
+                        this.relation.HasMarriage ? $"已在姻亲期内（尚余 {this.relation.MarriageMonths} 个月）" : "当前未结姻亲"));
+                    list.Add(new ConditionItem(this.relation.Relation >= 20, $"交情须达 20 以上（当前 {this.relation.Relation}）"));
+
+                    int avail = Math.Max(0, (this.deal.SourceArchitecture?.Fund ?? 0) - this.deal.GiveFund);
+                    if (this.selectedType != DiplomacyClauseType.Marriage)
+                    {
+                        int royalFee = DiplomacyTreatyHelper.GetMarriageBetrothalFee(this.deal.Source, null, this.deal.Target, null);
+                        bool canMarryOutFree = DiplomacyTreatyHelper.GetEligibleMarriagePersons(this.deal.Source, this.deal.Target).Any(p => p.Sex);
+                        list.Add(new ConditionItem(avail >= royalFee || canMarryOutFree,
+                            canMarryOutFree ? "可择嫁女和亲（免备聘礼）或行宗室联姻" : $"本城可用资金须足备礼金 {royalFee:N0}（当前余 {avail:N0}）"));
+                        break;
+                    }
+
+                    int marriageFee = this.GetTempMarriageFee();
+                    if (marriageFee > 0)
+                    {
+                        list.Add(new ConditionItem(avail >= marriageFee,
+                            $"本城可用资金须足备礼金 {marriageFee:N0}（当前余 {avail:N0}）"));
+                    }
+                    else if (this.tempUseSpecificMarriage && this.tempSourceSpouse != null && this.tempSourceSpouse.Sex)
+                    {
+                        list.Add(new ConditionItem(true, "嫁女和亲无须另备聘金"));
+                    }
+                    if (this.tempUseSpecificMarriage)
+                    {
+                        string pairReason = null;
+                        bool pairOk = this.tempSourceSpouse != null && this.tempTargetSpouse != null
+                            && DiplomacyTreatyHelper.CanMarryDiplomatically(
+                                this.tempSourceSpouse, this.deal.Source, this.tempTargetSpouse, this.deal.Target, out pairReason);
+                        if (!pairOk)
+                        {
+                            list.Add(new ConditionItem(false, pairReason ?? "请择定合礼适龄的男女婚配人选"));
+                        }
+                        else
+                        {
+                            bool isEnvoy = this.deal.Envoys != null && this.deal.Envoys.Contains(this.tempSourceSpouse);
+                            list.Add(new ConditionItem(!isEnvoy,
+                                isEnvoy ? $"{this.tempSourceSpouse.Name}正奉命出使，不便兼作婚配当事人" : "已择定合礼适龄的婚配人选"));
+                        }
+                    }
                     break;
+                }
 
                 case DiplomacyClauseType.GiveFund:
-                    list.Add(new ConditionItem((this.deal.SourceArchitecture?.Fund ?? 0) > 0, "发起城拥有可用资金"));
+                {
+                    int reserved = this.deal.GetMarriageBetrothalFee();
+                    int availFund = Math.Max(0, (this.deal.SourceArchitecture?.Fund ?? 0) - reserved);
+                    list.Add(new ConditionItem(availFund > 0, reserved > 0 ? $"发起城扣除联姻礼金({reserved:N0})后仍有可用资金" : "发起城拥有可用资金"));
                     break;
+                }
                 case DiplomacyClauseType.GiveFood:
                     list.Add(new ConditionItem((this.deal.SourceArchitecture?.Food ?? 0) > 0, "发起城拥有可用粮草"));
                     break;

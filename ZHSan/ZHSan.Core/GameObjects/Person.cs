@@ -10217,7 +10217,9 @@ namespace GameObjects
 
         public bool HasLooseStrainTo(Person b)
         {
+            if (b == null) return false;
             if (HasCloseStrainTo(b)) return true;
+            if (HasMotherStrainTo(b)) return true;
 
             if (this == b.Father?.Father) return true;
             if (this == b.Father?.Mother) return true;
@@ -10251,6 +10253,7 @@ namespace GameObjects
 
         public bool HasStrainTo(Person person)
         {
+            if (person == null) return false;
             if (HasCloseStrainTo(person)) return true;
 
             return HasMotherStrainTo(person);
@@ -10258,11 +10261,15 @@ namespace GameObjects
 
         public bool HasMotherStrainTo(Person person)
         {
-            if (Strain == person.Strain) return true;
+            if (person == null) return false;
 
-            if (Mother != null && Mother.Strain == person.Strain) return true;
+            if (Strain >= 0 && Strain == person.Strain) return true;
 
-            if (person.Mother != null && person.Mother.Strain == Strain) return true;
+            if (Mother != null && Mother.Strain >= 0 && Mother.Strain == person.Strain) return true;
+
+            if (person.Mother != null && person.Mother.Strain >= 0 && person.Mother.Strain == Strain) return true;
+
+            if (Mother != null && person.Mother != null && Mother.Strain >= 0 && Mother.Strain == person.Mother.Strain) return true;
 
             return false;
         }

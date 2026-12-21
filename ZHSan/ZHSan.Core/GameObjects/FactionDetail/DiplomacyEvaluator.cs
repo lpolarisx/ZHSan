@@ -668,18 +668,64 @@ namespace GameObjects.FactionDetail
             return -cost;
         }
 
+        /// <summary>
+        /// 计算政治联姻中出嫁女将的武将与宗室筹码价值（正值）
+        /// </summary>
+        public static double GetBrideMarriageValue(Person bride, Faction brideFaction, Person groom, Faction groomFaction)
+        {
+            if (bride == null) return 0;
+            int abilitySum = bride.Command + bride.Strength + bride.Intelligence + bride.Politics + bride.Glamour;
+            int topStat = Math.Max(Math.Max(bride.Command, bride.Strength), Math.Max(bride.Intelligence, Math.Max(bride.Politics, bride.Glamour)));
+            double val = 22000
+                + Math.Max(0, abilitySum - 200) * 140.0
+                + Math.Max(0, topStat - 70) * 450.0
+                + Math.Max(0, bride.Glamour - 65) * 500.0
+                + Math.Min(35000, bride.Merit * 1.5);
+
+            if (brideFaction?.Leader != null)
+            {
+                if (bride.HasCloseStrainTo(brideFaction.Leader)) val += 25000;
+                else if (bride.HasLooseStrainTo(brideFaction.Leader)) val += 15000;
+            }
+            if (groomFaction?.Leader != null && groom != null)
+            {
+                if (groom == groomFaction.Leader) val *= 1.15;
+                else if (groom.ID == groomFaction.PrinceID) val *= 1.08;
+            }
+            if (bride.NvGuan) val *= 0.85;
+            return val;
+        }
+
         private static double GetMarriageValue(DiplomacyDeal deal)
         {
             if (!deal.Marriage) return 0;
             var relation = deal.GetRelation();
             int relVal = relation?.Relation ?? 0;
             double ratio = Math.Clamp((double)deal.Source.Power / Math.Max(1, deal.Target.Power), 0.2, 2.0);
-            double val = -35000 + (relVal - 20) * 450 + 30000 * ratio;
-            if (deal.Source.Leader != null && deal.Target.Leader != null && deal.Target.Leader.Hates(deal.Source.Leader))
+            double baseTreaty = -35000 + (relVal - 20) * 350 + 25000 * ratio;
+            bool hatesLeader = deal.Source.Leader != null && deal.Target.Leader != null && deal.Target.Leader.Hates(deal.Source.Leader);
+            if (hatesLeader)
             {
-                val -= 50000;
+                baseTreaty -= 50000;
             }
-            return val;
+
+            if (deal.IsSourceMarryingTargetFemale)
+            {
+                // 我方迎娶对方女将：对方永久失去该女将（按 1.45 倍惜才溢价计价），但收获我方支付的聘礼
+                double brideLoss = GetBrideMarriageValue(deal.TargetMarriagePerson, deal.Target, deal.SourceMarriagePerson, deal.Source) * 1.45;
+                double feeGain = deal.GetMarriageBetrothalFee() * GetFundFactor(deal.Target.Capital);
+                return baseTreaty - brideLoss + feeGain;
+            }
+
+            if (deal.IsSourceMarryingOutFemale)
+            {
+                // 我方嫁女和亲：我方女将永久转入对方势力，折算为实打实的谈判筹码
+                double brideGain = GetBrideMarriageValue(deal.SourceMarriagePerson, deal.Source, deal.TargetMarriagePerson, deal.Target);
+                double treatyFloor = hatesLeader ? -65000 : -15000;
+                return Math.Max(treatyFloor, baseTreaty) + brideGain;
+            }
+
+            return baseTreaty;
         }
 
         private static double GetVassalValue(DiplomacyDeal deal)
@@ -854,8 +900,9 @@ namespace GameObjects.FactionDetail
             int deficit = -score;
             Architecture source = deal.SourceArchitecture;
             Architecture capital = deal.Target.Capital;
+            int reservedMarriageFee = deal.GetMarriageBetrothalFee();
             int extraFund = RoundUp(deficit / GetFundFactor(capital), 1000);
-            if (source != null && extraFund <= source.Fund - deal.GiveFund && IsEnoughWith(deal, extraFund, 0))
+            if (source != null && extraFund <= source.Fund - deal.GiveFund - reservedMarriageFee && IsEnoughWith(deal, extraFund, 0))
             {
                 return new DiplomacyResponse
                 {
@@ -917,7 +964,9 @@ namespace GameObjects.FactionDetail
             Architecture source = deal.SourceArchitecture;
             if (source == null || source.BelongedFaction != deal.Source || deal.Target.Capital == null) return false;
 
-            int fundBudget = Math.Max(0, source.Fund - source.EnoughFund);
+            int marriageFee = deal.GetMarriageBetrothalFee();
+            if (source.Fund - source.EnoughFund < marriageFee) return false;
+            int fundBudget = Math.Max(0, source.Fund - source.EnoughFund - marriageFee);
             int foodBudget = Math.Max(0, source.Food - source.EnoughFood);
             deal.GiveFund = 0;
             deal.GiveFood = 0;
@@ -991,7 +1040,7 @@ namespace GameObjects.FactionDetail
         {
             var source = deal.SourceArchitecture;
             return source != null && source.BelongedFaction == deal.Source &&
-                deal.GiveFund <= Math.Max(0, source.Fund - source.EnoughFund) &&
+                deal.GiveFund + deal.GetMarriageBetrothalFee() <= Math.Max(0, source.Fund - source.EnoughFund) &&
                 deal.GiveFood <= Math.Max(0, source.Food - source.EnoughFood);
         }
     }

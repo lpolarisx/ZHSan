@@ -109,6 +109,11 @@ public class DiplomacyDealConfig
     public int TargetMarriagePersonID { get; set; }
 
     /// <summary>
+    /// 提议方出发时已预扣的联姻礼金（用于谈崩/中断时精确退回）
+    /// </summary>
+    public int MarriageFee { get; set; }
+
+    /// <summary>
     /// 提议方释放的对方俘虏（人物ID列表）
     /// </summary>
     public List<int> GiveCaptivePersonIDs { get; set; } = new();

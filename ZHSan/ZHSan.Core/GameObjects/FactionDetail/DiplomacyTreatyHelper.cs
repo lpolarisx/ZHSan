@@ -3,6 +3,7 @@ using GameGlobal;
 using GameManager;
 using GameObjects.PersonDetail;
 using GameObjects.SectionDetail;
+using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -899,17 +900,529 @@ namespace GameObjects.FactionDetail
         }
 
         /// <summary>
-        /// 获取势力可参与政治联姻的未婚适龄人物（可选，若无则支持宗室联姻）
+        /// 计算外交联姻礼金（高于普通赐婚费用 MakeMarriageCost）：
+        /// - 宗室联姻：1.5 倍普通赐婚费（保底 12,000），由提议方承担；
+        /// - 我方迎娶对方女将（我方男×对方女）：君主迎娶 3 倍（保底 24,000），普通武将迎娶 2 倍（保底 16,000），成交后作为聘礼归对方都城；
+        /// - 我方嫁女和亲（我方女×对方男）：0（我方出嫁女将作为高价值谈判筹码，免付礼金）。
         /// </summary>
-        public static List<Person> GetEligibleMarriagePersons(Faction faction)
+        public static int GetMarriageBetrothalFee(Faction source, Person sourcePerson, Faction target, Person targetPerson)
+        {
+            int baseCost = Math.Max(8000, Session.Parameters?.MakeMarriageCost ?? 8000);
+            if (sourcePerson == null || targetPerson == null)
+            {
+                return Math.Max(12000, (int)Math.Round(baseCost * 1.5));
+            }
+            if (!sourcePerson.Sex && targetPerson.Sex)
+            {
+                bool isLeaderGroom = source != null && sourcePerson == source.Leader;
+                return isLeaderGroom
+                    ? Math.Max(24000, baseCost * 3)
+                    : Math.Max(16000, baseCost * 2);
+            }
+            return 0;
+        }
+
+        /// <summary>
+        /// 判断单个人物当前是否具备参与外交联姻的基础资格（全势力在任武将，含男君主，排除女君主出嫁、质子、出征/移动中与后宫妃嫔）
+        /// </summary>
+        public static bool IsPersonEligibleForMarriage(Person p, Faction faction)
+        {
+            if (p == null || faction == null || !p.Alive || p.BelongedFaction != faction) return false;
+            if (p.Status != PersonStatus.Normal || p.IsDiplomaticHostage || p.LocationTroop != null
+                || p.LocationArchitecture == null || p.OutsideTask != OutsideTaskKind.无)
+            {
+                return false;
+            }
+            if (Session.GlobalVariables.PersonNaturalDeath == true)
+            {
+                if (p.Age < 16) return false;
+                if (p.Sex && p.Age >= 50) return false;
+            }
+            if (p.Sex)
+            {
+                // 女性将嫁入男方势力：不可为势力君主，且必须未婚
+                return !p.IsFactionLeader && p.Spouse == null;
+            }
+            // 男性留在己方势力：未婚，或为已开启后宫的势力君主（可纳妃入后宫）
+            return p.Spouse == null || (p == faction.Leader && faction.hougongValid);
+        }
+
+        /// <summary>
+        /// 校验两名跨势力人物是否可以合法缔结外交联姻（复用 isLegalFeiZi 的异性、血缘与年龄规则，并检验互不厌恶及身份约束）
+        /// </summary>
+        public static bool CanMarryDiplomatically(Person src, Faction srcFaction, Person dst, Faction dstFaction, out string reason)
+        {
+            reason = null;
+            if (src == null || dst == null || srcFaction == null || dstFaction == null || srcFaction == dstFaction)
+            {
+                reason = "所选婚配人选或势力有误。";
+                return false;
+            }
+            if (src == dst)
+            {
+                reason = "不可与同一人议亲。";
+                return false;
+            }
+            if (!IsPersonEligibleForMarriage(src, srcFaction))
+            {
+                reason = $"{src.Name}眼下不便议亲（须在城闲暇、未出征亦未为质，且适婚）。";
+                return false;
+            }
+            if (!IsPersonEligibleForMarriage(dst, dstFaction))
+            {
+                reason = $"{dst.Name}眼下不便议亲（须在城闲暇、未出征亦未为质，且适婚）。";
+                return false;
+            }
+            if (src.Sex == dst.Sex)
+            {
+                reason = "须择一男一女方能结亲。";
+                return false;
+            }
+            if (src.HasLooseStrainTo(dst) || dst.HasLooseStrainTo(src))
+            {
+                reason = $"{src.Name}与{dst.Name}乃同宗近亲，依礼不可通婚。";
+                return false;
+            }
+            if (!src.isLegalFeiZi(dst) || !dst.isLegalFeiZi(src))
+            {
+                reason = $"{src.Name}与{dst.Name}年岁未合，难以结亲。";
+                return false;
+            }
+            if (src.Hates(dst) || dst.Hates(src))
+            {
+                reason = $"{src.Name}与{dst.Name}素有嫌隙，不愿结亲。";
+                return false;
+            }
+            Person bride = src.Sex ? src : dst;
+            Person groom = !src.Sex ? src : dst;
+            Faction groomFaction = !src.Sex ? srcFaction : dstFaction;
+            if (bride.IsFactionLeader)
+            {
+                reason = $"{bride.Name}乃一国之主，不便远嫁他邦。";
+                return false;
+            }
+            if (bride.Spouse != null)
+            {
+                reason = $"{bride.Name}已有所适，不可再嫁。";
+                return false;
+            }
+            if (groom.Spouse != null && !(groom == groomFaction.Leader && groomFaction.hougongValid))
+            {
+                reason = $"{groom.Name}已有正室，不便再娶。";
+                return false;
+            }
+            return true;
+        }
+
+        private static int GetMarriagePriorityRank(Person p, Faction faction)
+        {
+            if (p == null || faction == null) return 0;
+            if (p == faction.Leader) return 5;
+            if (p.ID == faction.PrinceID) return 4;
+            if (faction.Leader != null && p.HasCloseStrainTo(faction.Leader)) return 3;
+            if (faction.Leader != null && p.HasLooseStrainTo(faction.Leader)) return 2;
+            return 1;
+        }
+
+        private static int GetPersonAbilitySum(Person p)
+        {
+            return p == null ? 0 : p.Command + p.Strength + p.Intelligence + p.Politics + p.Glamour;
+        }
+
+        public const int MaxMarriageCandidateDisplay = 10;
+
+        /// <summary>
+        /// 获取人物在联姻界面中的简洁身份标签（不含重复性别字样）
+        /// </summary>
+        public static string GetMarriageRoleTag(Person p, Faction faction)
+        {
+            if (p == null || faction == null) return "武将";
+            if (p == faction.Leader) return p.Spouse != null ? "君主·可纳后宫" : "君主";
+            if (p.ID == faction.PrinceID) return "储君";
+            if (faction.Leader != null && p.HasCloseStrainTo(faction.Leader)) return "宗室至亲";
+            if (faction.Leader != null && p.HasLooseStrainTo(faction.Leader)) return "宗室";
+            return p.NvGuan ? "女官" : "武将";
+        }
+
+        /// <summary>
+        /// 生成联姻候选行副标题：仅展示性别、身份与（开启寿命时的）年龄，避免无关数值与重复字样
+        /// </summary>
+        public static string GetMarriagePersonSubtitle(Person p, Faction faction)
+        {
+            if (p == null) return "";
+            string sex = p.Sex ? "女" : "男";
+            string role = GetMarriageRoleTag(p, faction);
+            bool showAge = Session.GlobalVariables.PersonNaturalDeath == true && !p.Immortal;
+            return showAge ? $"{sex} · {role} · {p.Age}岁" : $"{sex} · {role}";
+        }
+
+        private static bool IsMarriageRelative(Person p, Faction faction)
+        {
+            if (p == null || faction == null || p == faction.Leader) return false;
+            if (p.ID == faction.PrinceID) return true;
+            return faction.Leader != null && p.HasLooseStrainTo(faction.Leader);
+        }
+
+        private static Random CreateMonthlyMarriageRandom(Faction f1, Faction f2, int salt)
+        {
+            var date = Session.Current?.Scenario?.Date;
+            int ym = date != null ? date.Year * 12 + date.Month : 0;
+            int seed = unchecked(ym * 10007 + (f1?.ID ?? 0) * 313 + (f2?.ID ?? 0) * 97 + salt * 19);
+            return new Random(seed);
+        }
+
+        private static List<Person> PickRandomSubset(List<Person> pool, int count, Random rng, HashSet<Person> exclude)
+        {
+            var picked = new List<Person>();
+            if (count <= 0 || pool == null || pool.Count == 0) return picked;
+
+            var avail = pool.Where(p => p != null && !exclude.Contains(p)).ToList();
+            if (avail.Count <= count)
+            {
+                foreach (var p in avail)
+                {
+                    exclude.Add(p);
+                    picked.Add(p);
+                }
+                return picked;
+            }
+
+            // Fisher-Yates 部分洗牌，按当月稳定随机种子抽取
+            for (int i = 0; i < count; i++)
+            {
+                int j = i + rng.Next(avail.Count - i);
+                (avail[i], avail[j]) = (avail[j], avail[i]);
+                exclude.Add(avail[i]);
+                picked.Add(avail[i]);
+            }
+            return picked;
+        }
+
+        private static List<Person> SortMarriageDisplayOrder(IEnumerable<Person> persons, Faction faction)
+        {
+            return persons
+                .OrderByDescending(p => GetMarriagePriorityRank(p, faction))
+                .ThenBy(p => p.Sex ? 1 : 0)
+                .ThenByDescending(p => p.Merit)
+                .ThenBy(p => p.ID)
+                .ToList();
+        }
+
+        /// <summary>
+        /// 按比例精简抽样我方联姻候选（最多 10 人）：
+        /// 固定君主 1 人 + 亲属 3 人（男 2 / 女 1，储君优先）+ 普通武将 6 人（男 4 / 女 2）；
+        /// 任一分组不足时同组或跨组顺延补足，超出则按当月稳定种子随机抽取（跨月轮换，同月点击不闪烁）。
+        /// </summary>
+        public static List<Person> SampleMarriageCandidates(Faction source, Faction target, Person pinned = null, int maxCount = MaxMarriageCandidateDisplay)
+        {
+            var all = GetEligibleMarriagePersons(source, target);
+            if (all.Count <= maxCount)
+            {
+                return SortMarriageDisplayOrder(all, source);
+            }
+
+            var rng = CreateMonthlyMarriageRandom(source, target, 1);
+            var selected = new List<Person>();
+            var used = new HashSet<Person>();
+
+            void TryAdd(Person p)
+            {
+                if (p != null && used.Add(p)) selected.Add(p);
+            }
+
+            // 1. 固定君主（1 人）
+            if (source.Leader != null && all.Contains(source.Leader))
+            {
+                TryAdd(source.Leader);
+            }
+
+            // 2. 亲属分组（目标 3 人：女 1 / 男 2，储君与直系优先）
+            var relFemales = all.Where(p => p.Sex && IsMarriageRelative(p, source)).ToList();
+            var relMales = all.Where(p => !p.Sex && IsMarriageRelative(p, source)).ToList();
+
+            var relPicked = new List<Person>();
+            // 亲属女 1 人（直系优先，超额随机）
+            var closeRelFemales = relFemales.Where(p => source.Leader != null && p.HasCloseStrainTo(source.Leader)).ToList();
+            relPicked.AddRange(PickRandomSubset(closeRelFemales.Count > 0 ? closeRelFemales : relFemales, 1, rng, used));
+
+            // 亲属男 2 人（储君优先占 1 位，其余直系优先后随机）
+            int relMaleQuota = 2;
+            Person prince = relMales.FirstOrDefault(p => p.ID == source.PrinceID && !used.Contains(p));
+            if (prince != null)
+            {
+                used.Add(prince);
+                relPicked.Add(prince);
+                relMaleQuota--;
+            }
+            if (relMaleQuota > 0)
+            {
+                var closeRelMales = relMales.Where(p => !used.Contains(p) && source.Leader != null && p.HasCloseStrainTo(source.Leader)).ToList();
+                var gotClose = PickRandomSubset(closeRelMales, relMaleQuota, rng, used);
+                relPicked.AddRange(gotClose);
+                relMaleQuota -= gotClose.Count;
+            }
+            if (relMaleQuota > 0)
+            {
+                relPicked.AddRange(PickRandomSubset(relMales, relMaleQuota, rng, used));
+            }
+            // 亲属组内不足 3 人时，由亲属另一性别补足
+            if (relPicked.Count < 3)
+            {
+                var relRest = relMales.Concat(relFemales).Where(p => !used.Contains(p)).ToList();
+                relPicked.AddRange(PickRandomSubset(relRest, 3 - relPicked.Count, rng, used));
+            }
+            selected.AddRange(relPicked);
+
+            // 3. 普通武将分组（目标 6 人：女 2 / 男 4）
+            var normFemales = all.Where(p => p.Sex && p != source.Leader && !IsMarriageRelative(p, source)).ToList();
+            var normMales = all.Where(p => !p.Sex && p != source.Leader && !IsMarriageRelative(p, source)).ToList();
+
+            var normPicked = new List<Person>();
+            normPicked.AddRange(PickRandomSubset(normFemales, 2, rng, used));
+            normPicked.AddRange(PickRandomSubset(normMales, 4, rng, used));
+            if (normPicked.Count < 6)
+            {
+                var normRest = normFemales.Concat(normMales).Where(p => !used.Contains(p)).ToList();
+                normPicked.AddRange(PickRandomSubset(normRest, 6 - normPicked.Count, rng, used));
+            }
+            selected.AddRange(normPicked);
+
+            // 4. 若君主缺席或某大组不足导致总数未满 maxCount，先尽量补齐女性到 3 人，再随机补满
+            if (selected.Count < maxCount)
+            {
+                int currentFemales = selected.Count(p => p.Sex);
+                if (currentFemales < 3)
+                {
+                    var remFemales = all.Where(p => p.Sex && !used.Contains(p)).ToList();
+                    selected.AddRange(PickRandomSubset(remFemales, Math.Min(3 - currentFemales, maxCount - selected.Count), rng, used));
+                }
+            }
+            if (selected.Count < maxCount)
+            {
+                var remAll = all.Where(p => !used.Contains(p)).ToList();
+                selected.AddRange(PickRandomSubset(remAll, maxCount - selected.Count, rng, used));
+            }
+
+            // 5. 若编辑已有条款，确保原已选人物必在列表中
+            if (pinned != null && all.Contains(pinned) && !used.Contains(pinned))
+            {
+                if (selected.Count >= maxCount)
+                {
+                    int replaceIdx = selected.FindLastIndex(p => p != source.Leader && p.Sex == pinned.Sex);
+                    if (replaceIdx < 0) replaceIdx = selected.FindLastIndex(p => p != source.Leader);
+                    if (replaceIdx >= 0) selected.RemoveAt(replaceIdx);
+                }
+                selected.Add(pinned);
+            }
+
+            return SortMarriageDisplayOrder(selected, source);
+        }
+
+        /// <summary>
+        /// 按比例精简抽样对方异性合法配对对象（最多 10 人）：
+        /// - 对方为男方时：君主 1 + 亲属 3（储君优先）+ 普通 6；
+        /// - 对方为女方时：亲属 3（直系优先）+ 普通 7；
+        /// 不足顺延补齐，超额按当月稳定种子随机抽样。
+        /// </summary>
+        public static List<Person> SampleMarriagePartners(Person chosen, Faction chosenFaction, Faction otherFaction, Person pinned = null, int maxCount = MaxMarriageCandidateDisplay)
+        {
+            var all = GetEligibleMarriagePartners(chosen, chosenFaction, otherFaction);
+            if (all.Count <= maxCount)
+            {
+                return SortMarriageDisplayOrder(all, otherFaction);
+            }
+
+            var rng = CreateMonthlyMarriageRandom(chosenFaction, otherFaction, chosen.Sex ? 2 : 3);
+            var selected = new List<Person>();
+            var used = new HashSet<Person>();
+
+            // 若对方为男方，优先固定对方君主 1 人
+            if (chosen.Sex && otherFaction.Leader != null && all.Contains(otherFaction.Leader))
+            {
+                used.Add(otherFaction.Leader);
+                selected.Add(otherFaction.Leader);
+            }
+
+            // 亲属 3 人（储君/直系优先，超额随机）
+            var relatives = all.Where(p => IsMarriageRelative(p, otherFaction)).ToList();
+            int relQuota = 3;
+            Person prince = relatives.FirstOrDefault(p => p.ID == otherFaction.PrinceID && !used.Contains(p));
+            if (prince != null)
+            {
+                used.Add(prince);
+                selected.Add(prince);
+                relQuota--;
+            }
+            if (relQuota > 0)
+            {
+                var closeRel = relatives.Where(p => !used.Contains(p) && otherFaction.Leader != null && p.HasCloseStrainTo(otherFaction.Leader)).ToList();
+                var gotClose = PickRandomSubset(closeRel, relQuota, rng, used);
+                selected.AddRange(gotClose);
+                relQuota -= gotClose.Count;
+            }
+            if (relQuota > 0)
+            {
+                selected.AddRange(PickRandomSubset(relatives, relQuota, rng, used));
+            }
+
+            // 其余名额由普通武将随机补满，若普通武将不足再从剩余亲属补足
+            var normals = all.Where(p => p != otherFaction.Leader && !IsMarriageRelative(p, otherFaction)).ToList();
+            selected.AddRange(PickRandomSubset(normals, maxCount - selected.Count, rng, used));
+            if (selected.Count < maxCount)
+            {
+                var rem = all.Where(p => !used.Contains(p)).ToList();
+                selected.AddRange(PickRandomSubset(rem, maxCount - selected.Count, rng, used));
+            }
+
+            if (pinned != null && all.Contains(pinned) && !used.Contains(pinned))
+            {
+                if (selected.Count >= maxCount)
+                {
+                    int replaceIdx = selected.FindLastIndex(p => p != otherFaction.Leader);
+                    if (replaceIdx >= 0) selected.RemoveAt(replaceIdx);
+                }
+                selected.Add(pinned);
+            }
+
+            return SortMarriageDisplayOrder(selected, otherFaction);
+        }
+
+        /// <summary>
+        /// 获取势力可参与政治联姻的候选人物；传入 otherFaction 时仅返回与对方存在至少一位合法配对对象的候选人
+        /// </summary>
+        public static List<Person> GetEligibleMarriagePersons(Faction faction, Faction otherFaction = null)
         {
             if (faction == null) return new List<Person>();
-            return faction.Persons
-                .Where(p => p != null && p.Alive && p.Spouse == null && p.Age >= 16 && p.Age <= 45
-                    && (p.Status == PersonStatus.Normal || p.Status == PersonStatus.Princess))
-                .OrderByDescending(p => p == faction.Leader ? 2 : p.ID == faction.PrinceID ? 1 : 0)
+            var candidates = faction.Persons
+                .Where(p => IsPersonEligibleForMarriage(p, faction))
+                .ToList();
+
+            if (otherFaction != null)
+            {
+                var otherPool = otherFaction.Persons
+                    .Where(q => IsPersonEligibleForMarriage(q, otherFaction))
+                    .ToList();
+                candidates = candidates
+                    .Where(p => otherPool.Any(q => CanMarryDiplomatically(p, faction, q, otherFaction, out _)))
+                    .ToList();
+            }
+
+            return candidates
+                .OrderByDescending(p => GetMarriagePriorityRank(p, faction))
+                .ThenByDescending(GetPersonAbilitySum)
                 .ThenByDescending(p => p.Merit)
                 .ToList();
+        }
+
+        /// <summary>
+        /// 根据已选人物，筛选对方势力中所有与之合法配对（异性、无血缘、互不厌恶）的联姻对象
+        /// </summary>
+        public static List<Person> GetEligibleMarriagePartners(Person chosen, Faction chosenFaction, Faction otherFaction)
+        {
+            if (chosen == null || chosenFaction == null || otherFaction == null) return new List<Person>();
+            return otherFaction.Persons
+                .Where(q => CanMarryDiplomatically(chosen, chosenFaction, q, otherFaction, out _))
+                .OrderByDescending(q => GetMarriagePriorityRank(q, otherFaction))
+                .ThenByDescending(GetPersonAbilitySum)
+                .ThenByDescending(q => q.Merit)
+                .ToList();
+        }
+
+        /// <summary>
+        /// 执行指定人物外交联姻：女方正式转入男方势力（配君主且开启后宫则纳入后宫，否则为普通配偶并赴男方所在城），建立配偶与人物关联。
+        /// </summary>
+        public static bool ExecuteDiplomaticPersonMarriage(
+            GameScenario scenario,
+            Person srcPerson, Faction srcFaction,
+            Person dstPerson, Faction dstFaction,
+            out Person groom, out Person bride,
+            out bool enteredHougong, out Architecture destArch)
+        {
+            groom = null;
+            bride = null;
+            enteredHougong = false;
+            destArch = null;
+
+            if (scenario == null || !CanMarryDiplomatically(srcPerson, srcFaction, dstPerson, dstFaction, out _))
+            {
+                return false;
+            }
+
+            groom = !srcPerson.Sex ? srcPerson : dstPerson;
+            Faction groomFaction = !srcPerson.Sex ? srcFaction : dstFaction;
+            bride = srcPerson.Sex ? srcPerson : dstPerson;
+
+            Architecture fromArch = bride.LocationArchitecture;
+            destArch = (groom.BelongedArchitecture != null && groom.BelongedArchitecture.BelongedFaction == groomFaction)
+                ? groom.BelongedArchitecture
+                : groomFaction.Capital;
+            if (destArch == null)
+            {
+                return false;
+            }
+
+            // 清除女方在原城池的太守/副将职位，防止转投后残留旧官职或误触复位太守
+            if (fromArch != null)
+            {
+                if (fromArch.Mayor == bride) fromArch.Mayor = null;
+                fromArch.ClearOfficerFromDeputies(bride);
+            }
+
+            bride.ChangeFaction(groomFaction);
+            bride.WorkKind = ArchitectureWorkKind.无;
+            bride.OutsideTask = OutsideTaskKind.无;
+            bride.TaskDays = 0;
+            bride.LocationTroop = null;
+            bride.wasMayor = false;
+
+            bool toLeaderHougong = groom == groomFaction.Leader && groomFaction.hougongValid;
+            if (toLeaderHougong)
+            {
+                enteredHougong = true;
+                int travelDays = 1;
+                if (fromArch != null && fromArch != destArch && fromArch.ArchitectureArea != null && destArch.ArchitectureArea != null)
+                {
+                    double dist = scenario.GetDistance(fromArch.ArchitectureArea, destArch.ArchitectureArea);
+                    travelDays = Math.Max(1, (int)Math.Ceiling(dist / 10.0));
+                    travelDays = Math.Max(1, (int)(travelDays * (1 - bride.MovementDaysBonus)));
+                }
+
+                bride.Status = PersonStatus.Princess;
+                bride.NvGuan = true;
+                bride.PrincessTaker = groom;
+                bride.TargetArchitecture = null;
+                bride.LocationArchitecture = destArch;
+                bride.ArrivingDays = travelDays;
+            }
+            else
+            {
+                Point? startPt = fromArch?.ArchitectureArea?.Area != null && fromArch.ArchitectureArea.Area.Count > 0
+                    ? fromArch.ArchitectureArea.Area[0]
+                    : (Point?)null;
+                bride.MoveToArchitecture(destArch, startPt, false, true, null);
+                bride.wasMayor = false;
+            }
+
+            if (groom.Spouse == null)
+            {
+                groom.Spouse = bride;
+            }
+            bride.Spouse = groom;
+            bride.marriageGranter = groomFaction.Leader;
+
+            if (!groom.suoshurenwuList.Contains(bride)) groom.suoshurenwuList.Add(bride);
+            if (!bride.suoshurenwuList.Contains(groom)) bride.suoshurenwuList.Add(groom);
+
+            groom.AdjustRelation(bride, 25f, 5);
+            bride.AdjustRelation(groom, 25f, 5);
+
+            if (toLeaderHougong)
+            {
+                scenario.YearTable.addBecomePrincessEntry(scenario.Date, bride, groom);
+            }
+            scenario.YearTable.addCreateSpouseEntry(scenario.Date, groom, bride);
+            scenario.ClearPersonStatusCache();
+            return true;
         }
 
         /// <summary>

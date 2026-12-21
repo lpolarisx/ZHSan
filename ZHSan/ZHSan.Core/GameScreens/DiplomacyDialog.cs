@@ -850,36 +850,36 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (rel.IsAlliance)
             {
                 AddTreatyRow("军事同盟", MyraSkin.TextFriendly,
-                    $"剩余 {rel.AllianceMonths} 个月（共享视野、协同夹击、允许借道、通商红利+25%）",
+                    $"尚余 {rel.AllianceMonths} 个月（互通军情、临战相援、互允借道、通商更有厚利）",
                     rel.AllianceMonths < 36 ? () => this.JumpToClause(DiplomacyClauseMode.MutualTreaty, DiplomacyClauseType.Alliance) : null);
             }
             if (rel.Truce > 0)
             {
-                AddTreatyRow("停战协议", MyraSkin.TextHighlight, $"剩余 {rel.Truce} 天（期间互不进攻，每月缓和关系）",
+                AddTreatyRow("停战协议", MyraSkin.TextHighlight, $"尚余 {rel.Truce} 天（暂息干戈，交情渐缓）",
                     rel.Truce < 720 ? () => this.JumpToClause(DiplomacyClauseMode.MutualTreaty, DiplomacyClauseType.Truce) : null);
             }
             if (rel.IsNonAggression)
             {
-                AddTreatyRow("互不侵犯", MyraSkin.TextFriendly, $"剩余 {rel.NonAggressionMonths} 个月（期间不得开战，每月升温关系）",
+                AddTreatyRow("互不侵犯", MyraSkin.TextFriendly, $"尚余 {rel.NonAggressionMonths} 个月（各守疆界，邦交日厚）",
                     rel.NonAggressionMonths < 24 ? () => this.JumpToClause(DiplomacyClauseMode.MutualTreaty, DiplomacyClauseType.NonAggression) : null);
             }
             if (rel.IsMilitaryPassage)
             {
-                AddTreatyRow("军事通行", MyraSkin.TextHighlight, $"剩余 {rel.MilitaryPassageMonths} 个月（军队与补给线自由借道，打通商路）",
+                AddTreatyRow("军事通行", MyraSkin.TextHighlight, $"尚余 {rel.MilitaryPassageMonths} 个月（准许军马粮道及商旅借道）",
                     rel.MilitaryPassageMonths < 24 ? () => this.JumpToClause(DiplomacyClauseMode.MutualTreaty, DiplomacyClauseType.MilitaryPassage) : null);
             }
             if (rel.IsTrading)
             {
                 var route = ResourceTradeHelper.EvaluateTradeRoute(this.faction, target);
-                string routeDesc = route.IsReachable ? ResourceTradeHelper.FormatRouteTag(route) : "商路受阻（暂停红利）";
+                string routeDesc = route.IsReachable ? ResourceTradeHelper.FormatRouteTag(route) : "商路受阻（暂歇商税）";
                 AddTreatyRow("物产通商", route.IsReachable ? MyraSkin.TextFriendly : MyraSkin.TextWarning,
-                    $"剩余 {rel.TradeMonths} 个月 · {routeDesc}",
+                    $"尚余 {rel.TradeMonths} 个月 · {routeDesc}",
                     rel.TradeMonths < 24 ? () => this.JumpToClause(DiplomacyClauseMode.MutualTreaty, DiplomacyClauseType.Trade) : null);
             }
             if (rel.HasMarriage)
             {
                 string note = string.IsNullOrEmpty(rel.MarriageNote) ? "宗室联姻" : rel.MarriageNote;
-                AddTreatyRow("政治联姻", MyraSkin.TextHighlight, $"{note} · 姻亲纽带剩余 {rel.MarriageMonths} 个月（每月关系+3，谈判情面大增）");
+                AddTreatyRow("政治联姻", MyraSkin.TextHighlight, $"{note} · 姻亲尚余 {rel.MarriageMonths} 个月（邦交日厚，议盟叙事更易相从）");
             }
             if (rel.HasTribute)
             {
@@ -912,56 +912,28 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             treatyCard.Widgets.Add(treatyList);
             stack.Widgets.Add(treatyCard);
 
-            // 2. 双方态势对比卡片
+            // 2. 双方态势对比卡片（上：双色对比条；中：状态徽章 + 左右城池小卡；下：通栏商路简报）
             var statCard = CreateSectionBox(innerW, "双方态势与外交信息");
-            int colW = (innerW - 24 - 16) / 2;
-            var grid = new HorizontalStackPanel { Spacing = 16 };
-            var leftCol = new VerticalStackPanel { Spacing = 4, Width = colW };
-            var rightCol = new VerticalStackPanel { Spacing = 4, Width = colW };
-
-            int idealOff = this.faction.Leader != null && target.Leader != null ? Person.GetIdealOffset(this.faction.Leader, target.Leader) : 0;
-            string leaderAttitude = target.Leader != null && this.faction.Leader != null
-                ? (target.Leader.Hates(this.faction.Leader) ? "厌恶" : target.Leader.IsCloseTo(this.faction.Leader) ? "亲近" : "普通")
-                : "普通";
-            int ourHeldTargetCap = DiplomacyTreatyHelper.GetCaptivesHeldBy(this.faction, target).Count;
-            int targetHeldOurCap = DiplomacyTreatyHelper.GetCaptivesHeldBy(target, this.faction).Count;
-            int ourBreach = Session.Current.Scenario.GetRecentBreachCount(this.faction.ID);
-            int targetBreach = Session.Current.Scenario.GetRecentBreachCount(target.ID);
-            int leftNegs = Math.Max(0, DiplomacyEvaluator.MaxNegotiationsPerMonth - rel.NegotiationCount);
-
-            AddStatPair(leftCol, "势力城池", $"我方 {this.faction.ArchitectureCount} 城  /  对方 {target.ArchitectureCount} 城");
-            AddStatPair(leftCol, "实力对比", $"我方 {this.faction.Power:N0}  /  对方 {target.Power:N0}");
-            AddStatPair(leftCol, "疆域接壤", this.faction.adjacentTo(target) ? "疆域相接" : "暂未接壤");
-            AddStatPair(leftCol, "君主关系", $"相性差 {idealOff}（对方君主{leaderAttitude}我方）");
-            AddStatPair(leftCol, "俘虏羁押", $"我押对方 {ourHeldTargetCap} 人  /  对方押我 {targetHeldOurCap} 人");
-
-            AddStatPair(rightCol, "本城库存", $"{this.architecture?.Name} 资 {this.architecture?.Fund:N0} / 粮 {this.architecture?.Food:N0}");
-            AddStatPair(rightCol, "对方都城", $"{target.Capital?.Name} 资 {target.Capital?.Fund:N0} / 粮 {target.Capital?.Food:N0}");
-            AddStatPair(rightCol, "本月可谈", $"剩余 {leftNegs} / {DiplomacyEvaluator.MaxNegotiationsPerMonth} 次");
-            AddStatPair(rightCol, "外交信誉", $"我方 {DiplomacyTreatyHelper.GetCreditText(ourBreach)}({ourBreach})  /  对方 {DiplomacyTreatyHelper.GetCreditText(targetBreach)}({targetBreach})");
-            AddStatPair(rightCol, "商路概览", ResourceTradeHelper.FormatTradeSummary(this.faction, target, rel.IsAlliance));
-
-            grid.Widgets.Add(leftCol);
-            grid.Widgets.Add(rightCol);
-            statCard.Widgets.Add(grid);
+            int cardW = innerW - 24;
+            statCard.Widgets.Add(this.BuildSituationOverview(target, rel, cardW));
             stack.Widgets.Add(statCard);
 
-            // 3. 外交情报：对方与其他势力的关系
+            // 3. 外交情报：对方与其他势力的关系（彩色胶囊标签流）
             var intelCard = CreateSectionBox(innerW, $"外交情报 · {target.Name}的他国关系");
             var otherRels = Session.Current.Scenario.GetDiplomaticRelationListByFactionID(target.ID)
                 .Where(r => r != rel && r.GetDiplomaticFaction(target.ID) != null && r.GetDiplomaticFaction(target.ID).ArchitectureCount > 0)
                 .ToList();
-            var allies = otherRels.Where(r => r.IsAlliance).Select(r => $"{r.GetDiplomaticFaction(target.ID).Name}({r.AllianceMonths}月)").ToList();
+            var allies = otherRels.Where(r => r.IsAlliance).Select(r => $"{r.GetDiplomaticFaction(target.ID).Name} · {r.AllianceMonths}月").ToList();
             var enemies = otherRels.Where(r => !r.IsPeaceTreatyActive && r.Relation <= -100)
-                .OrderBy(r => r.Relation).Take(5).Select(r => $"{r.GetDiplomaticFaction(target.ID).Name}({r.Relation})").ToList();
+                .OrderBy(r => r.Relation).Take(6).Select(r => $"{r.GetDiplomaticFaction(target.ID).Name} {r.Relation}").ToList();
             var traders = otherRels.Where(r => r.IsTrading).Select(r => r.GetDiplomaticFaction(target.ID).Name).ToList();
-            var truces = otherRels.Where(r => r.Truce > 0 || r.IsNonAggression).Take(5).Select(r => r.GetDiplomaticFaction(target.ID).Name).ToList();
+            var truces = otherRels.Where(r => r.Truce > 0 || r.IsNonAggression).Take(6).Select(r => r.GetDiplomaticFaction(target.ID).Name).ToList();
 
-            var intelStack = new VerticalStackPanel { Spacing = 4, Width = innerW - 24 };
-            AddStatPair(intelStack, "现有盟友", allies.Count > 0 ? string.Join("、", allies) : "无", MyraSkin.TextFriendly);
-            AddStatPair(intelStack, "主要宿敌", enemies.Count > 0 ? string.Join("、", enemies) : "无", MyraSkin.TextHostile);
-            AddStatPair(intelStack, "通商伙伴", traders.Count > 0 ? string.Join("、", traders) : "无", MyraSkin.TextHighlight);
-            AddStatPair(intelStack, "停战/和约", truces.Count > 0 ? string.Join("、", truces) : "无", MyraSkin.TextSecondary);
+            var intelStack = new VerticalStackPanel { Spacing = 6, Width = cardW };
+            AddIntelChipRow(intelStack, "现有盟友", allies, MyraSkin.TextFriendly, cardW);
+            AddIntelChipRow(intelStack, "主要宿敌", enemies, MyraSkin.TextHostile, cardW);
+            AddIntelChipRow(intelStack, "通商伙伴", traders, MyraSkin.TextHighlight, cardW);
+            AddIntelChipRow(intelStack, "停战和约", truces, MyraSkin.TextSecondary, cardW);
             intelCard.Widgets.Add(intelStack);
             stack.Widgets.Add(intelCard);
 
@@ -976,14 +948,474 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             return viewer;
         }
 
-        private static void AddStatPair(VerticalStackPanel container, string key, string val, Color? valColor = null)
+        private static readonly Color OurBarColor = new Color(0x4A, 0x9E, 0xB8);
+        private static readonly Color OurBarTextColor = new Color(0x88, 0xCA, 0xDC);
+        private static readonly Color EnemyBarColor = new Color(0xC2, 0x6D, 0x60);
+        private static readonly Color EnemyBarTextColor = new Color(0xD9, 0x90, 0x84);
+
+        private Widget BuildSituationOverview(Faction target, DiplomaticRelation rel, int width)
         {
-            var row = new HorizontalStackPanel { Spacing = 6 };
-            var k = CreateLabel(key + "：", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
-            k.Width = 80;
-            row.Widgets.Add(k);
-            row.Widgets.Add(CreateWrappedLabel(val, MyraSkin.FontSizeCaption, valColor ?? MyraSkin.TextPrimary, Math.Max(120, (container.Width ?? 300) - 88)));
+            var root = new VerticalStackPanel { Spacing = 9, Width = width };
+
+            // 1. 双色对比条（城池 / 兵势）
+            var barsBox = new VerticalStackPanel { Spacing = 6, Width = width };
+            barsBox.Widgets.Add(BuildCompareBarRow(
+                "城池",
+                $"{this.faction.ArchitectureCount} 城",
+                $"{target.ArchitectureCount} 城",
+                this.faction.ArchitectureCount,
+                target.ArchitectureCount,
+                width));
+            barsBox.Widgets.Add(BuildCompareBarRow(
+                "兵势",
+                FormatCompactNum(this.faction.Power),
+                FormatCompactNum(target.Power),
+                this.faction.Power,
+                target.Power,
+                width));
+            root.Widgets.Add(barsBox);
+
+            // 2. 状态徽章条（疆域、君主态度、本月议事次数）
+            bool adj = this.faction.adjacentTo(target);
+            int idealOff = this.faction.Leader != null && target.Leader != null ? Person.GetIdealOffset(this.faction.Leader, target.Leader) : 0;
+            string leaderText;
+            Color leaderColor;
+            if (target.Leader != null && this.faction.Leader != null && target.Leader.Hates(this.faction.Leader))
+            {
+                leaderText = $"相恶 · 相性差 {idealOff}";
+                leaderColor = MyraSkin.TextHostile;
+            }
+            else if (target.Leader != null && this.faction.Leader != null && target.Leader.IsCloseTo(this.faction.Leader))
+            {
+                leaderText = $"亲厚 · 相性差 {idealOff}";
+                leaderColor = MyraSkin.TextFriendly;
+            }
+            else
+            {
+                leaderText = $"平淡 · 相性差 {idealOff}";
+                leaderColor = MyraSkin.TextPrimary;
+            }
+            int leftNegs = Math.Max(0, DiplomacyEvaluator.MaxNegotiationsPerMonth - rel.NegotiationCount);
+
+            var statusBadges = new List<Widget>
+            {
+                CreateAccentChip(adj ? "疆域相接" : "暂未接壤", adj ? MyraSkin.TextFriendly : MyraSkin.TextSecondary, adj ? MyraSkin.TextFriendly : MyraSkin.TextSecondary),
+                CreateAccentChip(leaderText, leaderColor, leaderColor),
+                CreateAccentChip($"本月尚可议 {leftNegs}/{DiplomacyEvaluator.MaxNegotiationsPerMonth} 次",
+                    leftNegs > 0 ? MyraSkin.TextHighlight : MyraSkin.TextWarning,
+                    leftNegs > 0 ? MyraSkin.TextHighlight : MyraSkin.TextWarning)
+            };
+            root.Widgets.Add(CreateWidgetFlow(statusBadges, width, 6));
+
+            // 3. 左右对称城池简况卡（本城 vs 对方都城：资粮、信誉、押俘）
+            int ourHeldCap = DiplomacyTreatyHelper.GetCaptivesHeldBy(this.faction, target).Count;
+            int targetHeldCap = DiplomacyTreatyHelper.GetCaptivesHeldBy(target, this.faction).Count;
+            int ourBreach = Session.Current.Scenario.GetRecentBreachCount(this.faction.ID);
+            int targetBreach = Session.Current.Scenario.GetRecentBreachCount(target.ID);
+
+            int halfW = (width - 10) / 2;
+            var cityRow = new HorizontalStackPanel { Spacing = 10, Width = width };
+            cityRow.Widgets.Add(BuildSideCityCard(
+                "我方", this.architecture, ourBreach, "俘虏", ourHeldCap, OurBarColor, MyraSkin.TextWarning, halfW));
+            cityRow.Widgets.Add(BuildSideCityCard(
+                "对方", target.Capital, targetBreach, "俘虏", targetHeldCap, EnemyBarColor, MyraSkin.TextHostile, width - halfW - 10));
+            root.Widgets.Add(cityRow);
+
+            // 4. 通栏商路往来卡片
+            root.Widgets.Add(BuildTradeSummaryCard(this.faction, target, rel.IsAlliance, width, showSlots: false));
+
+            return root;
+        }
+
+        private static Widget BuildCompareBarRow(string title, string leftText, string rightText, long leftVal, long rightVal, int width)
+        {
+            const int titleW = 46;
+            const int valW = 82;
+            const int gap = 8;
+            int barW = Math.Max(80, width - titleW - valW * 2 - gap * 3);
+
+            var row = new HorizontalStackPanel
+            {
+                Spacing = gap,
+                Width = width,
+                Height = 24,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var titleLbl = CreateLabel(title, MyraSkin.FontSizeCaption, MyraSkin.TextTitle);
+            titleLbl.Width = titleW;
+            titleLbl.VerticalAlignment = VerticalAlignment.Center;
+            row.Widgets.Add(titleLbl);
+
+            var leftLbl = new Label
+            {
+                Text = leftText,
+                Font = TextManager.GetFont(MyraSkin.FontSizeBody),
+                TextColor = leftVal >= rightVal ? OurBarTextColor : MyraSkin.TextPrimary,
+                Width = valW,
+                TextAlign = TextHorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            row.Widgets.Add(leftLbl);
+
+            float ratio;
+            if (leftVal <= 0 && rightVal <= 0) ratio = 0.5f;
+            else if (leftVal <= 0) ratio = 0f;
+            else if (rightVal <= 0) ratio = 1f;
+            else ratio = MathHelper.Clamp((float)leftVal / (leftVal + rightVal), 0.06f, 0.94f);
+
+            var bar = new Panel
+            {
+                Width = barW,
+                Height = 10,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = new SplitCompareBarBrush(ratio, OurBarColor, EnemyBarColor, SubtleBorder)
+            };
+            row.Widgets.Add(bar);
+
+            var rightLbl = new Label
+            {
+                Text = rightText,
+                Font = TextManager.GetFont(MyraSkin.FontSizeBody),
+                TextColor = rightVal > leftVal ? EnemyBarTextColor : MyraSkin.TextPrimary,
+                Width = valW,
+                TextAlign = TextHorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            row.Widgets.Add(rightLbl);
+
+            return row;
+        }
+
+        private static Widget BuildSideCityCard(
+            string sidePrefix, Architecture arch, int breachCount,
+            string capLabel, int capCount, Color accentColor, Color capHighlightColor, int width)
+        {
+            const int cardHeight = 58;
+            var outer = new HorizontalStackPanel
+            {
+                Width = width,
+                Height = cardHeight,
+                Background = new FrameBrush(DarkBoxColor, SubtleBorder, false)
+            };
+            outer.Widgets.Add(new Panel
+            {
+                Width = 3,
+                Height = cardHeight,
+                Background = new SolidBrush(accentColor * 0.9f)
+            });
+
+            int bodyW = width - 3;
+            int contentW = bodyW - 18;
+            var body = new VerticalStackPanel
+            {
+                Spacing = 4,
+                Width = bodyW,
+                Height = cardHeight,
+                Padding = new Thickness(9, 6, 9, 6)
+            };
+
+            // 顶行：城名 + 信誉徽标
+            var top = new Panel { Width = contentW, Height = 22 };
+            string cityTitle = arch != null ? $"{sidePrefix} · {arch.Name}" : $"{sidePrefix} · 无城";
+            var nameLbl = CreateLabel(cityTitle, MyraSkin.FontSizeCaption, MyraSkin.TextTitle);
+            nameLbl.VerticalAlignment = VerticalAlignment.Center;
+            top.Widgets.Add(nameLbl);
+
+            string creditText = breachCount <= 0
+                ? DiplomacyTreatyHelper.GetCreditText(breachCount)
+                : $"{DiplomacyTreatyHelper.GetCreditText(breachCount)}({breachCount})";
+            Color creditColor = breachCount == 0 ? MyraSkin.TextFriendly : breachCount == 1 ? MyraSkin.TextWarning : MyraSkin.TextHostile;
+            var creditLbl = CreateLabel(creditText, MyraSkin.FontSizeMicro, creditColor);
+            creditLbl.HorizontalAlignment = HorizontalAlignment.Right;
+            creditLbl.VerticalAlignment = VerticalAlignment.Center;
+            top.Widgets.Add(creditLbl);
+            body.Widgets.Add(top);
+
+            // 底行：资粮 + 押俘
+            var bottom = new Panel { Width = contentW, Height = 20 };
+            string stockText = arch != null
+                ? $"资 {FormatCompactNum(arch.Fund)} · 粮 {FormatCompactNum(arch.Food)}"
+                : "资 — · 粮 —";
+            var stockLbl = CreateLabel(stockText, MyraSkin.FontSizeMicro, MyraSkin.TextPrimary);
+            stockLbl.VerticalAlignment = VerticalAlignment.Center;
+            bottom.Widgets.Add(stockLbl);
+
+            var capLbl = CreateLabel($"{capLabel} {capCount} 人", MyraSkin.FontSizeMicro,
+                capCount > 0 ? capHighlightColor : MyraSkin.TextSecondary);
+            capLbl.HorizontalAlignment = HorizontalAlignment.Right;
+            capLbl.VerticalAlignment = VerticalAlignment.Center;
+            bottom.Widgets.Add(capLbl);
+            body.Widgets.Add(bottom);
+
+            outer.Widgets.Add(body);
+            return outer;
+        }
+
+        private static void AddIntelChipRow(VerticalStackPanel container, string title, List<string> items, Color accentColor, int width)
+        {
+            const int titleW = 76;
+            int flowW = Math.Max(120, width - titleW - 8);
+            var row = new HorizontalStackPanel { Spacing = 8, Width = width };
+            var lbl = CreateLabel(title, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
+            lbl.Width = titleW;
+            lbl.Margin = new Thickness(0, 2, 0, 0);
+            row.Widgets.Add(lbl);
+
+            if (items == null || items.Count == 0)
+            {
+                var none = CreateLabel("无", MyraSkin.FontSizeCaption, MyraSkin.TextDisabled);
+                none.Margin = new Thickness(0, 2, 0, 0);
+                row.Widgets.Add(none);
+            }
+            else
+            {
+                var chips = items.Select(t => CreateAccentChip(t, accentColor, accentColor == MyraSkin.TextSecondary ? MyraSkin.TextPrimary : accentColor)).ToList();
+                row.Widgets.Add(CreateWidgetFlow(chips, flowW, 6));
+            }
             container.Widgets.Add(row);
+        }
+
+        /// <summary>
+        /// 共享通商简报卡片（用于「开通商路」弹窗与「关系概览」通栏商路区）
+        /// </summary>
+        internal static Widget BuildTradeSummaryCard(Faction ourFaction, Faction partnerFaction, bool allied, int width, bool showSlots)
+        {
+            ResourceTradeHelper.GetTradePairSummary(ourFaction, partnerFaction, allied,
+                out var exports, out var imports, out int monthly, out var route);
+
+            int innerW = width - 20;
+            var card = new Panel
+            {
+                Width = width,
+                Padding = new Thickness(10, 8, 10, 8),
+                Background = new FrameBrush(DarkBoxColor, SubtleBorder, false)
+            };
+            var stack = new VerticalStackPanel { Spacing = 7, Width = innerW };
+
+            // 1. 顶栏：商路状态徽章 +（右侧：通商席位点阵 或 紧凑商税额）
+            var header = new Panel { Width = innerW, Height = 24 };
+            var leftHead = new HorizontalStackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+
+            string routeLabel;
+            Color routeColor;
+            if (route.IsReachable)
+            {
+                int pct = (int)Math.Round(route.TariffRate * 100);
+                routeLabel = route.TransitFactions == 0 ? "直连商路" : $"借道 {route.TransitFactions} 方 · 税率 {pct}%";
+                routeColor = route.TransitFactions == 0 ? MyraSkin.TextFriendly : MyraSkin.TextHighlight;
+            }
+            else if (route.Status == TradeRouteStatus.BlockedByHostile)
+            {
+                routeLabel = "商路受阻";
+                routeColor = MyraSkin.TextHostile;
+            }
+            else
+            {
+                routeLabel = "相距过远";
+                routeColor = MyraSkin.TextWarning;
+            }
+            leftHead.Widgets.Add(CreateTag(routeLabel, routeColor));
+            if (allied && route.IsReachable)
+            {
+                leftHead.Widgets.Add(CreateTag("同盟增利", MyraSkin.TextFriendly));
+            }
+            header.Widgets.Add(leftHead);
+
+            if (showSlots)
+            {
+                int srcUsed = ResourceTradeHelper.GetActiveTradePactCount(ourFaction);
+                int srcMax = ResourceTradeHelper.GetMaxTradePacts(ourFaction);
+                var slotRow = new HorizontalStackPanel
+                {
+                    Spacing = 6,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var slotTitle = CreateLabel("席位", MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
+                slotTitle.VerticalAlignment = VerticalAlignment.Center;
+                slotRow.Widgets.Add(slotTitle);
+
+                int pipCount = Math.Min(srcMax, 8);
+                var pips = new HorizontalStackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+                for (int i = 0; i < pipCount; i++)
+                {
+                    bool filled = i < srcUsed;
+                    pips.Widgets.Add(new Panel
+                    {
+                        Width = 8,
+                        Height = 8,
+                        Background = filled
+                            ? new SolidBrush(srcUsed >= srcMax ? MyraSkin.TextWarning : MyraSkin.TextHighlight)
+                            : new FrameBrush(BarTrackColor, SubtleBorder, false)
+                    });
+                }
+                slotRow.Widgets.Add(pips);
+
+                var slotNum = CreateLabel($"{srcUsed}/{srcMax}", MyraSkin.FontSizeCaption,
+                    srcUsed >= srcMax ? MyraSkin.TextWarning : MyraSkin.TextPrimary);
+                slotNum.VerticalAlignment = VerticalAlignment.Center;
+                slotRow.Widgets.Add(slotNum);
+                header.Widgets.Add(slotRow);
+            }
+            else
+            {
+                string compactIncome;
+                Color compactColor;
+                if (exports.Count == 0 && imports.Count == 0)
+                {
+                    compactIncome = "暂无互补土产";
+                    compactColor = MyraSkin.TextDisabled;
+                }
+                else if (!route.IsReachable)
+                {
+                    compactIncome = route.Status == TradeRouteStatus.BlockedByHostile ? "须打通沿途关隘" : "路远难通";
+                    compactColor = MyraSkin.TextWarning;
+                }
+                else
+                {
+                    compactIncome = $"约 {monthly:N0} 金/月";
+                    compactColor = MyraSkin.TextHighlight;
+                }
+                var incLbl = CreateLabel(compactIncome, MyraSkin.FontSizeBody, compactColor);
+                incLbl.HorizontalAlignment = HorizontalAlignment.Right;
+                incLbl.VerticalAlignment = VerticalAlignment.Center;
+                header.Widgets.Add(incLbl);
+            }
+            stack.Widgets.Add(header);
+
+            stack.Widgets.Add(new Panel { Height = 1, Width = innerW, Background = new SolidBrush(SubtleBorder * 0.65f) });
+
+            // 2. 土产输出 / 输入胶囊行
+            var allKinds = Session.Current.Scenario.GameCommonData.AllResourceKinds;
+            stack.Widgets.Add(BuildResourceChipRow("我方输出", exports, allKinds, innerW));
+            stack.Widgets.Add(BuildResourceChipRow("彼方输入", imports, allKinds, innerW));
+
+            // 3. 详细模式底栏：高亮月商税预估
+            if (showSlots)
+            {
+                stack.Widgets.Add(new Panel { Height = 1, Width = innerW, Background = new SolidBrush(SubtleBorder * 0.65f) });
+                var footer = new Panel { Width = innerW, Height = 24 };
+                var fLbl = CreateLabel("预计月获商税", MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
+                fLbl.VerticalAlignment = VerticalAlignment.Center;
+                footer.Widgets.Add(fLbl);
+
+                string incomeText;
+                Color incomeColor;
+                int incomeFont = MyraSkin.FontSizeLead;
+                if (exports.Count == 0 && imports.Count == 0)
+                {
+                    incomeText = "暂无互补土产";
+                    incomeColor = MyraSkin.TextDisabled;
+                    incomeFont = MyraSkin.FontSizeCaption;
+                }
+                else if (!route.IsReachable)
+                {
+                    incomeText = route.Status == TradeRouteStatus.BlockedByHostile ? "沿途受阻，暂难成市" : "相距过远，暂难通商";
+                    incomeColor = MyraSkin.TextWarning;
+                    incomeFont = MyraSkin.FontSizeCaption;
+                }
+                else
+                {
+                    incomeText = $"{monthly:N0} 金 / 月";
+                    incomeColor = MyraSkin.TextHighlight;
+                }
+                var valLbl = CreateLabel(incomeText, incomeFont, incomeColor);
+                valLbl.HorizontalAlignment = HorizontalAlignment.Right;
+                valLbl.VerticalAlignment = VerticalAlignment.Center;
+                footer.Widgets.Add(valLbl);
+                stack.Widgets.Add(footer);
+            }
+
+            card.Widgets.Add(stack);
+            return card;
+        }
+
+        private static Widget BuildResourceChipRow(string label, List<int> resourceIds, Dictionary<int, GameObjects.ArchitectureDetail.ResourceKind> allKinds, int width)
+        {
+            const int labelW = 68;
+            int flowW = Math.Max(100, width - labelW - 8);
+            var row = new HorizontalStackPanel { Spacing = 8, Width = width };
+            var lbl = CreateLabel(label, MyraSkin.FontSizeCaption, MyraSkin.TextSecondary);
+            lbl.Width = labelW;
+            lbl.Margin = new Thickness(0, 2, 0, 0);
+            row.Widgets.Add(lbl);
+
+            if (resourceIds == null || resourceIds.Count == 0)
+            {
+                var none = CreateLabel("无", MyraSkin.FontSizeCaption, MyraSkin.TextDisabled);
+                none.Margin = new Thickness(0, 2, 0, 0);
+                row.Widgets.Add(none);
+            }
+            else
+            {
+                var chips = new List<Widget>();
+                foreach (int id in resourceIds)
+                {
+                    string name = allKinds.TryGetValue(id, out var kind) ? kind.Name : id.ToString();
+                    chips.Add(CreateAccentChip(name, GetResourceAccentColor(id), MyraSkin.TextPrimary));
+                }
+                row.Widgets.Add(CreateWidgetFlow(chips, flowW, 6));
+            }
+            return row;
+        }
+
+        private static Color GetResourceAccentColor(int resourceId)
+        {
+            return resourceId switch
+            {
+                1 or 2 => new Color(0x78, 0xA8, 0xC8), // 铁矿、铜矿：铁青
+                3 or 4 or 5 => MyraSkin.TextHighlight, // 官盐、金银、丝绸：暖金
+                6 or 7 or 10 => MyraSkin.TextFriendly, // 茶药、木材、生漆：青绿
+                8 or 9 => MyraSkin.TextWarning,        // 皮革、良马：琥珀
+                _ => MyraSkin.TextTitle
+            };
+        }
+
+        internal static Widget CreateAccentChip(string text, Color accentColor, Color textColor)
+        {
+            const int chipHeight = 22;
+            var chip = new HorizontalStackPanel
+            {
+                Height = chipHeight,
+                Background = new SolidBrush(MyraSkin.ListRowColor)
+            };
+            chip.Widgets.Add(new Panel
+            {
+                Width = 2,
+                Height = chipHeight,
+                Background = new SolidBrush(accentColor * 0.9f)
+            });
+            var holder = new Panel
+            {
+                Height = chipHeight,
+                Padding = new Thickness(7, 0, 8, 0)
+            };
+            var lbl = CreateLabel(text, MyraSkin.FontSizeMicro, textColor);
+            lbl.VerticalAlignment = VerticalAlignment.Center;
+            holder.Widgets.Add(lbl);
+            chip.Widgets.Add(holder);
+            return chip;
+        }
+
+        internal static Widget CreateWidgetFlow(IReadOnlyList<Widget> items, int maxWidth, int spacing)
+        {
+            var flow = new VerticalStackPanel { Spacing = spacing, Width = maxWidth };
+            HorizontalStackPanel row = null;
+            int usedW = 0;
+            foreach (var item in items)
+            {
+                int w = item.Measure(new Point(maxWidth, int.MaxValue)).X;
+                if (row == null || (usedW > 0 && usedW + spacing + w > maxWidth))
+                {
+                    row = new HorizontalStackPanel { Spacing = spacing };
+                    flow.Widgets.Add(row);
+                    usedW = 0;
+                }
+                row.Widgets.Add(item);
+                usedW += (usedW > 0 ? spacing : 0) + w;
+            }
+            return flow;
         }
 
         #endregion
@@ -1442,9 +1874,22 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             if (this.deal.JointCampaignTarget != null)
                 list.Add(new ClauseDisplayItem(DiplomacyClauseType.JointCampaign, "共讨", this.deal.JointCampaignTarget.Name, () => this.deal.JointCampaignTarget = null));
             if (this.deal.Marriage)
-                list.Add(new ClauseDisplayItem(DiplomacyClauseType.Marriage, "联姻",
-                    this.deal.SourceMarriagePerson != null && this.deal.TargetMarriagePerson != null ? $"{this.deal.SourceMarriagePerson.Name}×{this.deal.TargetMarriagePerson.Name}" : "宗室",
-                    () => { this.deal.Marriage = false; this.deal.SourceMarriagePerson = null; this.deal.TargetMarriagePerson = null; }));
+            {
+                int fee = this.deal.GetMarriageBetrothalFee();
+                string detail;
+                if (this.deal.HasSpecificMarriagePersons)
+                {
+                    detail = this.deal.IsSourceMarryingTargetFemale
+                        ? $"{this.deal.SourceMarriagePerson.Name}娶{this.deal.TargetMarriagePerson.Name}·聘{FormatCompactNum(fee)}"
+                        : $"{this.deal.SourceMarriagePerson.Name}嫁{this.deal.TargetMarriagePerson.Name}";
+                }
+                else
+                {
+                    detail = fee > 0 ? $"宗室·礼{FormatCompactNum(fee)}" : "宗室";
+                }
+                list.Add(new ClauseDisplayItem(DiplomacyClauseType.Marriage, "联姻", detail,
+                    () => { this.deal.Marriage = false; this.deal.PaidMarriageFee = 0; this.deal.SourceMarriagePerson = null; this.deal.TargetMarriagePerson = null; }));
+            }
             return list;
         }
 
@@ -1468,8 +1913,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 warIsBreach ? "撕毁条约宣战" : "正式宣战",
                 "立即生效",
                 warIsBreach
-                    ? $"强行撕毁现存停战/互不侵犯/借道条约并开战！双方关系骤降，君主德行受损并记入毁约记录，各势力关系下降 {DiplomacyTreatyHelper.WarBreachPenalty}。"
-                    : $"正式向{target.Name}宣战，关系大幅下降，双方进入交战状态。",
+                    ? $"背弃现存和约悍然起兵！必伤主公德望、失信于天下，诸侯皆为侧目。"
+                    : $"正式向{target.Name}下战书，两军就此兵戎相见。",
                 warBlocker, warIsBreach, DiplomacyKind.DeclareWar, warIsBreach ? "强行宣战" : "宣战"));
 
             string denounceBlocker = rel.IsAlliance
@@ -1478,7 +1923,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             stack.Widgets.Add(this.CreateActionCard(innerW,
                 "传檄声讨",
                 $"花费 {DiplomacyEvaluator.DenounceFee:N0}",
-                $"花费资金声讨{target.Name}，双方关系大跌，其他势力对其好感下降并可能触发多方包围圈。",
+                $"耗资传檄天下、数落{target.Name}罪状，令诸侯对其生厌，甚或群起讨之。",
                 denounceBlocker, false, DiplomacyKind.Denounce, "声讨"));
 
             // === 2. 条约管理 ===
@@ -1490,7 +1935,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             stack.Widgets.Add(this.CreateActionCard(innerW,
                 "解除同盟",
                 "立即生效 · 毁约",
-                $"提前背弃军事同盟：关系降为 {DiplomacyEvaluator.BetrayalRelation}，君主德行受损，天下诸侯关系下降 {DiplomacyEvaluator.BetrayalPenalty}，{DiplomacyEvaluator.AllianceCooldownMonths}个月内不可复盟。",
+                $"提前背弃盟约，反目成仇、主公德望大损，天下诸侯亦会心生戒忌，{DiplomacyEvaluator.AllianceCooldownMonths}个月内难再复盟。",
                 resetBlocker, true, DiplomacyKind.Reset, "解除同盟"));
 
             if (rel.IsTrading)
@@ -1498,7 +1943,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 stack.Widgets.Add(this.CreateActionCard(innerW,
                     "终止通商",
                     "立即生效",
-                    $"主动终止与{target.Name}的物产通商协定（余 {rel.TradeMonths} 月），释放一个通商席位，双方关系下降 10。",
+                    $"主动罢市停商（尚余 {rel.TradeMonths} 个月），腾出一处通商名额，交情略有损伤。",
                     null, false, DiplomacyKind.CancelTrade, "终止通商"));
             }
             if (rel.IsNonAggression)
@@ -1506,7 +1951,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 stack.Widgets.Add(this.CreateActionCard(innerW,
                     "撤销互不侵犯",
                     "立即生效 · 毁约",
-                    $"提前废除互不侵犯条约（余 {rel.NonAggressionMonths} 月），关系下降 35 并记入毁约记录，天下好感降 8。",
+                    $"提前毁弃互不相犯之约（尚余 {rel.NonAggressionMonths} 个月），有失大信，对方与天下诸侯好感皆降。",
                     null, true, DiplomacyKind.CancelNonAggression, "撤销条约"));
             }
             if (rel.IsMilitaryPassage)
@@ -1514,7 +1959,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 stack.Widgets.Add(this.CreateActionCard(innerW,
                     "取消军事通行",
                     "立即生效",
-                    $"提前收回与{target.Name}的借道通行权（余 {rel.MilitaryPassageMonths} 月），双方关系下降 15。",
+                    $"提前收回准许{target.Name}借道之约（尚余 {rel.MilitaryPassageMonths} 个月），交情略有损伤。",
                     null, false, DiplomacyKind.CancelPassage, "取消借道"));
             }
             if (rel.HasVassal)
@@ -1524,8 +1969,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     weAreVassal ? "脱藩自立" : "放归藩属",
                     weAreVassal ? "立即生效 · 毁约" : "立即生效",
                     weAreVassal
-                        ? $"不再向{target.Name}称臣纳贡，立即独立！双方关系骤降 80 并记入毁约记录。"
-                        : $"主动解除{target.Name}的藩属义务，双方关系略降 10。",
+                        ? $"不再向{target.Name}称臣纳贡，揭竿自立！双方顿生大隙，亦损信誉。"
+                        : $"主动免去{target.Name}藩属之礼，许其自主，交情微降。",
                     null, weAreVassal, DiplomacyKind.CancelVassal, weAreVassal ? "自立" : "解除"));
             }
 
@@ -1539,12 +1984,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 string warn = lead == null ? "请先在「外交谈判」中选择主使。" : DiplomacyEvaluator.GetPersuadeBlocker(this.faction, target, lead);
                 int level = lead == null ? 0 : DiplomacyEvaluator.GetPersuadeLevel(this.faction, target, lead);
-                persuadeNote = $"主使：{lead?.Name ?? "未选"} · 预估态度：{DiplomacyEvaluator.GetPersuadeText(level)}" + (warn != null ? $"（{warn}）" : "");
+                persuadeNote = $"主使：{lead?.Name ?? "未选"} · 对方口风：{DiplomacyEvaluator.GetPersuadeText(level)}" + (warn != null ? $"（{warn}）" : "");
             }
             stack.Widgets.Add(this.CreateActionCard(innerW,
                 "遣使劝降",
                 $"派遣主使 · 费 {DiplomacyEvaluator.PersuadeFee:N0}",
-                $"派当前主使前往{target.Name}都城劝其举国归降。成功则整国并入我方，失败则关系 -100。",
+                $"遣主使赴{target.Name}都城陈说利害、劝其举国归附；若成则兵不血刃并其疆土，不成则就此交恶。",
                 persuadeAvailBlocker, false, DiplomacyKind.QuanXiang, "派遣劝降",
                 persuadeAvailBlocker == null ? persuadeNote : null));
 
@@ -1552,14 +1997,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             stack.Widgets.Add(this.CreateActionCard(innerW,
                 "颁诏册封",
                 $"立即生效 · 费 {DiplomacyTreatyHelper.ConferFee:N0}",
-                $"挟天子或称帝势力向{target.Name}颁赐官爵，大幅增进关系 +40、提升我方声望 +200（{DiplomacyTreatyHelper.ConferCooldownMonths}个月冷却）。",
+                $"奉天子诏或以帝号向{target.Name}颁赐官爵，既厚邦交，亦扬我方威望（{DiplomacyTreatyHelper.ConferCooldownMonths}个月内不可复封）。",
                 conferBlocker, false, DiplomacyKind.ConferTitle, "颁诏册封"));
 
             string homageBlocker = DiplomacyTreatyHelper.GetHomageBlocker(this.architecture, rel);
             stack.Widgets.Add(this.CreateActionCard(innerW,
                 "尊奉拥立 · 上表进贡",
                 $"立即生效 · 费 {DiplomacyTreatyHelper.HomageFee:N0}",
-                $"向拥立天子的{target.Name}上表朝廷进贡，获得朝廷贡献度 +300、声望 +150，并改善双方关系 +25（{DiplomacyTreatyHelper.HomageCooldownMonths}个月冷却）。",
+                $"向奉天子的{target.Name}上表入贡，以显尊王大义，既增朝廷功勋与声望，亦缓彼此邦交（{DiplomacyTreatyHelper.HomageCooldownMonths}个月内不可复进）。",
                 homageBlocker, false, DiplomacyKind.PayHomage, "上表进贡"));
 
             var viewer = new ScrollViewer
@@ -1791,14 +2236,19 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         Padding = new Thickness(10, 6, 10, 6),
                         Background = new FrameBrush(SubCardColor, rec.IsBreach || rec.Kind == "Rebellion" ? MyraSkin.TextHostile : SubtleBorder, false)
                     };
-                    var itemStack = new VerticalStackPanel { Spacing = 3, Width = rowW - 20 };
-                    var top = new HorizontalStackPanel { Spacing = 8 };
-                    top.Widgets.Add(CreateLabel(rec.DateText, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary));
+                    var itemStack = new VerticalStackPanel { Spacing = 4, Width = rowW - 20 };
+                    var top = new HorizontalStackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+                    var dateLbl = CreateLabel(rec.DateText, MyraSkin.FontSizeMicro, MyraSkin.TextSecondary);
+                    dateLbl.Width = 108;
+                    dateLbl.VerticalAlignment = VerticalAlignment.Center;
+                    top.Widgets.Add(dateLbl);
                     Color tagColor = rec.IsBreach || rec.Kind == "Rebellion" ? MyraSkin.TextHostile
                         : rec.Kind == "Alliance" ? MyraSkin.TextFriendly
                         : rec.Kind == "War" || rec.Kind == "Denounce" ? MyraSkin.TextWarning
                         : MyraSkin.TextHighlight;
-                    top.Widgets.Add(CreateTag(rec.KindDisplayName, tagColor));
+                    var kindTag = CreateTag(rec.KindDisplayName, tagColor);
+                    kindTag.VerticalAlignment = VerticalAlignment.Center;
+                    top.Widgets.Add(kindTag);
                     itemStack.Widgets.Add(top);
                     Color summaryColor = rec.IsBreach ? MyraSkin.TextWarning : MyraSkin.TextPrimary;
                     itemStack.Widgets.Add(CreateWrappedLabel(HighlightEventText(rec.Summary, summaryColor), MyraSkin.FontSizeCaption, summaryColor, rowW - 20));
@@ -1941,7 +2391,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     this.deal.Envoys = new List<Person>(this.selectedEnvoys);
                     this.OnDealEdited();
                 },
-                "最得力者为主使，随行的按各自能力添一半情面（最多算两人）；对方君主厌恶的人同去反而坏事。");
+                "择政治最精者为主使，可另带干吏随行帮衬以增情面；切忌遣对方君主所恶之人同去，免得弄巧成拙。");
         }
 
         private void RefreshAll()
@@ -2020,15 +2470,15 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
             else if (this.activeTab == RightTabKind.Overview)
             {
-                this.ShowHint("查看双方生效条约、实力态势与他国关系情报；点击「续约」可直接延长条约期限。", MyraSkin.TextSecondary);
+                this.ShowHint("可览现行约章、兵势对比与他国邦交；点「续约」可延展约期。", MyraSkin.TextSecondary);
             }
             else if (this.activeTab == RightTabKind.Actions)
             {
-                this.ShowHint("执行宣战、声讨、解除同盟、终止通商、劝降、颁诏册封、尊奉进贡等外交行动。", MyraSkin.TextSecondary);
+                this.ShowHint("可在此下书宣战、传檄声讨、解盟罢商，或遣使劝降、颁诏册封、上表尊王。", MyraSkin.TextSecondary);
             }
             else if (this.activeTab == RightTabKind.Records)
             {
-                this.ShowHint("记录天下诸侯缔约、盟期届满与毁约历史；频繁毁约将严重降低他国谈判情面。", MyraSkin.TextSecondary);
+                this.ShowHint("历载天下诸侯结盟、联姻与背约大事；屡次失信者，他日议和必难取信于人。", MyraSkin.TextSecondary);
             }
             else if (this.response != null)
             {
@@ -2040,8 +2490,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             else
             {
                 string text = this.IsCounter
-                    ? "改动条款后点「提出议案」，看对方是否接受；点「回绝」则拒绝来使。"
-                    : "拟定外交条款，派遣使者与对方势力进行谈判。";
+                    ? "改定条款后点「提出议案」探对方口风；若不愿再议，点「回绝」送客即可。"
+                    : "拟定约款，遣使赴对方都城面议。";
                 this.ShowHint(text, MyraSkin.TextSecondary, this.GetNegotiationBlocker());
             }
         }
@@ -2277,6 +2727,56 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         #endregion
 
         #region Nested Types
+
+        private class SplitCompareBarBrush : IBrush
+        {
+            private readonly float leftRatio;
+            private readonly Color leftColor;
+            private readonly Color rightColor;
+            private readonly Color borderColor;
+
+            public SplitCompareBarBrush(float leftRatio, Color leftColor, Color rightColor, Color borderColor)
+            {
+                this.leftRatio = MathHelper.Clamp(leftRatio, 0f, 1f);
+                this.leftColor = leftColor;
+                this.rightColor = rightColor;
+                this.borderColor = borderColor;
+            }
+
+            public void Draw(RenderContext context, Rectangle dest, Color color)
+            {
+                context.FillRectangle(dest, BarTrackColor);
+                int innerX = dest.X + 1;
+                int innerY = dest.Y + 1;
+                int innerW = Math.Max(0, dest.Width - 2);
+                int innerH = Math.Max(0, dest.Height - 2);
+
+                if (innerW > 0 && innerH > 0)
+                {
+                    int leftW = (int)Math.Round(innerW * this.leftRatio);
+                    int seam = (leftW > 0 && leftW < innerW) ? 2 : 0;
+                    int drawLeft = Math.Max(0, leftW - seam / 2);
+                    int rightStart = drawLeft + seam;
+                    int drawRight = Math.Max(0, innerW - rightStart);
+
+                    if (drawLeft > 0)
+                    {
+                        context.FillRectangle(new Rectangle(innerX, innerY, drawLeft, innerH), this.leftColor);
+                    }
+                    if (drawRight > 0)
+                    {
+                        context.FillRectangle(new Rectangle(innerX + rightStart, innerY, drawRight, innerH), this.rightColor);
+                    }
+                }
+
+                // 细边框
+                Color b = this.borderColor * 0.7f;
+                context.FillRectangle(new Rectangle(dest.X, dest.Y, dest.Width, 1), b);
+                context.FillRectangle(new Rectangle(dest.X, dest.Bottom - 1, dest.Width, 1), b);
+                context.FillRectangle(new Rectangle(dest.X, dest.Y, 1, dest.Height), b);
+                context.FillRectangle(new Rectangle(dest.Right - 1, dest.Y, 1, dest.Height), b);
+            }
+        }
 
         private class ClauseDisplayItem
         {

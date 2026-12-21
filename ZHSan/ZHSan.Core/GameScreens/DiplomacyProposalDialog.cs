@@ -38,10 +38,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 return false;
             }
-            // 排队期间付款城可能花掉钱粮。重新组合求和/结盟/通商/互不侵犯/共同讨伐报价，仍无法履行就撤回来使。
+            // 排队期间付款城可能花掉钱粮。重新组合求和/结盟/通商/互不侵犯/共同讨伐/联姻报价，仍无法履行就撤回来使。
             if (!DiplomacyEvaluator.IsWithinProposalBudget(proposal))
             {
-                if ((proposal.TruceDays <= 0 && proposal.AllianceMonths <= 0 && proposal.TradeMonths <= 0 && proposal.NonAggressionMonths <= 0 && proposal.JointCampaignTarget == null) ||
+                if ((proposal.TruceDays <= 0 && proposal.AllianceMonths <= 0 && proposal.TradeMonths <= 0 && proposal.NonAggressionMonths <= 0 && proposal.JointCampaignTarget == null && !proposal.Marriage) ||
                     !DiplomacyEvaluator.TryBalanceProposal(proposal)) return false;
             }
             if (proposal.GetInvalidReason(false) != null) return false;

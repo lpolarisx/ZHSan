@@ -1130,7 +1130,7 @@ namespace GameObjects.FactionDetail
 
             if (exports.Count == 0 && imports.Count == 0)
             {
-                return $"[{routeTag}] 双方无互补地域物产";
+                return $"[{routeTag}] 暂无可互通之土产";
             }
 
             var allKinds = Session.Current.Scenario.GameCommonData.AllResourceKinds;
@@ -1145,13 +1145,12 @@ namespace GameObjects.FactionDetail
                     : string.Join("、", names.Take(4)) + "等" + names.Count + "种";
             }
 
-            string unilateralNote = exports.Count == 0 && imports.Count > 0 ? "·单边市税" : "";
             string tail = route.IsReachable
-                ? $"预估 +{monthly:N0}金/月{unilateralNote}"
+                ? $"约获商税 {monthly:N0} 金/月"
                 : route.Status == TradeRouteStatus.BlockedByHostile
-                    ? "需打通沿途关系或通道"
-                    : $"超出{MaxTransitFactions}方借道上限";
-            return $"[{routeTag}] 出口：{FormatNames(exports)} ｜ 互补：{FormatNames(imports)}（{tail}，纯资金商税）";
+                    ? "须打通沿途关隘"
+                    : $"路途过远，不便通商";
+            return $"[{routeTag}] 出口：{FormatNames(exports)} ｜ 购入：{FormatNames(imports)}（{tail}）";
         }
 
         /// <summary>
