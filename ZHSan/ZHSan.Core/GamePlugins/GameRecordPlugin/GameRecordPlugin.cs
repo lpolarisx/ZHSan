@@ -85,7 +85,6 @@ namespace GameRecordPlugin
             this.gameRecord.Record.Builder = font;  //.SetFreeTextBuilder(font);
             this.gameRecord.Record.DefaultColor = color;
             this.gameRecord.TextTree.LoadFromXmlFile(@"Content\Data\Plugins\RecordTextTree.xml");
-            EnsureDefaultRecordBranches();
             node = nextSibling.ChildNodes.Item(4);
             this.gameRecord.Tool1Texture = CacheManager.GetTempTexture(@"Content\Textures\GameComponents\GameRecord\Data\" + node.Attributes.GetNamedItem("FileName").Value);
             this.gameRecord.Tool1SelectedTexture = CacheManager.GetTempTexture(@"Content\Textures\GameComponents\GameRecord\Data\" + node.Attributes.GetNamedItem("Selected").Value);
@@ -96,53 +95,6 @@ namespace GameRecordPlugin
         public void RemoveDisableRects()
         {
             this.gameRecord.RemoveDisableRects();
-        }
-
-        private void EnsureDefaultRecordBranches()
-        {
-            if (this.gameRecord.TextTree.HasItem("PersonCanStudy"))
-            {
-                return;
-            }
-
-            var branch = new GameFreeText.GameObjectTextBranch
-            {
-                BranchName = "PersonCanStudy"
-            };
-            branch.Leaves.Add(CreatePropertyLeaf("TextDestinationString", 4291469309u));
-            branch.Leaves.Add(CreateTextLeaf("的", 4292730333u));
-            branch.Leaves.Add(CreatePropertyLeaf("Name", 4286890495u));
-            branch.Leaves.Add(CreateTextLeaf("可修习", 4292730333u));
-            branch.Leaves.Add(CreatePropertyLeaf("TextResultString", 4293771363u));
-            branch.Leaves.Add(CreateTextLeaf("。", 4292730333u));
-            branch.Leaves.Add(CreateTextLeaf(@"\n", 4292730333u));
-            this.gameRecord.TextTree.AddItem(branch.BranchName, branch);
-        }
-
-        private static GameFreeText.GameObjectTextLeaf CreatePropertyLeaf(string property, uint argb)
-        {
-            return new GameFreeText.GameObjectTextLeaf
-            {
-                Property = property,
-                TextColor = ColorFromArgb(argb)
-            };
-        }
-
-        private static GameFreeText.GameObjectTextLeaf CreateTextLeaf(string text, uint argb)
-        {
-            return new GameFreeText.GameObjectTextLeaf
-            {
-                Text = text,
-                TextColor = ColorFromArgb(argb)
-            };
-        }
-
-        private static Color ColorFromArgb(uint argb)
-        {
-            return new Color
-            {
-                PackedValue = (argb & 0xFF000000u) | ((argb & 0x00FF0000u) >> 16) | (argb & 0x0000FF00u) | ((argb & 0x000000FFu) << 16)
-            };
         }
 
         public void ResetRecordShowPosition()

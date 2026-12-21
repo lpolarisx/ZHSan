@@ -115,11 +115,6 @@
         <MenuItem ID="3" Name="AutoHire" DisplayName="自动说服" OppositeName="停止说服"
           OppositeIfTrue="AutoHiring" DisplayIfTrue="AutoHiringAvail" />
         <MenuItem ID="7" Name="Redeem" DisplayName="赎回" DisplayIfTrue="RedeemAvail" />
-        <MenuItem ID="8" Name="Study" DisplayName="修习">
-          <MenuItem ID="1" Name="Skill" DisplayName="技能" DisplayIfTrue="PersonStudySkillAvail" />
-          <MenuItem ID="2" Name="Title" DisplayName="称号" DisplayIfTrue="PersonStudyTitleAvail" />
-          <MenuItem ID="3" Name="Stunt" DisplayName="特技" DisplayIfTrue="PersonStudyStuntAvail" />
-        </MenuItem>
         <MenuItem ID="10" Name="Appointment" DisplayName="任免">
           <MenuItem ID="1" Name="AppointMayor" DisplayName="任命主官" DisplayIfTrue="AppointMayorAvail" />
           <MenuItem ID="2" Name="RecallMayor" DisplayName="罢免主官" DisplayIfTrue="RecallMayorAvail" />

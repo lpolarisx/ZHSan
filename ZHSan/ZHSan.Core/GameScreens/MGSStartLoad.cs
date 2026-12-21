@@ -251,7 +251,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 //this.Plugins.youcelanPlugin.IsShowing = true;
                 ((this.Plugins.youcelanPlugin as youcelanPlugin.TabListPlugin).TabList as TabListInFrame).SetMouseEvent(this, true);
             }
-            this.ResetStudyNotifications();
             Session.Current.Scenario.Date.SetSeason();
             SwichMusic(Session.Current.Scenario.Date.Season);
             //this.thisGame.jiazaitishi.jiazaijindu.Value = 90;
@@ -365,7 +364,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             this.chushihuajianzhubiaotiheqizi();
             this.gengxinyoucelan();
-            this.ResetStudyNotifications();
         }
 
         private void LoadGameFromPosition(string id)

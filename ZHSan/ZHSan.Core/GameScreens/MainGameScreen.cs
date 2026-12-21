@@ -1669,7 +1669,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 case UndoneWorkKind.ContextMenu:
                     this.HandleContextMenuResult(this.Plugins.ContextMenuPlugin.Result);
                     this.gengxinyoucelan(); 
-                    this.RequestStudyNotificationCheck();
                     break;
 
                 case UndoneWorkKind.Frame:
@@ -1677,7 +1676,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
 
                     this.gengxinyoucelan(); 
-                    this.RequestStudyNotificationCheck();
 
                     break;
 
@@ -1694,7 +1692,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 case UndoneWorkKind.Selecting:
                     this.HandleSelectingResult(item.SubKind);
                     this.gengxinyoucelan(); 
-                    this.RequestStudyNotificationCheck();
 
                     break;
                 case UndoneWorkKind.MapViewSelector:
@@ -2244,194 +2241,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         this.Plugins.MapViewSelectorPlugin.IsShowing = true;
         }
         
-
-        private sealed class StudyNotifySignature
-        {
-            public readonly HashSet<int> SkillIds = new HashSet<int>();
-            public readonly HashSet<int> StuntIds = new HashSet<int>();
-            public readonly HashSet<int> TitleIds = new HashSet<int>();
-        }
-
-        private int studyNotifyFactionId = -1;
-        private readonly Dictionary<int, StudyNotifySignature> notifiedStudyablePersons = new Dictionary<int, StudyNotifySignature>();
-        private volatile bool pendingStudyNotificationCheck;
-
-        internal void ResetStudyNotifications()
-        {
-            this.studyNotifyFactionId = -1;
-            this.notifiedStudyablePersons.Clear();
-            this.pendingStudyNotificationCheck = true;
-        }
-
-        internal void RequestStudyNotificationCheck()
-        {
-            this.pendingStudyNotificationCheck = true;
-        }
-
-        private void CheckPlayerStudyNotifications()
-        {
-            var scenario = Session.Current?.Scenario;
-            var player = scenario?.CurrentPlayer;
-            if (player == null || this.Plugins?.GameRecordPlugin == null)
-            {
-                return;
-            }
-
-            if (player.ID != this.studyNotifyFactionId)
-            {
-                this.studyNotifyFactionId = player.ID;
-                this.notifiedStudyablePersons.Clear();
-            }
-
-            var aliveFactionPersonIds = new HashSet<int>();
-            foreach (var p in player.Persons)
-            {
-                if (p != null && p.Alive)
-                {
-                    aliveFactionPersonIds.Add(p.ID);
-                }
-            }
-
-            if (this.notifiedStudyablePersons.Count > 0)
-            {
-                List<int> staleIds = null;
-                foreach (var id in this.notifiedStudyablePersons.Keys)
-                {
-                    if (!aliveFactionPersonIds.Contains(id))
-                    {
-                        staleIds ??= new List<int>();
-                        staleIds.Add(id);
-                    }
-                }
-                if (staleIds != null)
-                {
-                    for (int i = 0; i < staleIds.Count; i++)
-                    {
-                        this.notifiedStudyablePersons.Remove(staleIds[i]);
-                    }
-                }
-            }
-
-            var pending = new List<(Person Person, Architecture Arch, string Summary)>();
-
-            foreach (var arch in player.Architectures)
-            {
-                if (arch == null || arch.BelongedSection?.AIDetail?.AutoRun == true)
-                {
-                    continue;
-                }
-
-                foreach (var person in arch.Persons)
-                {
-                    if (person == null || !person.Alive)
-                    {
-                        continue;
-                    }
-
-                    var skills = person.GetStudySkillList();
-                    var stunts = person.GetStudyStuntList();
-                    var titles = person.GetStudyTitleList();
-
-                    if (skills.Count == 0 && stunts.Count == 0 && titles.Count == 0)
-                    {
-                        this.notifiedStudyablePersons.Remove(person.ID);
-                        continue;
-                    }
-
-                    bool isNewPerson = !this.notifiedStudyablePersons.TryGetValue(person.ID, out var sig);
-                    bool hasNewItem = isNewPerson;
-                    if (!isNewPerson)
-                    {
-                        for (int i = 0; i < skills.Count && !hasNewItem; i++)
-                        {
-                            if (!sig.SkillIds.Contains(skills[i].ID)) hasNewItem = true;
-                        }
-                        for (int i = 0; i < stunts.Count && !hasNewItem; i++)
-                        {
-                            if (!sig.StuntIds.Contains(stunts[i].ID)) hasNewItem = true;
-                        }
-                        for (int i = 0; i < titles.Count && !hasNewItem; i++)
-                        {
-                            if (!sig.TitleIds.Contains(titles[i].ID)) hasNewItem = true;
-                        }
-                    }
-                    else
-                    {
-                        sig = new StudyNotifySignature();
-                        this.notifiedStudyablePersons[person.ID] = sig;
-                    }
-
-                    sig.SkillIds.Clear();
-                    for (int i = 0; i < skills.Count; i++) sig.SkillIds.Add(skills[i].ID);
-                    sig.StuntIds.Clear();
-                    for (int i = 0; i < stunts.Count; i++) sig.StuntIds.Add(stunts[i].ID);
-                    sig.TitleIds.Clear();
-                    for (int i = 0; i < titles.Count; i++) sig.TitleIds.Add(titles[i].ID);
-
-                    if (hasNewItem)
-                    {
-                        pending.Add((person, arch, FormatStudySummary(skills, stunts, titles)));
-                    }
-                }
-            }
-
-            if (pending.Count == 0)
-            {
-                return;
-            }
-
-            // 信息栏按倒序插到顶部，按综合实力升序插入，保证核心武将排在最前
-            pending.Sort((a, b) => a.Person.Merit.CompareTo(b.Person.Merit));
-            for (int i = 0; i < pending.Count; i++)
-            {
-                var (person, arch, summary) = pending[i];
-                string prevDest = person.TextDestinationString;
-                string prevResult = person.TextResultString;
-                person.TextDestinationString = arch.Name;
-                person.TextResultString = summary;
-                this.Plugins.GameRecordPlugin.AddBranch(person, "PersonCanStudy", arch.Position);
-                person.TextDestinationString = prevDest;
-                person.TextResultString = prevResult;
-            }
-        }
-
-        private static string FormatStudySummary(List<Skill> skills, List<Stunt> stunts, List<Title> titles)
-        {
-            int categoryCount = (skills.Count > 0 ? 1 : 0) + (stunts.Count > 0 ? 1 : 0) + (titles.Count > 0 ? 1 : 0);
-            var parts = new List<string>(categoryCount);
-
-            if (skills.Count > 0)
-            {
-                parts.Add(FormatStudyCategory("技能", skills.Select(s => s.Name).ToList(), categoryCount == 1));
-            }
-            if (stunts.Count > 0)
-            {
-                parts.Add(FormatStudyCategory("特技", stunts.Select(s => s.Name).ToList(), categoryCount == 1));
-            }
-            if (titles.Count > 0)
-            {
-                parts.Add(FormatStudyCategory("称号", titles.Select(t => t.Name).ToList(), categoryCount == 1));
-            }
-
-            return string.Join("、", parts);
-        }
-
-        private static string FormatStudyCategory(string label, List<string> names, bool singleCategory)
-        {
-            if (names.Count == 1)
-            {
-                return $"{label}「{names[0]}」";
-            }
-            if (singleCategory)
-            {
-                if (names.Count == 2)
-                {
-                    return $"{label}「{names[0]}、{names[1]}」";
-                }
-                return $"{label}「{names[0]}、{names[1]}」等{names.Count}项";
-            }
-            return $"{label}({names.Count}项)";
-        }
 
         private void gengxinyoucelan()
         {
@@ -3253,12 +3062,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                             this.idleAction = null;
                             action();
                             break;
-                        }
-
-                        if (this.pendingStudyNotificationCheck)
-                        {
-                            this.pendingStudyNotificationCheck = false;
-                            this.CheckPlayerStudyNotifications();
                         }
 
                         // AI遣使来访，玩家空闲时逐个弹窗。已经无法履行的提议直接丢掉

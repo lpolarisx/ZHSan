@@ -522,6 +522,24 @@ namespace GameObjects
             addPersonInGameBiography(p, date, string.Format(yearTableStrings["obtainTitle_p"], title.Name));
         }
 
+        public void addLearnedSkillEntry(GameDate date, Person p, IReadOnlyList<string> skillNames)
+        {
+            if (p == null || skillNames == null || skillNames.Count == 0) return;
+            string fmt = (yearTableStrings != null && yearTableStrings.TryGetValue("learnSkill_p", out var s))
+                ? s
+                : "习得了技能「{0}」。";
+            addPersonInGameBiography(p, date, string.Format(fmt, string.Join("、", skillNames)));
+        }
+
+        public void addLearnedStuntEntry(GameDate date, Person p, IReadOnlyList<string> stuntNames)
+        {
+            if (p == null || stuntNames == null || stuntNames.Count == 0) return;
+            string fmt = (yearTableStrings != null && yearTableStrings.TryGetValue("learnStunt_p", out var s))
+                ? s
+                : "习得了特技「{0}」。";
+            addPersonInGameBiography(p, date, string.Format(fmt, string.Join("、", stuntNames)));
+        }
+
         public void addAwardTitleEntry(GameDate date, Person p, PersonDetail.Title title)
         {
             this.addPersonInGameBiography(p, date,

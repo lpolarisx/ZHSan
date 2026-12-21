@@ -79,6 +79,8 @@ reverse_assassinate {0}军的{1}在{2}对{3}军的{4}的暗杀行动失败了，
 reverse_assassinate_p 在{2}对{3}军的{4}的暗杀行动中，反被杀害了，终年{5}岁。
 reverse_assassinate_q 在{2}被{0}军的{1}试图暗杀，但使对方反被杀害。
 obtainTitle_p 获得了{0}称号。
+learnSkill_p 习得了技能「{0}」。
+learnStunt_p 习得了特技「{0}」。
 awardTitle_p 被封为{0}。
 challengeWin_p 在对{1}的单挑中胜出，对方{2}了。
 challengeLose_p 在对{0}的单挑中败北，而{2}了。

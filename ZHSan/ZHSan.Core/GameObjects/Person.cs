@@ -2434,7 +2434,6 @@ namespace GameObjects
                 this.huaiyunshijian();
                 this.updateDayCounters();
                 this.createRelations();
-                this.AutoLearnEvent();
                 this.ArchitectureFacilityEvent();
 
                 DailyStatusEffectDecay();
@@ -2486,34 +2485,66 @@ namespace GameObjects
 
         private void AutoLearnEvent()
         {
-            if (this.BelongedFactionWithPrincess != null)
+            if (this.Alive && this.BelongedFactionWithPrincess != null)
             {
-                this.AutoLearnSkill();
-                this.AutoLearnStunt();
+                if (this.OutsideTask != OutsideTaskKind.技能)
+                {
+                    this.AutoLearnSkill();
+                }
+                if (this.OutsideTask != OutsideTaskKind.特技)
+                {
+                    this.AutoLearnStunt();
+                }
             }
+        }
+
+        // 自然领悟按每月固定 50% 判定，不受每回合天数影响（配置 <=0 关闭，>=100 必成）
+        private const int MonthlyAutoLearnSuccessRate = 50;
+
+        private static bool CheckMonthlyAutoLearnChance(int configuredRate)
+        {
+            if (configuredRate <= 0) return false;
+            if (configuredRate >= 100) return true;
+            return GameObject.GetChance(MonthlyAutoLearnSuccessRate);
         }
 
         private void AutoLearnSkill()
         {
+            List<string> learnedSkills = null;
             foreach (var skill in Session.Current.Scenario.GameCommonData.AllSkills.Values)
             {
-                if (!HasSkill(skill.ID) && skill.CanLearn(this) && GameObject.GetChance(Session.Parameters.AutoLearnSkillSuccessRate))
+                if (!HasSkill(skill.ID) && skill.CanLearn(this) && CheckMonthlyAutoLearnChance(Session.Parameters.AutoLearnSkillSuccessRate))
                 {
-                    AddSkill(skill);
-                    Influence.ApplyInfluenceListToPerson(skill.Influences.Values, this, Applier.Skill, skill.ID);
+                    if (AddSkill(skill))
+                    {
+                        Influence.ApplyInfluenceListToPerson(skill.Influences.Values, this, Applier.Skill, skill.ID);
+                        learnedSkills ??= new List<string>();
+                        learnedSkills.Add(skill.Name);
+                    }
                 }
+            }
+            if (learnedSkills != null)
+            {
+                Session.Current.Scenario.YearTable.addLearnedSkillEntry(Session.Current.Scenario.Date, this, learnedSkills);
             }
         }
 
         private void AutoLearnStunt()
         {
+            List<string> learnedStunts = null;
             foreach (var stunt in Session.Current.Scenario.GameCommonData.AllStunts.Values)
             {
-                if (!HasStunt(stunt.ID) && stunt.IsLearnable(this) && GameObject.GetChance(Session.Parameters.AutoLearnStuntSuccessRate))
+                if (!HasStunt(stunt.ID) && stunt.IsLearnable(this) && CheckMonthlyAutoLearnChance(Session.Parameters.AutoLearnStuntSuccessRate))
                 {
                     AddStunt(stunt);
                     Influence.ApplyInfluenceListToPerson(stunt.Influences.Values, this, Applier.Stunt, stunt.ID);
+                    learnedStunts ??= new List<string>();
+                    learnedStunts.Add(stunt.Name);
                 }
+            }
+            if (learnedStunts != null)
+            {
+                Session.Current.Scenario.YearTable.addLearnedStuntEntry(Session.Current.Scenario.Date, this, learnedStunts);
             }
         }
 
@@ -4838,6 +4869,7 @@ namespace GameObjects
 
             int num = 0;
             string skillString = "";
+            List<string> learnedSkills = null;
             foreach (var skill in Session.Current.Scenario.GameCommonData.AllSkills.Values)
             {
                 if (!HasSkill(skill.ID) && skill.CanLearn(this) && GameObject.Random((skill.Level * 2) + 8) >= ((skill.Level + num) * 2 - Session.Parameters.LearnSkillSuccessRate))
@@ -4846,15 +4878,22 @@ namespace GameObjects
                     {
                         Influence.ApplyInfluenceListToPerson(skill.Influences.Values, this, Applier.Skill, skill.ID);
                         skillString = skillString + "•" + skill.Name;
+                        learnedSkills ??= new List<string>();
+                        learnedSkills.Add(skill.Name);
                         num++;
                         ExtensionInterface.call("StudySkill", new Object[] { Session.Current.Scenario, this, skill });
                     }
                 }
             }
 
-            if (ManualStudy)
+            if (learnedSkills != null)
             {
-                eventManager.Publish(new StudySkillFinishedEvent(this, skillString, num > 0));
+                Session.Current.Scenario.YearTable.addLearnedSkillEntry(Session.Current.Scenario.Date, this, learnedSkills);
+            }
+
+            if (ManualStudy && num > 0)
+            {
+                eventManager.Publish(new StudySkillFinishedEvent(this, skillString, true));
             }
             
             ManualStudy = false;
@@ -4868,7 +4907,11 @@ namespace GameObjects
                 bool result = false;
                 if (GameObject.GetChance(Session.Parameters.LearnStuntSuccessRate))
                 {
-                    AddStunt(StudyingStunt);
+                    if (!HasStunt(StudyingStunt.ID))
+                    {
+                        AddStunt(StudyingStunt);
+                        Session.Current.Scenario.YearTable.addLearnedStuntEntry(Session.Current.Scenario.Date, this, new[] { StudyingStunt.Name });
+                    }
                     ExtensionInterface.call("StudyStuntSuccess", new Object[] { Session.Current.Scenario, this, this.StudyingStunt });
                     result = true;
                 }
@@ -4877,7 +4920,10 @@ namespace GameObjects
                     ExtensionInterface.call("StudyStuntFail", new Object[] { Session.Current.Scenario, this, this.StudyingStunt });
                 }
 
-                eventManager.Publish(new StudyStuntFinishedEvent(this, StudyingStunt, result));
+                if (ManualStudy && result)
+                {
+                    eventManager.Publish(new StudyStuntFinishedEvent(this, StudyingStunt, result));
+                }
                 StudyingStunt = null;
             }
             ManualStudy = false;
@@ -5041,7 +5087,10 @@ namespace GameObjects
                 ExtensionInterface.call("StudyTitleFail", new Object[] { Session.Current.Scenario, this, this.StudyingTitle });
             }
 
-            eventManager.Publish(new StudyTitleFinishedEvent(this, StudyingTitle, result));
+            if (ManualStudy)
+            {
+                eventManager.Publish(new StudyTitleFinishedEvent(this, StudyingTitle, result));
+            }
 
             StudyingTitle = null;
             ManualStudy = false;
@@ -6005,6 +6054,7 @@ namespace GameObjects
                 this.BelongedFaction.IncreaseReputation(this.MonthIncrementOfFactionReputation);
             }
             this.AdjustIdeal();
+            this.AutoLearnEvent();
         }
 
         public void resetPreferredWorkkind(bool[] need)

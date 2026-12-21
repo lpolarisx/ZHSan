@@ -722,14 +722,5 @@
     <Leaf Text="，已收入势力宝库。" Color="4292730333"></Leaf>
     <Leaf Text="\n" Color="4292730333"></Leaf>
   </Branch>
-  <Branch Name="PersonCanStudy">
-    <Leaf Property="TextDestinationString" Color="4291469309"></Leaf>
-    <Leaf Text="的" Color="4292730333"></Leaf>
-    <Leaf Property="Name" Color="4286890495"></Leaf>
-    <Leaf Text="可修习" Color="4292730333"></Leaf>
-    <Leaf Property="TextResultString" Color="4293771363"></Leaf>
-    <Leaf Text="。" Color="4292730333"></Leaf>
-    <Leaf Text="\n" Color="4292730333"></Leaf>
-  </Branch>
 </Root>
 

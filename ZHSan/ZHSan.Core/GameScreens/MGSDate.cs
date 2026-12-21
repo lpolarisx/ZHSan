@@ -48,7 +48,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 //this.Plugins.AirViewPlugin.ReloadTroopView();
 
                 this.gengxinyoucelan();
-                this.RequestStudyNotificationCheck();
                 //this.DrawAutoSavePicture();
 
                 /*
