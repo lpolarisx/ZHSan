@@ -1669,6 +1669,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 case UndoneWorkKind.ContextMenu:
                     this.HandleContextMenuResult(this.Plugins.ContextMenuPlugin.Result);
                     this.gengxinyoucelan(); 
+                    this.RequestAppointNotificationCheck();
                     break;
 
                 case UndoneWorkKind.Frame:
@@ -1676,6 +1677,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
 
                     this.gengxinyoucelan(); 
+                    this.RequestAppointNotificationCheck();
 
                     break;
 
@@ -2241,6 +2243,151 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         this.Plugins.MapViewSelectorPlugin.IsShowing = true;
         }
         
+
+        private int appointNotifyFactionId = -1;
+        private readonly HashSet<int> notifiedAppointableTitleIds = new HashSet<int>();
+        private volatile bool pendingAppointNotificationCheck;
+
+        internal void ResetAppointNotifications()
+        {
+            this.appointNotifyFactionId = -1;
+            this.notifiedAppointableTitleIds.Clear();
+            this.pendingAppointNotificationCheck = true;
+        }
+
+        internal void RequestAppointNotificationCheck()
+        {
+            this.pendingAppointNotificationCheck = true;
+        }
+
+        internal void SyncNotifiedAppointableTitles()
+        {
+            var player = Session.Current?.Scenario?.CurrentPlayer;
+            if (player == null)
+            {
+                this.notifiedAppointableTitleIds.Clear();
+                return;
+            }
+            this.appointNotifyFactionId = player.ID;
+            var current = OfficialAppointmentDialog.GetAppointableManualTitlesWithCandidates(player);
+            this.notifiedAppointableTitleIds.Clear();
+            for (int i = 0; i < current.Count; i++)
+            {
+                this.notifiedAppointableTitleIds.Add(current[i].ID);
+            }
+        }
+
+        private void CheckPlayerAppointableOfficeNotifications()
+        {
+            var scenario = Session.Current?.Scenario;
+            var player = scenario?.CurrentPlayer;
+            if (player == null || this.Plugins?.GameRecordPlugin == null)
+            {
+                return;
+            }
+
+            if (player.ID != this.appointNotifyFactionId)
+            {
+                this.appointNotifyFactionId = player.ID;
+                this.notifiedAppointableTitleIds.Clear();
+            }
+
+            var currentTitles = OfficialAppointmentDialog.GetAppointableManualTitlesWithCandidates(player);
+            if (currentTitles.Count == 0)
+            {
+                this.notifiedAppointableTitleIds.Clear();
+                return;
+            }
+
+            var currentIds = new HashSet<int>();
+            var newlyAppointable = new List<Title>();
+            for (int i = 0; i < currentTitles.Count; i++)
+            {
+                Title t = currentTitles[i];
+                currentIds.Add(t.ID);
+                if (!this.notifiedAppointableTitleIds.Contains(t.ID))
+                {
+                    newlyAppointable.Add(t);
+                }
+            }
+
+            this.notifiedAppointableTitleIds.IntersectWith(currentIds);
+            for (int i = 0; i < newlyAppointable.Count; i++)
+            {
+                this.notifiedAppointableTitleIds.Add(newlyAppointable[i].ID);
+            }
+
+            if (newlyAppointable.Count == 0)
+            {
+                return;
+            }
+
+            var (leadText, titleSummary) = FormatAppointableNotice(newlyAppointable);
+            Point jumpPos = player.Capital != null
+                ? player.Capital.Position
+                : (player.Architectures.Count > 0 ? player.Architectures[0].Position : Point.Zero);
+
+            string prevDest = player.TextDestinationString;
+            string prevResult = player.TextResultString;
+            player.TextDestinationString = leadText;
+            player.TextResultString = titleSummary;
+            this.Plugins.GameRecordPlugin.AddBranch(player, "FactionCanAppointOffice", jumpPos);
+            player.TextDestinationString = prevDest;
+            player.TextResultString = prevResult;
+        }
+
+        private static (string Lead, string Titles) FormatAppointableNotice(List<Title> titles)
+        {
+            bool hasMilitary = false;
+            bool hasCivil = false;
+            bool hasPeerage = false;
+            bool hasFemale = false;
+
+            for (int i = 0; i < titles.Count; i++)
+            {
+                Title t = titles[i];
+                if (t.KindId == Title.MilitaryOfficialKindId) hasMilitary = true;
+                else if (t.KindId == Title.CivilOfficialKindId) hasCivil = true;
+                else if (t.IsPeerage) hasPeerage = true;
+                else if (t.IsFemaleOfficial) hasFemale = true;
+            }
+
+            bool hasOfficial = hasMilitary || hasCivil;
+            int categories = (hasOfficial ? 1 : 0) + (hasPeerage ? 1 : 0) + (hasFemale ? 1 : 0);
+
+            string lead;
+            string unit;
+            if (categories == 1 && hasOfficial)
+            {
+                lead = hasMilitary && !hasCivil
+                    ? "麾下已有武将可授"
+                    : !hasMilitary && hasCivil ? "麾下已有文臣可授" : "麾下已有将臣可授";
+                unit = "官职";
+            }
+            else if (categories == 1 && hasPeerage)
+            {
+                lead = "麾下已有功臣可封";
+                unit = "爵位";
+            }
+            else if (categories == 1 && hasFemale)
+            {
+                lead = "后宫已有人选可封";
+                unit = "女官";
+            }
+            else
+            {
+                lead = "麾下已有功臣可授";
+                unit = "官爵";
+            }
+
+            string summary = titles.Count == 1
+                ? (categories == 1 && hasFemale ? $"「{titles[0].Name}」" : $"「{titles[0].Name}」{unit}")
+                : titles.Count == 2
+                    ? (categories == 1 && hasFemale ? $"「{titles[0].Name}、{titles[1].Name}」" : $"「{titles[0].Name}、{titles[1].Name}」{unit}")
+                    : $"「{titles[0].Name}、{titles[1].Name}」等{titles.Count}个{unit}";
+
+            return (lead, summary);
+        }
 
         private void gengxinyoucelan()
         {
@@ -3062,6 +3209,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                             this.idleAction = null;
                             action();
                             break;
+                        }
+
+                        if (this.pendingAppointNotificationCheck)
+                        {
+                            this.pendingAppointNotificationCheck = false;
+                            this.CheckPlayerAppointableOfficeNotifications();
                         }
 
                         // AI遣使来访，玩家空闲时逐个弹窗。已经无法履行的提议直接丢掉

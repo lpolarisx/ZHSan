@@ -41,13 +41,13 @@ public class Title : GameObject
     public bool IsSalariedOffice => IsOfficialPost || IsPeerage || IsFemaleOfficial;
 
     /// <summary>
-    /// 按势力君主官爵（Faction.guanjue）限制下属最高可授实职品阶（1~9阶）
+    /// 按势力君主官爵（Faction.guanjue）限制下属最高可授实职品阶（1~10阶）
     /// </summary>
     public static int GetMaxOfficialLevelForFaction(Faction faction)
     {
         if (faction == null) return 0;
         int rank = faction.guanjue;
-        if (rank >= 14) return 9; // 皇帝：大将军/大司马/三公/丞相
+        if (rank >= 14) return 10; // 皇帝：大将军/大司马/三公/丞相（兼容9~10阶）
         if (rank >= 13) return 8; // 王：卫/车骑/骠骑/大都督/尚书令/御史大夫
         if (rank >= 11) return 7; // 大司马/大将军：四方将军/九卿/州牧
         if (rank >= 9) return 6;  // 左将军/骠骑大将军：四镇/四征/中书/侍中/仆射
@@ -121,7 +121,8 @@ public class Title : GameObject
         int archCount = Math.Max(1, faction.ArchitectureCount);
         return level switch
         {
-            >= 9 => 3,
+            >= 10 => 2,
+            9 => 3,
             8 => 4,
             7 => Math.Min(8, 2 + archCount / 2),
             6 => Math.Min(12, 2 + archCount),

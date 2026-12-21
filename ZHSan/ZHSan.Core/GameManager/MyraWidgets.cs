@@ -1,3 +1,4 @@
+using FontStashSharp;
 using GameGlobal;
 using GameObjects.Conditions;
 using GameObjects.Influences;
@@ -9,6 +10,7 @@ using Myra.Graphics2D.UI;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace GameManager
@@ -62,14 +64,310 @@ namespace GameManager
 
         public static Label CreateWrappedLabel(string text, int fontSize, Color color, int width)
         {
+            SpriteFontBase font = TextManager.GetFont(fontSize);
+            if (width > 0 && font != null)
+            {
+                string wrapped = WrapRichText(text, font, Math.Max(1, width - 2));
+                return new Label
+                {
+                    Text = wrapped,
+                    Font = font,
+                    TextColor = color,
+                    Wrap = false,
+                    Width = width,
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+            }
             return new Label
             {
                 Text = text,
-                Font = TextManager.GetFont(fontSize),
+                Font = font,
                 TextColor = color,
                 Wrap = true,
-                Width = width
+                Width = width,
+                HorizontalAlignment = HorizontalAlignment.Left
             };
+        }
+
+        /// <summary>
+        /// 按像素宽度对中文及 Myra 富文本（/c[...]、/cd 等）做按字换行，避免 Myra 默认仅按空格折行导致
+        /// “· ”后直接换行或长中文超出宽度被截断的问题。
+        /// </summary>
+        public static string WrapRichText(string text, SpriteFontBase font, int maxWidth)
+        {
+            if (string.IsNullOrEmpty(text) || font == null || maxWidth <= 0)
+            {
+                return text ?? "";
+            }
+
+            string normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+            string[] paragraphs = normalized.Split('\n');
+            var output = new StringBuilder(normalized.Length + 16);
+            string activeColorTag = null;
+
+            for (int p = 0; p < paragraphs.Length; p++)
+            {
+                if (p > 0)
+                {
+                    output.Append('\n');
+                }
+                string para = paragraphs[p];
+                if (para.Length == 0)
+                {
+                    continue;
+                }
+
+                // 快速路径：整段纯文本未超宽时原样保留（仅更新颜色标签状态）
+                string colorBeforePara = activeColorTag;
+                string plainAll = StripRichCommands(para, ref activeColorTag);
+                if (font.MeasureString(plainAll).X <= maxWidth)
+                {
+                    output.Append(para);
+                    continue;
+                }
+
+                // 恢复段首颜色状态，逐项换行
+                activeColorTag = colorBeforePara;
+                var rawLine = new StringBuilder();
+                var plainLine = new StringBuilder();
+                bool isWrappedLine = false;
+
+                int i = 0;
+                while (i < para.Length)
+                {
+                    if (TryReadRichCommand(para, i, out int cmdLen, out string cmdLiteral))
+                    {
+                        string cmdRaw = para.Substring(i, cmdLen);
+                        i += cmdLen;
+                        if (cmdLiteral.Length == 0)
+                        {
+                            rawLine.Append(cmdRaw);
+                            UpdateColorTag(cmdRaw, ref activeColorTag);
+                            continue;
+                        }
+                        AppendWrappedToken(output, rawLine, plainLine, cmdRaw, cmdLiteral, font, maxWidth, activeColorTag, ref isWrappedLine);
+                        continue;
+                    }
+
+                    char ch = para[i];
+                    if (ch == ' ' || ch == '\t')
+                    {
+                        i++;
+                        if (isWrappedLine && plainLine.Length == 0)
+                        {
+                            continue;
+                        }
+                        string space = ch.ToString();
+                        if (plainLine.Length > 0 && font.MeasureString(plainLine.ToString() + space).X > maxWidth)
+                        {
+                            FlushWrappedLine(output, rawLine, plainLine, activeColorTag);
+                            isWrappedLine = true;
+                        }
+                        else
+                        {
+                            rawLine.Append(ch);
+                            plainLine.Append(ch);
+                        }
+                        continue;
+                    }
+
+                    if (IsAsciiWordChar(ch))
+                    {
+                        int start = i;
+                        i++;
+                        while (i < para.Length && IsAsciiWordChar(para[i]))
+                        {
+                            i++;
+                        }
+                        string word = para.Substring(start, i - start);
+                        AppendWrappedToken(output, rawLine, plainLine, word, word, font, maxWidth, activeColorTag, ref isWrappedLine);
+                        continue;
+                    }
+
+                    int charLen = (char.IsHighSurrogate(ch) && i + 1 < para.Length && char.IsLowSurrogate(para[i + 1])) ? 2 : 1;
+                    string glyph = para.Substring(i, charLen);
+                    i += charLen;
+                    AppendWrappedToken(output, rawLine, plainLine, glyph, glyph, font, maxWidth, activeColorTag, ref isWrappedLine);
+                }
+
+                if (rawLine.Length > 0)
+                {
+                    output.Append(rawLine);
+                }
+            }
+
+            return output.ToString();
+        }
+
+        private static void AppendWrappedToken(
+            StringBuilder output,
+            StringBuilder rawLine,
+            StringBuilder plainLine,
+            string rawToken,
+            string visualToken,
+            SpriteFontBase font,
+            int maxWidth,
+            string activeColorTag,
+            ref bool isWrappedLine)
+        {
+            if (plainLine.Length == 0 || font.MeasureString(plainLine.ToString() + visualToken).X <= maxWidth)
+            {
+                if (plainLine.Length == 0 && rawToken == visualToken && visualToken.Length > 1 && font.MeasureString(visualToken).X > maxWidth)
+                {
+                    // 单个超长英文/数字串超出整行宽度时按字符拆行
+                    for (int k = 0; k < visualToken.Length; k++)
+                    {
+                        string c = visualToken[k].ToString();
+                        if (plainLine.Length > 0 && font.MeasureString(plainLine.ToString() + c).X > maxWidth)
+                        {
+                            FlushWrappedLine(output, rawLine, plainLine, activeColorTag);
+                            isWrappedLine = true;
+                        }
+                        rawLine.Append(c);
+                        plainLine.Append(c);
+                    }
+                    return;
+                }
+                rawLine.Append(rawToken);
+                plainLine.Append(visualToken);
+                return;
+            }
+
+            FlushWrappedLine(output, rawLine, plainLine, activeColorTag);
+            isWrappedLine = true;
+
+            if (rawToken == visualToken && visualToken.Length > 1 && font.MeasureString(visualToken).X > maxWidth)
+            {
+                for (int k = 0; k < visualToken.Length; k++)
+                {
+                    string c = visualToken[k].ToString();
+                    if (plainLine.Length > 0 && font.MeasureString(plainLine.ToString() + c).X > maxWidth)
+                    {
+                        FlushWrappedLine(output, rawLine, plainLine, activeColorTag);
+                    }
+                    rawLine.Append(c);
+                    plainLine.Append(c);
+                }
+                return;
+            }
+
+            rawLine.Append(rawToken);
+            plainLine.Append(visualToken);
+        }
+
+        private static void FlushWrappedLine(StringBuilder output, StringBuilder rawLine, StringBuilder plainLine, string activeColorTag)
+        {
+            output.Append(rawLine);
+            output.Append('\n');
+            rawLine.Clear();
+            plainLine.Clear();
+            if (!string.IsNullOrEmpty(activeColorTag))
+            {
+                rawLine.Append(activeColorTag);
+            }
+        }
+
+        private static string StripRichCommands(string s, ref string activeColorTag)
+        {
+            var sb = new StringBuilder(s.Length);
+            int i = 0;
+            while (i < s.Length)
+            {
+                if (TryReadRichCommand(s, i, out int len, out string literal))
+                {
+                    if (literal.Length == 0)
+                    {
+                        UpdateColorTag(s.Substring(i, len), ref activeColorTag);
+                    }
+                    else
+                    {
+                        sb.Append(literal);
+                    }
+                    i += len;
+                    continue;
+                }
+                sb.Append(s[i]);
+                i++;
+            }
+            return sb.ToString();
+        }
+
+        private static void UpdateColorTag(string cmdRaw, ref string activeColorTag)
+        {
+            if (cmdRaw == "/cd")
+            {
+                activeColorTag = null;
+            }
+            else if (cmdRaw.StartsWith("/c[", StringComparison.Ordinal))
+            {
+                activeColorTag = cmdRaw;
+            }
+        }
+
+        private static bool TryReadRichCommand(string s, int index, out int length, out string renderedLiteral)
+        {
+            length = 0;
+            renderedLiteral = null;
+            if (index >= s.Length || s[index] != '/' || index + 1 >= s.Length)
+            {
+                return false;
+            }
+
+            char next = s[index + 1];
+            if (next == '/')
+            {
+                length = 2;
+                renderedLiteral = "/";
+                return true;
+            }
+
+            if (next == 'c' && index + 2 < s.Length)
+            {
+                if (s[index + 2] == 'd')
+                {
+                    length = 3;
+                    renderedLiteral = "";
+                    return true;
+                }
+                if (s[index + 2] == '[')
+                {
+                    int end = s.IndexOf(']', index + 3);
+                    if (end > index + 2)
+                    {
+                        length = end - index + 1;
+                        renderedLiteral = "";
+                        return true;
+                    }
+                }
+            }
+
+            if ((next == 'f' || next == 'v' || next == 'i') && index + 2 < s.Length && s[index + 2] == '[')
+            {
+                int end = s.IndexOf(']', index + 3);
+                if (end > index + 2)
+                {
+                    length = end - index + 1;
+                    renderedLiteral = "";
+                    return true;
+                }
+            }
+
+            if (next == 't' && index + 2 < s.Length && (s[index + 2] == 'u' || s[index + 2] == 's'))
+            {
+                length = 3;
+                renderedLiteral = "";
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsAsciiWordChar(char c)
+        {
+            return (c >= '0' && c <= '9')
+                || (c >= 'A' && c <= 'Z')
+                || (c >= 'a' && c <= 'z')
+                || c == '+' || c == '-' || c == '.' || c == '%' || c == '~' || c == '_';
         }
 
         // 分区标题：大字标题，后面可以跟一个小字的数量

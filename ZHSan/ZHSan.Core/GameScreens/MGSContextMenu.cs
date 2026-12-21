@@ -562,11 +562,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     break;
 
                 case ContextMenuResult.Person_Appointment_AppointOfficer://手动封官
-                    this.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.GetAppointPerson, false, true, true, false, CurrentArchitecture.GetAppointableOfficials(), null, "册封", "");
-                    break;
-
                 case ContextMenuResult.Person_Appointment_RecallOfficer://免除职位
-                    this.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.GetRecallablePerson, false, true, true, false, CurrentArchitecture.GetRecallableOfficers(), null, "罢免", "");
+                case ContextMenuResult.Faction_AppointOfficer://势力授予官职
+                    OfficialAppointmentDialog.Show(this.CurrentArchitecture.BelongedFaction);
                     break;
 
                 case ContextMenuResult.Person_Hire:

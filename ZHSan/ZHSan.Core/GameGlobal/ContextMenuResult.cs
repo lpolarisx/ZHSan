@@ -118,6 +118,7 @@ namespace GameGlobal
         Faction_officePosition_BecomeEmperorLegally,
         Faction_ChangeCapital,
         Faction_SelectPrince,
+        Faction_AppointOfficer,
       //  Faction_ZhaoXianBang_AutoCreatePerson, //招贤榜
        // Faction_ZhaoXianBang_AutoZhaoXian,
         Faction_ZhaoXianBang_GenerateOfficer,

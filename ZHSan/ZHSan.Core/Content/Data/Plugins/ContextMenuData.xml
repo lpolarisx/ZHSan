@@ -118,9 +118,6 @@
         <MenuItem ID="10" Name="Appointment" DisplayName="任免">
           <MenuItem ID="1" Name="AppointMayor" DisplayName="任命主官" DisplayIfTrue="AppointMayorAvail" />
           <MenuItem ID="2" Name="RecallMayor" DisplayName="罢免主官" DisplayIfTrue="RecallMayorAvail" />
-          <MenuItem ID="3" Name="AppointOfficer" DisplayName="授予官职" DisplayIfTrue="CanAppoint" />
-          <MenuItem ID="4" Name="RecallOfficer" DisplayName="免除官职"
-            DisplayIfTrue="RecallOfficerAvail" />
         </MenuItem>
       </MenuItem>
       <MenuItem ID="6" Name="Tactics" DisplayName="策略">
@@ -148,6 +145,7 @@
         </MenuItem>
         <MenuItem ID="2" Name="ChangeCapital" DisplayName="迁都" DisplayIfTrue="ChangeCapitalAvail" />
         <MenuItem ID="9" Name="SelectPrince" DisplayName="立储" DisplayIfTrue="SelectPrinceAvail" />
+        <MenuItem ID="14" Name="AppointOfficer" DisplayName="授予官职" />
         <MenuItem ID="11" Name="ZhaoXianBang" DisplayName="招贤榜">
           <MenuItem ID="1" Name="GenerateOfficer" DisplayName="招贤" DisplayIfTrue="CanZhaoXian" />
         </MenuItem>

@@ -1244,6 +1244,14 @@ Color="4294375158" />
         <Leaf Text="\n" Color="4294375158" />
         <Leaf Text="罢免当前城池县令，武将忠诚下降(5,10)。" Color="4294375158" />
     </Branch>
+    <Branch Name="Faction_AppointOfficer">
+        <Leaf Text="　　　　　　　　　　　　　势力-" Color="4294375158" />
+        <Leaf Text="授予官职" Color="4293651200" />
+        <Leaf Text="\n" Color="4294375158" />
+        <Leaf Text="\n" Color="4294375158" />
+        <Leaf Text="\n" Color="4294375158" />
+        <Leaf Text="查看势力官制阶梯，册封或免除全势力官职、爵位与后宫女官。" Color="4294375158" />
+    </Branch>
     <Branch Name="Person_Appointment_AppointOfficer">
         <Leaf Text="　　　　　　　　　　　　　人事-" Color="4294375158" />
         <Leaf Text="授予官职" Color="4293651200" />
