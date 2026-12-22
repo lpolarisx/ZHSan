@@ -474,6 +474,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             int campaignFund = a.ExpectedCampaignFund;
             int salary = a.ExpectedSalary;
             int adminCost = a.ExpectedAdminCost;
+            int tributeExpense = a.ExpectedTributeExpense;
+            int tributeIncome = a.ExpectedTributeIncome;
             int netFund = a.ExpectedNetFund;
             bool isAlien = a.BelongedFaction != null && a.BelongedFaction.IsAlien;
 
@@ -581,8 +583,18 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 panel.Widgets.Add(CreatePopoverRow("粮道维持", FormatExpense(routewayCost) + "/月", MyraSkin.TextSecondary, MyraSkin.TextWarning, width));
             }
 
+            if (tributeExpense > 0)
+            {
+                panel.Widgets.Add(CreatePopoverRow("外交定期贡赋", FormatExpense(tributeExpense) + "/月", MyraSkin.TextSecondary, MyraSkin.TextHostile, width));
+            }
+
             panel.Widgets.Add(CreatePopoverDivider(width));
             panel.Widgets.Add(CreatePopoverRow("月净收入", FormatIncome(netFund) + "/月", MyraSkin.TextPrimary, netColor, width, MyraSkin.FontSizeBody));
+
+            if (tributeIncome > 0)
+            {
+                panel.Widgets.Add(CreatePopoverRow("外交定期受贡（另计）", FormatIncome(tributeIncome) + "/月", MyraSkin.TextSecondary, MyraSkin.TextFriendly, width, MyraSkin.FontSizeMicro));
+            }
 
             if (a.InformationDayCost > 0)
             {

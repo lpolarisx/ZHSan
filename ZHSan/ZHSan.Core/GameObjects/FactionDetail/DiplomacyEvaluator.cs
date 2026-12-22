@@ -188,7 +188,11 @@ namespace GameObjects.FactionDetail
             }
             if (deal.HasRequestTribute)
             {
-                cost += deal.RequestTributeFund * deal.RequestTributeMonths * 1.12 * GetFundLossFactor(capital);
+                int monthlyCap = DiplomacyTreatyHelper.EstimateMonthlyTributeCapacity(deal.Target, deal.RequestTributeMonths);
+                int withinCap = Math.Min(deal.RequestTributeFund, monthlyCap);
+                int overCap = Math.Max(0, deal.RequestTributeFund - monthlyCap);
+                double effectiveCostMonthly = withinCap * 1.12 + overCap * 2.50;
+                cost += effectiveCostMonthly * deal.RequestTributeMonths * GetFundLossFactor(capital);
             }
 
             // 城池割让与索要
@@ -878,6 +882,23 @@ namespace GameObjects.FactionDetail
             if (IsPureGift(deal))
             {
                 return new DiplomacyResponse { Kind = DiplomacyResponseKind.Accept, Text = "盛情难却，却之不恭。" };
+            }
+
+            if (deal.HasRequestTribute)
+            {
+                int monthlyCap = DiplomacyTreatyHelper.EstimateMonthlyTributeCapacity(deal.Target, deal.RequestTributeMonths);
+                long maxAffordableMonthly = Math.Max(2000L, (long)(monthlyCap * 1.25));
+                long firstMonthLiquidity = (long)(deal.Target.Capital?.Fund ?? 0)
+                    + Math.Max(0, deal.Target.Capital?.ExpectedNetFund ?? 0)
+                    + DiplomacyTreatyHelper.GetFactionSpareFundExcludingCapital(deal.Target);
+                if (deal.RequestTributeFund > maxAffordableMonthly || firstMonthLiquidity < deal.RequestTributeFund)
+                {
+                    return new DiplomacyResponse
+                    {
+                        Kind = DiplomacyResponseKind.Reject,
+                        Text = "此等岁币远超我国库岁入，纵使应下亦无力如期履约，恕难从命。"
+                    };
+                }
             }
 
             int score = Evaluate(deal);

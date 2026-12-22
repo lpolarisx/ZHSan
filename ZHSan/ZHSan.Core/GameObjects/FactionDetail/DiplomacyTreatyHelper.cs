@@ -24,7 +24,97 @@ namespace GameObjects.FactionDetail
         public const int BreachLookbackMonths = 60;
 
         /// <summary>
-        /// 每月初统一结算所有外交条约（同盟、互不侵犯、军事通行、联姻、定期贡赋、共同讨伐、藩属、质子）与冷却。
+        /// 计算某势力当前所有有效定期贡赋条约的每月应付资金总额（作为付款方）
+        /// </summary>
+        public static int GetMonthlyTributeExpense(Faction faction)
+        {
+            var scenario = Session.Current?.Scenario;
+            if (scenario == null || faction == null || faction.Destroyed) return 0;
+
+            long total = 0;
+            foreach (var other in scenario.Factions.Values)
+            {
+                if (other == null || other.ID == faction.ID || other.Destroyed) continue;
+                if (scenario.TryGetDiplomaticRelation(faction.ID, other.ID, out var rel)
+                    && rel.HasTribute
+                    && rel.TributeFromFactionID == faction.ID)
+                {
+                    total += rel.TributeMonthlyFund;
+                }
+            }
+            return (int)Math.Clamp(total, 0L, int.MaxValue);
+        }
+
+        /// <summary>
+        /// 计算某势力当前所有有效定期贡赋条约的每月预计受贡资金总额（作为收款方）
+        /// </summary>
+        public static int GetMonthlyTributeIncome(Faction faction)
+        {
+            var scenario = Session.Current?.Scenario;
+            if (scenario == null || faction == null || faction.Destroyed) return 0;
+
+            long total = 0;
+            foreach (var other in scenario.Factions.Values)
+            {
+                if (other == null || other.ID == faction.ID || other.Destroyed) continue;
+                if (scenario.TryGetDiplomaticRelation(faction.ID, other.ID, out var rel)
+                    && rel.HasTribute
+                    && rel.TributeFromFactionID == other.ID)
+                {
+                    total += rel.TributeMonthlyFund;
+                }
+            }
+            return (int)Math.Clamp(total, 0L, int.MaxValue);
+        }
+
+        /// <summary>
+        /// 统计除都城外其他城池高于保底线（EnoughFund）的可调拨富余资金总额
+        /// </summary>
+        public static long GetFactionSpareFundExcludingCapital(Faction faction)
+        {
+            if (faction == null || faction.Destroyed) return 0L;
+
+            long spare = 0L;
+            foreach (var arch in faction.Architectures)
+            {
+                if (arch == null || arch.Abandoned || arch == faction.Capital) continue;
+                int surplus = arch.Fund - arch.EnoughFund;
+                if (surplus > 0)
+                {
+                    spare += surplus;
+                }
+            }
+            return spare;
+        }
+
+        /// <summary>
+        /// 估算某势力在维持常规财政与既有贡赋后，能够持续承付的新增定期贡赋月上限
+        /// </summary>
+        public static int EstimateMonthlyTributeCapacity(Faction faction, int months = 12)
+        {
+            if (faction == null || faction.Destroyed || faction.Capital == null) return 0;
+
+            long totalNetFund = 0L;
+            long totalSpareFund = 0L;
+            foreach (var arch in faction.Architectures)
+            {
+                if (arch == null || arch.Abandoned) continue;
+                totalNetFund += arch.ExpectedNetFund;
+                int spare = arch.Fund - arch.EnoughFund;
+                if (spare > 0)
+                {
+                    totalSpareFund += spare;
+                }
+            }
+
+            int spreadMonths = Math.Max(6, months);
+            long capacity = Math.Max(0L, totalNetFund) + totalSpareFund / spreadMonths;
+            return (int)Math.Clamp(capacity, 0L, int.MaxValue);
+        }
+
+        /// <summary>
+        /// 每月初统一结算非经济类外交条约（同盟、互不侵犯、军事通行、联姻、共同讨伐、质子）与冷却。
+        /// 定期贡赋与藩属称臣岁贡在各城月度税收与通商红利结算后由 SettleMonthlyEconomicTreaties 统一扣款。
         /// </summary>
         public static void SettleMonthlyTreaties(GameScenario scenario)
         {
@@ -125,12 +215,69 @@ namespace GameObjects.FactionDetail
                     }
                 }
 
-                // 6. 定期贡赋月度结算
+                // 6. 质子/人质倒计时
+                if (relation.HasHostage)
+                {
+                    Person hostage = relation.HostagePerson;
+                    Faction owner = relation.HostageOwner;
+                    Faction holder = relation.HostageHolder;
+                    if (hostage == null || !hostage.Alive || owner == null || holder == null || hostage.BelongedFaction != owner)
+                    {
+                        relation.ClearHostage();
+                    }
+                    else
+                    {
+                        if (relation.Relation < 200)
+                        {
+                            relation.Relation = Math.Min(200, relation.Relation + 2);
+                        }
+                        relation.HostageMonths--;
+                        if (relation.HostageMonths <= 0)
+                        {
+                            string hostageName = hostage.Name;
+                            relation.ClearHostage();
+                            scenario.AddDiplomacyRecord(owner, holder, "Hostage",
+                                $"质子{hostageName}期满，自{holder.Name}安然归返{owner.Name}。");
+                        }
+                    }
+                }
+            }
+
+            scenario.RefreshDiplomaticHostageCache();
+            ApplyMonthlyHegemonThreat(scenario);
+            ApplyMonthlyCoalitionThaw(scenario);
+        }
+
+        /// <summary>
+        /// 每月初在各城税收、固定支出与通商红利结算完成后，统一扣缴定期贡赋与藩属称臣岁贡，
+        /// 避免都城当月税收尚未入账就被误判无力支付而断贡违约。
+        /// </summary>
+        public static void SettleMonthlyEconomicTreaties(GameScenario scenario)
+        {
+            if (scenario == null) return;
+
+            foreach (var relation in scenario.DiplomaticRelations.Values)
+            {
+                if (!relation.HasTribute && !relation.HasVassal) continue;
+
+                Faction f1 = relation.RelationFaction1;
+                Faction f2 = relation.RelationFaction2;
+                bool bothAlive = f1 != null && f2 != null && !f1.Destroyed && !f2.Destroyed
+                    && f1.ArchitectureCount > 0 && f2.ArchitectureCount > 0;
+                if (!bothAlive)
+                {
+                    relation.ClearTribute();
+                    relation.ClearVassal();
+                    continue;
+                }
+
+                // 1. 定期贡赋月度结算
                 if (relation.HasTribute)
                 {
                     Faction payer = relation.TributePayer;
                     Faction receiver = relation.TributeReceiver;
-                    if (payer?.Capital == null || receiver?.Capital == null)
+                    if (payer?.Capital == null || payer.Capital.BelongedFaction != payer
+                        || receiver?.Capital == null || receiver.Capital.BelongedFaction != receiver)
                     {
                         relation.ClearTribute();
                     }
@@ -178,12 +325,13 @@ namespace GameObjects.FactionDetail
                     }
                 }
 
-                // 7. 藩属称臣月度结算
+                // 2. 藩属称臣月度结算
                 if (relation.HasVassal)
                 {
                     Faction vassal = relation.VassalFaction;
                     Faction overlord = relation.OverlordFaction;
-                    if (vassal?.Capital == null || overlord?.Capital == null)
+                    if (vassal?.Capital == null || vassal.Capital.BelongedFaction != vassal
+                        || overlord?.Capital == null || overlord.Capital.BelongedFaction != overlord)
                     {
                         relation.ClearVassal();
                     }
@@ -209,38 +357,7 @@ namespace GameObjects.FactionDetail
                         }
                     }
                 }
-
-                // 8. 质子/人质倒计时
-                if (relation.HasHostage)
-                {
-                    Person hostage = relation.HostagePerson;
-                    Faction owner = relation.HostageOwner;
-                    Faction holder = relation.HostageHolder;
-                    if (hostage == null || !hostage.Alive || owner == null || holder == null || hostage.BelongedFaction != owner)
-                    {
-                        relation.ClearHostage();
-                    }
-                    else
-                    {
-                        if (relation.Relation < 200)
-                        {
-                            relation.Relation = Math.Min(200, relation.Relation + 2);
-                        }
-                        relation.HostageMonths--;
-                        if (relation.HostageMonths <= 0)
-                        {
-                            string hostageName = hostage.Name;
-                            relation.ClearHostage();
-                            scenario.AddDiplomacyRecord(owner, holder, "Hostage",
-                                $"质子{hostageName}期满，自{holder.Name}安然归返{owner.Name}。");
-                        }
-                    }
-                }
             }
-
-            scenario.RefreshDiplomaticHostageCache();
-            ApplyMonthlyHegemonThreat(scenario);
-            ApplyMonthlyCoalitionThaw(scenario);
         }
 
         /// <summary>

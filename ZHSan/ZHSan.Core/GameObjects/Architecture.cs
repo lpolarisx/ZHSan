@@ -1461,6 +1461,11 @@ namespace GameObjects
         {
             if (this.ExpandAvail())
             {
+                int tributeReserve = this.ExpectedTributeExpense;
+                if (tributeReserve > 0 && this.Fund - this.ExpandFund() < tributeReserve)
+                {
+                    return;
+                }
                 this.Expand();
             }
         }
@@ -4957,6 +4962,8 @@ namespace GameObjects
                 var allMilitaries2 = new List<MilitaryKind>();
 
                 int reservedTechFund = this.RecentlyAttacked > 0 || this.HasHostileTroopsInView() ? 0 : GetReservedPlanTechniqueFund();
+                int reservedTributeFund = this.RecentlyAttacked > 0 || this.HasHostileTroopsInView() ? 0 : this.ExpectedTributeExpense;
+                int reservedCreateFloor = reservedTechFund + reservedTributeFund;
                 var newMilitaryKinds = GetNewMilitaryKinds();
 
                 GetEnemyLandUnitMix(out int enemyInf, out int enemyCav, out int enemyBow);
@@ -4980,7 +4987,7 @@ namespace GameObjects
                     if (mk.IsTransport) continue;
                     if (mk.Type == MilitaryType.Navy && this.AIWaterLinks.Count == 0) continue;
                     if (mk.Type != MilitaryType.Navy && this.AILandLinks.Count == 0) continue;
-                    if (reservedTechFund > 0 && this.Fund - (int)(mk.CreateCost * mk.GetRateOfNewMilitary(this)) < reservedTechFund) continue;
+                    if (reservedCreateFloor > 0 && this.Fund - (int)(mk.CreateCost * mk.GetRateOfNewMilitary(this)) < reservedCreateFloor) continue;
                     bool matchesFilter = ((water && mk.Type == MilitaryType.Navy) || (!water && mk.Type != MilitaryType.Navy))
                         && ((siege && mk.Type == MilitaryType.SiegeEquipment) || (!siege && mk.Type != MilitaryType.SiegeEquipment));
                     if (matchesFilter && mk.Merit >= milCfg.HighTierMeritThreshold)
@@ -4997,7 +5004,7 @@ namespace GameObjects
                     if (!allowBasic && IsBasicLowTierKind(current)) continue;
                     if (current.Type == MilitaryType.Navy && this.AIWaterLinks.Count == 0) continue;
                     if (current.Type != MilitaryType.Navy && this.AILandLinks.Count == 0) continue;
-                    if (reservedTechFund > 0 && this.Fund - (int)(current.CreateCost * current.GetRateOfNewMilitary(this)) < reservedTechFund) continue;
+                    if (reservedCreateFloor > 0 && this.Fund - (int)(current.CreateCost * current.GetRateOfNewMilitary(this)) < reservedCreateFloor) continue;
 
                     float weight = 1;
                     foreach (KeyValuePair<Condition, float> c in current.AICreateArchitectureConditionWeight)
@@ -10039,7 +10046,31 @@ namespace GameObjects
         }
 
         /// <summary>
-        /// 城池每月固定财政支出（设施维持 + 粮道维持 + 驻军月饷 + 出征月饷 + 武将月俸 + 行政距离治理成本）
+        /// 本城作为都城时，每月初需对外缴纳的外交定期贡赋总额
+        /// </summary>
+        public int ExpectedTributeExpense
+        {
+            get
+            {
+                if (BelongedFaction == null || BelongedFaction.Capital != this) return 0;
+                return DiplomacyTreatyHelper.GetMonthlyTributeExpense(BelongedFaction);
+            }
+        }
+
+        /// <summary>
+        /// 本城作为都城时，每月初预计收取的外交定期贡赋总额（因存在对方违约可能，不直接计入常规月净收入）
+        /// </summary>
+        public int ExpectedTributeIncome
+        {
+            get
+            {
+                if (BelongedFaction == null || BelongedFaction.Capital != this) return 0;
+                return DiplomacyTreatyHelper.GetMonthlyTributeIncome(BelongedFaction);
+            }
+        }
+
+        /// <summary>
+        /// 城池每月固定财政支出（设施维持 + 粮道维持 + 驻军月饷 + 出征月饷 + 武将月俸 + 行政距离治理成本 + 定期贡赋）
         /// </summary>
         public int ExpectedMonthlyFundExpense
         {
@@ -10050,7 +10081,8 @@ namespace GameObjects
                     + ExpectedGarrisonFund
                     + ExpectedCampaignFund
                     + ExpectedSalary
-                    + ExpectedAdminCost;
+                    + ExpectedAdminCost
+                    + ExpectedTributeExpense;
                 return (int)Math.Clamp(sum, 0L, int.MaxValue);
             }
         }
@@ -16677,6 +16709,7 @@ namespace GameObjects
                 num += this.ExpectedGarrisonFund * 2;
                 num += this.ExpectedCampaignFund * 2;
                 num += this.ExpectedAdminCost * 2;
+                num += this.ExpectedTributeExpense * 2;
                 num += (int)(Math.Sqrt(this.Population) * 8.0);
                 if (this.withoutTruceFrontline)
                 {
@@ -17053,6 +17086,7 @@ namespace GameObjects
                 num += this.ExpectedCampaignFund;
                 num += this.ExpectedSalary;
                 num += this.ExpectedAdminCost;
+                num += this.ExpectedTributeExpense;
                 return num;
             }
         }

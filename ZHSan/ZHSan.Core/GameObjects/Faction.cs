@@ -3332,8 +3332,15 @@ namespace GameObjects
                         int planProtect = (a.PlanFacilityKind != null && !a.PlanFacilityKind.IsMajorFacility)
                             ? Math.Min(a.GetFacilityFundCost(a.PlanFacilityKind), FactionScaleHelper.FacilityAI.NonMajorPlanFundReserveCap) + 2000
                             : 0;
-                        goodFund[a] = Math.Min(goodFund[a], Math.Max(minFund[a], enoughFund + Math.Max(15000, planProtect)));
+                        int tributeProtect = a == this.Capital ? a.ExpectedTributeExpense : 0;
+                        goodFund[a] = Math.Min(goodFund[a], Math.Max(minFund[a] + tributeProtect, enoughFund + Math.Max(15000, Math.Max(planProtect, tributeProtect))));
                     }
+                }
+
+                // 背负外交定期贡赋的都城保留额外缓冲，防止被后方抽血或跨月运款延迟导致断贡
+                if (a == this.Capital && a.ExpectedTributeExpense > 0)
+                {
+                    goodFund[a] = Math.Max(goodFund[a], minFund[a] + a.ExpectedTributeExpense);
                 }
 
                 // 活跃前线根据目标兵力提前配足军粮与军费，防止大军调入后断粮或停薪
@@ -3429,6 +3436,74 @@ namespace GameObjects
                 return needsMilitaryOfficers
                     ? arch.EffectiveMilitaryPersonCount
                     : (arch.PersonCount + arch.MovingPersonCount);
+            }
+
+            // ========== 阶段零：都城定期贡赋优先集资（避免前线抽空余款导致月初断贡违约） ==========
+            if (resource && Capital != null && !Capital.Abandoned && tier.ContainsKey(Capital) && destArch.Contains(Capital))
+            {
+                int tributeMonthly = Capital.ExpectedTributeExpense;
+                if (tributeMonthly > 0)
+                {
+                    int tributeFloor = Math.Max(minFund[Capital], tributeMonthly);
+                    int tributeTarget = Math.Max(minFund[Capital] + tributeMonthly, tributeMonthly * 2);
+                    if (Capital.Fund + Capital.FundInPack < tributeTarget)
+                    {
+                        int deficitFund = Math.Max(0, tributeTarget - Capital.Fund - Capital.FundInPack);
+                        var candidates = GetSortedSrc(Capital);
+
+                        foreach (var b in candidates)
+                        {
+                            if (b.Abandoned || b == Capital || !tier.ContainsKey(b)) continue;
+                            if (!b.withoutTruceFrontline && !IsHostileInView(b))
+                            {
+                                int availFund = Math.Max(0, b.Fund - goodFund[b]);
+                                int transferFund = Math.Min(deficitFund, availFund);
+                                if (transferFund > 100 && Capital.CallResource(b, transferFund, 0))
+                                {
+                                    deficitFund -= transferFund;
+                                    if (deficitFund <= 0) break;
+                                }
+                            }
+                        }
+
+                        if (deficitFund > 0 && Capital.Fund + Capital.FundInPack < tributeFloor)
+                        {
+                            foreach (var b in candidates)
+                            {
+                                if (b.Abandoned || b == Capital || !tier.ContainsKey(b)) continue;
+                                if (!IsHostileInView(b))
+                                {
+                                    int availFund = Math.Max(0, b.Fund - goodFund[b]);
+                                    int transferFund = Math.Min(deficitFund, availFund);
+                                    if (transferFund > 100 && Capital.CallResource(b, transferFund, 0))
+                                    {
+                                        deficitFund -= transferFund;
+                                        if (deficitFund <= 0) break;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (Capital.Fund + Capital.FundInPack < tributeFloor)
+                        {
+                            int urgentDeficit = Math.Max(0, tributeFloor - Capital.Fund - Capital.FundInPack);
+                            foreach (var b in candidates)
+                            {
+                                if (b.Abandoned || b == Capital || !tier.ContainsKey(b)) continue;
+                                if (tier[b] >= 2 && !IsHostileInView(b))
+                                {
+                                    int availFund = Math.Max(0, b.Fund - minFund[b]);
+                                    int transferFund = Math.Min(urgentDeficit, availFund);
+                                    if (transferFund > 100 && Capital.CallResource(b, transferFund, 0))
+                                    {
+                                        urgentDeficit -= transferFund;
+                                        if (urgentDeficit <= 0) break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // ========== 阶段一：保底调拨（Tier 0 -> Tier 1 -> Tier 2 -> Tier 3） ==========
@@ -3840,7 +3915,10 @@ namespace GameObjects
                                 if (b.Abandoned || b == a || !tier.ContainsKey(b)) continue;
                                 if (tier[b] >= 2 && !IsHostileInView(b))
                                 {
-                                    int availFund = Math.Max(0, b.Fund - Math.Max(minFund[b], 3000));
+                                    int keepFloor = b == Capital && b.ExpectedTributeExpense > 0
+                                        ? Math.Max(goodFund[b], minFund[b] + b.ExpectedTributeExpense)
+                                        : Math.Max(minFund[b], 3000);
+                                    int availFund = Math.Max(0, b.Fund - keepFloor);
                                     int transferFund = Math.Min(deficitFund, availFund);
                                     if (transferFund > 500 && a.CallResource(b, transferFund, 0))
                                     {
@@ -3982,6 +4060,13 @@ namespace GameObjects
 
             // 不从非敌对前线主动迁往敌对前线
             if (candidate.HostileLine && !this.Capital.HostileLine)
+            {
+                return false;
+            }
+
+            // 背负外交定期贡赋时，避免迁往现款不足月贡的新都（防止旧都资金在途期间逢月初断贡）
+            int tributeMonthly = this.Capital.ExpectedTributeExpense;
+            if (tributeMonthly > 0 && candidate.Fund < tributeMonthly)
             {
                 return false;
             }
@@ -4480,7 +4565,8 @@ namespace GameObjects
                     {
                         int techFundCost = this.getTechniqueActualFundCost(this.PlanTechnique);
                         var a = Architectures
-                            .Where(x => x != PlanExpandArchitecture || !x.CanExpandExceptFund() || x.Fund - techFundCost >= x.ExpandFund())
+                            .Where(x => (x != PlanExpandArchitecture || !x.CanExpandExceptFund() || x.Fund - techFundCost >= x.ExpandFund())
+                                && (x.ExpectedTributeExpense <= 0 || x.Fund - techFundCost >= x.ExpectedTributeExpense))
                             .OrderByDescending(x => x.Fund)
                             .FirstOrDefault();
                         if (a != null && a.IsFundEnough)

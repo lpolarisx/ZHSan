@@ -4669,6 +4669,8 @@ namespace GameObjects
             {
                 architecture.MonthEvent();
             }
+
+            DiplomacyTreatyHelper.SettleMonthlyEconomicTreaties(this);
         }
 
         private void AdjustGlobalPersonRelation()
