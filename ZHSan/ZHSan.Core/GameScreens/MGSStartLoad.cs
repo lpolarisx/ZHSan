@@ -49,6 +49,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 var globalVariables = Session.globalVariablesTemp;  //.globalVariablesBasic.Clone();
 
+                if (string.IsNullOrWhiteSpace(globalVariables.SiegePacePreset))
+                {
+                    globalVariables.SiegePacePreset = SiegeBalanceConfig.NormalizePresetKey(CommonData.Current?.SiegeBalanceConfig?.ActivePreset);
+                }
+
                 var gameParameters = Session.parametersTemp;  //.parametersBasic.Clone();
 
                 if (Session.Current.Scenario.ScenarioPersonNaturalDeath != null)

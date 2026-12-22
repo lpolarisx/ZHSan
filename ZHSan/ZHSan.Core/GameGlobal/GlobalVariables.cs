@@ -56,6 +56,11 @@ namespace GameGlobal
         public const float FrontTileAnimationLayerDepth = 0.65f;
         [DataMember]
         public string GameDifficulty = "custom";
+        /// <summary>
+        /// 攻城破墙节奏档位（fast / restrained / hardcore；为空时沿用 CommonData.dat 中 SiegeBalance.json 的默认 ActivePreset）
+        /// </summary>
+        [DataMember]
+        public string SiegePacePreset = "";
         [DataMember]
         public const float GameFrameDepth = 0.4f;
         [DataMember]
@@ -420,6 +425,7 @@ namespace GameGlobal
             ShowNumberAddTime = config.ShowNumberAddTime;
             DantiaoScenario = config.DantiaoScenario ?? "";
             DantiaoMinStrength = config.DantiaoMinStrength;
+            SiegePacePreset = config.SiegePacePreset ?? "";
         }
 
         public GlobalVariablesConfig ToConfig()
@@ -538,6 +544,7 @@ namespace GameGlobal
                 ShowNumberAddTime = ShowNumberAddTime,
                 DantiaoScenario = DantiaoScenario,
                 DantiaoMinStrength = DantiaoMinStrength,
+                SiegePacePreset = SiegePacePreset,
             };
         }
 
@@ -1418,6 +1425,18 @@ namespace GameGlobal
                 {
 
                 }
+                try
+                {
+                    var siegePaceAttr = nextSibling.Attributes.GetNamedItem("SiegePacePreset");
+                    if (siegePaceAttr != null)
+                    {
+                        SiegePacePreset = siegePaceAttr.Value ?? "";
+                    }
+                }
+                catch (Exception)
+                {
+
+                }
             }
             else
             {
@@ -1581,6 +1600,7 @@ namespace GameGlobal
             element.SetAttribute("ShowNumberAddTime", ShowNumberAddTime.ToString());
             element.SetAttribute("TroopVoice", TroopVoice.ToString());
             element.SetAttribute("MaxTupianwenzi", MaxTupianwenzi.ToString());
+            element.SetAttribute("SiegePacePreset", SiegePacePreset ?? "");
 
             document.AppendChild(element);
 

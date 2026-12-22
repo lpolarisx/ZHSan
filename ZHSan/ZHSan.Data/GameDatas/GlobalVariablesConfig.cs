@@ -227,4 +227,6 @@ public class GlobalVariablesConfig
     public string DantiaoScenario { get; set; }
 
     public int DantiaoMinStrength { get; set; }
+
+    public string SiegePacePreset { get; set; }
 }

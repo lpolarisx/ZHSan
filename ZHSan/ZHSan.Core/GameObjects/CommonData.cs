@@ -240,6 +240,11 @@ namespace GameObjects
         /// </summary>
         public FactionBalanceConfig FactionBalanceConfig { get; set; } = FactionBalanceConfig.CreateDefault();
 
+        /// <summary>
+        /// 攻城破墙节奏配置（CommonData.dat 内 SiegeBalance.json，缺失时使用内置默认）
+        /// </summary>
+        public SiegeBalanceConfig SiegeBalanceConfig { get; set; } = SiegeBalanceConfig.CreateDefault();
+
         public CommonData Clone()
         {
             var commonData = this.MemberwiseClone() as CommonData;
@@ -342,6 +347,13 @@ namespace GameObjects
                     factionBalanceConfig = baseArchive.Load<FactionBalanceConfig>("FactionBalance.json");
                 }
                 factionBalanceConfig ??= FactionBalanceConfig.CreateDefault();
+                var siegeBalanceConfig = archive.Load<SiegeBalanceConfig>("SiegeBalance.json");
+                if (siegeBalanceConfig == null && path != "Content/Data/Common/CommonData.dat" && Platform.Current.FileExists("Content/Data/Common/CommonData.dat"))
+                {
+                    using var baseArchive = GameDataArchive.OpenRead("Content/Data/Common/CommonData.dat");
+                    siegeBalanceConfig = baseArchive.Load<SiegeBalanceConfig>("SiegeBalance.json");
+                }
+                siegeBalanceConfig ??= SiegeBalanceConfig.CreateDefault();
 
                 Current.AllTerrainDetails = terrainDetails.Select(x => new TerrainDetail(x)).ToDictionary(x => x.ID);
                 Current.AllCombatMethods = combatMethods.Select(x => new CombatMethod(x)).ToDictionary(x => x.ID);
@@ -387,6 +399,7 @@ namespace GameObjects
                 Current.ProvinceMapConfig = provinceMapConfig;
                 Current.CityOfficeConfig = cityOfficeConfig;
                 Current.FactionBalanceConfig = factionBalanceConfig;
+                Current.SiegeBalanceConfig = siegeBalanceConfig;
 
                 GameScenario.ProcessCommonData(Current);
 

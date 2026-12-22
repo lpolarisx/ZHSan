@@ -1,3 +1,4 @@
+using GameDatas;
 using GameGlobal;
 using GameManager;
 using GameObjects;
@@ -121,6 +122,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         string[] hards1 = new string[] { "beginner", "easy", "normal", "hard", "veryhard", "custom" };
         string[] hards2 = new string[] { "入门", "初级", "上级", "超级", "修罗", "自订" };
 
+        static readonly string[] SiegePaceKeys = new string[] { SiegeBalanceConfig.PresetFast, SiegeBalanceConfig.PresetRestrained, SiegeBalanceConfig.PresetHardcore };
+        static readonly string[] SiegePaceLabels = new string[] { "快速", "标准", "硬核" };
+
         string[] AvaliableResolutions = new string[] { "1024*768", "1280*720", "1368*768", "1440*900", "1920*1080", "2560*1440", "3840*2160" };
 
         //private bool doNotSetDifficultyToCustom = false;
@@ -129,7 +133,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         NumericSetTextureF nstArmySpeed, nstDialogTime, nstBattleSpeed, nstAutoSaveTime, nstShowNumberAddTime, nstSpeedUp;
 
-        NumericSetTextureF nstViewDetail, nstGeneralBattleDead, nstGeneralYun, nstFeiZiYun, nstZhaoXian, nstSearchGen, nstZaiNan, nstDayInTurn;
+        NumericSetTextureF nstViewDetail, nstGeneralBattleDead, nstGeneralYun, nstFeiZiYun, nstZhaoXian, nstSearchGen, nstZaiNan, nstDayInTurn, nstSiegePace;
 
         NumericSetTextureF nstMaxExperience, nstMaxSkill, nstPiLeiUp, nstPiLeiDown, nstExperienceUp, nstTreasureDiscover;
 
@@ -903,6 +907,16 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 DisNumber = false,
                 NowNumber = 1,
                 Unit = 1
+            };
+
+            nstSiegePace = new NumericSetTextureF(0, SiegePaceLabels.Length - 1, SiegePaceLabels.Length - 1, null, new Vector2(left2 + 250, heightBase + height * 4.5f), true)
+            {
+                IntMode = true,
+                DisNumber = false,
+                NowNumber = 1,
+                Unit = 1,
+                NumberTextScale = 0.85f,
+                OptionLabels = SiegePaceLabels
             };
 
             //人物
@@ -3066,6 +3080,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             nstDayInTurn.NowNumber = Session.parametersTemp.DayInTurn;
 
+            string currentSiegePace = string.IsNullOrWhiteSpace(Session.globalVariablesTemp.SiegePacePreset)
+                ? (CommonData.Current?.SiegeBalanceConfig?.ActivePreset ?? SiegeBalanceConfig.PresetRestrained)
+                : Session.globalVariablesTemp.SiegePacePreset;
+            string normalizedSiegePace = SiegeBalanceConfig.NormalizePresetKey(currentSiegePace);
+            Session.globalVariablesTemp.SiegePacePreset = normalizedSiegePace;
+            int siegePaceIdx = Array.IndexOf(SiegePaceKeys, normalizedSiegePace);
+            nstSiegePace.NowNumber = siegePaceIdx >= 0 ? siegePaceIdx : 1;
+
             //人物
 
             btConfigList2.FirstOrDefault(bt => bt.ID == "XuNiShangXian").Selected = (bool)Session.globalVariablesTemp.createChildrenIgnoreLimit;
@@ -3528,7 +3550,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 {
                     btConfigList1.ForEach(bt => bt.Update());
 
-                    var nsts = new NumericSetTextureF[] { nstViewDetail, nstGeneralBattleDead, nstGeneralYun, nstFeiZiYun, nstZhaoXian, nstSearchGen, nstZaiNan, nstDayInTurn };
+                    var nsts = new NumericSetTextureF[] { nstViewDetail, nstGeneralBattleDead, nstGeneralYun, nstFeiZiYun, nstZhaoXian, nstSearchGen, nstZaiNan, nstDayInTurn, nstSiegePace };
 
                     foreach (var nst in nsts)
                     {
@@ -3590,6 +3612,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     if (Session.parametersTemp.DayInTurn != (int)nstDayInTurn.NowNumber)
                     {
                         Session.parametersTemp.DayInTurn = (int)nstDayInTurn.NowNumber;
+                    }
+
+                    int selectedSiegeIdx = Math.Clamp((int)(nstSiegePace.NowNumber ?? 1f), 0, SiegePaceKeys.Length - 1);
+                    string selectedSiegeKey = SiegePaceKeys[selectedSiegeIdx];
+                    if (!string.Equals(Session.globalVariablesTemp.SiegePacePreset, selectedSiegeKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Session.globalVariablesTemp.SiegePacePreset = selectedSiegeKey;
                     }
 
                 }
@@ -4384,7 +4413,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     btConfigList1.ForEach(bt => bt.Draw());
 
 
-                    var nsts = new NumericSetTextureF[] { nstViewDetail, nstGeneralBattleDead, nstGeneralYun, nstFeiZiYun, nstZhaoXian, nstSearchGen, nstZaiNan, nstDayInTurn };
+                    var nsts = new NumericSetTextureF[] { nstViewDetail, nstGeneralBattleDead, nstGeneralYun, nstFeiZiYun, nstZhaoXian, nstSearchGen, nstZaiNan, nstDayInTurn, nstSiegePace };
 
                     foreach (var nst in nsts)
                     {
@@ -4440,6 +4469,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     CacheManager.DrawString(Session.Current.Font, "灾难发生几率(1/此数)", new Vector2(left2 - 60, heightBase + height * 3.5f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
 
                     CacheManager.DrawString(Session.Current.Font, "每回天数", new Vector2(left2 - 60, heightBase + height * 4f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
+
+                    CacheManager.DrawString(Session.Current.Font, "攻城节奏", new Vector2(left2 - 60, heightBase + height * 4.5f), Color.White * alpha, 0f, Vector2.Zero, 0.8f, SpriteEffects.None, 1f);
                 }
                 else if (CurrentSetting == "人物")
                 {

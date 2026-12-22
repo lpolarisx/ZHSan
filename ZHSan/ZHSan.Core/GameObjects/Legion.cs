@@ -191,6 +191,84 @@ namespace GameObjects
             return false;
         }
 
+        /// <summary>
+        /// 判定未展开的工兵营（或脆皮非前排器械）是否缺乏护卫或已跑在主力步骑之前，避免工兵营冲在最前面白送。
+        /// </summary>
+        public bool EvaluateEngineerEscortState(
+            Troop engineer,
+            out bool hasCombatEscort,
+            out bool aheadOfVanguard,
+            out Troop fallbackEscort)
+        {
+            hasCombatEscort = false;
+            aheadOfVanguard = false;
+            fallbackEscort = null;
+
+            if (engineer == null || engineer.Destroyed || this.WillArchitecture == null || this.BelongedFaction == null)
+            {
+                return false;
+            }
+
+            double myDistToTarget = Session.Current.Scenario.GetDistance(engineer.Position, this.WillArchitecture.ArchitectureArea);
+            double frontEscortDist = double.MaxValue;
+            double bestBehindDist = double.MaxValue;
+            bool localHasCombatEscort = false;
+            Troop localFallbackEscort = null;
+
+            void ConsiderEscort(Troop t)
+            {
+                if (t == null || t == engineer || t.Destroyed || t.IsTransport) return;
+                if (t.BelongedFaction != this.BelongedFaction) return;
+                if (t.Army?.Kind == null) return;
+                // 只把真正的野战作战护卫（步/骑/弩/水军，或已展开冲车）视作前排掩护；未展开工兵营不算护卫
+                bool isEscort = t.Army.Kind.Type != MilitaryType.SiegeEquipment
+                    || (t.IsDeployedEngineer && t.Army.DeployedKindId == 30);
+                if (!isEscort) return;
+
+                localHasCombatEscort = true;
+                double dTarget = Session.Current.Scenario.GetDistance(t.Position, this.WillArchitecture.ArchitectureArea);
+                if (dTarget < frontEscortDist)
+                {
+                    frontEscortDist = dTarget;
+                }
+                // 仅把确实位于工兵营后方（距目标城更远）的护卫作为回撤汇合锚点，绝不向更靠敌的护卫反向冲锋
+                if (dTarget > myDistToTarget + 0.5)
+                {
+                    double dMe = Session.Current.Scenario.GetDistance(t.Position, engineer.Position);
+                    if (dMe < bestBehindDist)
+                    {
+                        bestBehindDist = dMe;
+                        localFallbackEscort = t;
+                    }
+                }
+            }
+
+            foreach (var t in this.Troops)
+            {
+                ConsiderEscort(t);
+            }
+
+            // 亦计入周围 10 格内友军同势力作战部队（如邻城协防/合围主力）
+            foreach (var t in Session.Current.Scenario.Troops.Values)
+            {
+                if (t == null || t == engineer || t.Destroyed || t.BelongedFaction != this.BelongedFaction) continue;
+                int cheb = Math.Max(Math.Abs(t.Position.X - engineer.Position.X), Math.Abs(t.Position.Y - engineer.Position.Y));
+                if (cheb <= 10)
+                {
+                    ConsiderEscort(t);
+                }
+            }
+
+            hasCombatEscort = localHasCombatEscort;
+            fallbackEscort = localFallbackEscort;
+            if (hasCombatEscort && myDistToTarget <= frontEscortDist + 0.5)
+            {
+                aheadOfVanguard = true;
+            }
+
+            return true;
+        }
+
         public void AIWithAuto()
         {
             this.ResetCoreTroop();
@@ -495,11 +573,31 @@ namespace GameObjects
             InformationDestination = Session.Current.Scenario.GetClosestPosition(WillArchitecture.ArchitectureArea.Area, orientations);
         }
 
+        private static int GetTroopAIExecutionPriority(Troop troop)
+        {
+            if (troop == null || troop.Army?.Kind == null) return 3;
+            if (troop.IsTransport) return 4;
+            if (troop.IsEngineerUnit && !troop.IsDeployedEngineer) return 3;
+            if (troop.Army.Kind.Type == MilitaryType.SiegeEquipment)
+            {
+                return troop.Army.KindID == 30 ? 0 : 2;
+            }
+            if (troop.Army.Kind.Type == MilitaryType.Crossbow || (troop.OffenceRadius >= 2 && !troop.ContactOffence))
+            {
+                return 1;
+            }
+            return 0;
+        }
+
         public void TroopAI()
         {
             TakenPositions.Clear();
 
-            foreach (var troop in Troops.ToList())
+            // 让步/骑/冲车等前排主力先推进占格，弓弩/远程其次，未展开的工兵营最后跟进，确保工兵营稳居主力之后
+            var ordered = Troops.ToList();
+            ordered.Sort((a, b) => GetTroopAIExecutionPriority(a).CompareTo(GetTroopAIExecutionPriority(b)));
+
+            foreach (var troop in ordered)
             {
                 troop.AI();
             }

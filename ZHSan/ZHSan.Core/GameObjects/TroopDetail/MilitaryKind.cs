@@ -610,27 +610,22 @@ public class MilitaryKind : GameObject
         return findSuccessorRecruitable_r(kinds, newKinds, StaticMethods.GetRandomItem(toVisit));
     }
 
+    public const float MinNewMilitaryFundCostRate = 0.40f;
+
     public float GetRateOfNewMilitary(Architecture arch)
     {
-        switch (Type)
+        float rate = Type switch
         {
-            case MilitaryType.Infantry:
-                return arch.RateOfNewBubingMilitaryFundCost;
+            MilitaryType.Infantry => arch.RateOfNewBubingMilitaryFundCost,
+            MilitaryType.Crossbow => arch.RateOfNewNubingMilitaryFundCost,
+            MilitaryType.Cavalry => arch.RateOfNewQibingMilitaryFundCost,
+            MilitaryType.Navy => arch.RateOfNewShuijunMilitaryFundCost,
+            MilitaryType.SiegeEquipment => arch.RateOfNewQixieMilitaryFundCost,
+            _ => 1f
+        };
 
-            case MilitaryType.Crossbow:
-                return arch.RateOfNewNubingMilitaryFundCost;
-
-            case MilitaryType.Cavalry:
-                return arch.RateOfNewQibingMilitaryFundCost;
-
-            case MilitaryType.Navy:
-                return arch.RateOfNewShuijunMilitaryFundCost;
-
-            case MilitaryType.SiegeEquipment:
-                return arch.RateOfNewQixieMilitaryFundCost;
-        }
-        
-        return 1f;
+        // 防止多来源减法折扣（如马匹集中地 + 御马苑 + 兵甲坊 + 制革坊）叠出过低或负造价
+        return System.Math.Max(MinNewMilitaryFundCostRate, rate);
     }
 
     public int[] Adaptabilities
