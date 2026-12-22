@@ -1266,6 +1266,8 @@ namespace GameObjects
                 if (troop.Persons.Contains(p) || result.Contains(p)) return false;
                 if (p.HasLeaderValidTitle) return false;
                 if (p.FightingForce >= leader.FightingForce) return false;
+                // 过滤高疲劳武将，避免把本应回城休整的疲劳将领继续塞进副将栏拖垮能力
+                if (p.TooTiredToBattle || p.Tiredness >= 55) return false;
                 // 严禁把与主将交恶的武将塞进同一支部队（负关系在攻防公式中按 4 倍扣减）
                 if (RelationWithLeader(p) < -150) return false;
                 return true;
@@ -3001,9 +3003,20 @@ namespace GameObjects
                 return 0;
             }
 
-            // 优先调拨满编率高、规模大、阶位强的主力整编，避免把残编先运出去
+            // 优先调拨满编率高、规模大、阶位强的主力整编，避免把残编先运出去；
+            // 若目标前线正面对高耐久城防且缺少工兵营，而来源城为后方富余城，优先把闲置工兵营前调
+            bool destNeedsEngineer = this.NeedsSiegeForAdjacentEnemy()
+                && !src.NeedsSiegeForAdjacentEnemy()
+                && !srcIsActiveFront;
             candidates.Sort((a, b) =>
             {
+                if (destNeedsEngineer)
+                {
+                    bool engA = a.IsEngineerUnit && a.Scales >= 8;
+                    bool engB = b.IsEngineerUnit && b.Scales >= 8;
+                    int engCmp = engB.CompareTo(engA);
+                    if (engCmp != 0) return engCmp;
+                }
                 float fillA = a.Kind != null && a.Kind.MaxScale > 0 ? (float)a.Quantity / a.Kind.MaxScale : 0f;
                 float fillB = b.Kind != null && b.Kind.MaxScale > 0 ? (float)b.Quantity / b.Kind.MaxScale : 0f;
                 bool fullA = fillA >= 0.85f;
@@ -3806,8 +3819,8 @@ namespace GameObjects
                             }
                         }
 
-                        int besideWaterCount = IsBesideWater ? 6 : 5;
-                        bool siege = siegeCount < Militaries.Count / besideWaterCount;
+                        int desiredSiege = GetDesiredAISiegeCount();
+                        bool siege = siegeCount < desiredSiege;
 
                         AIRecruitment(false, siege, allowBasic);
                     }
@@ -4672,17 +4685,130 @@ namespace GameObjects
                 }
             }
 
-            // 3. 本城陆军合成编成兜底：避免全纯一兵种或器械过剩
+            // 3. 本城陆军合成编成兜底：避免全纯一兵种或器械过剩，并结合邻敌城耐久决定工兵营需求
             int ownLandTotal = ownInf + ownCav + ownBow + ownSiege;
-            if (ownLandTotal >= 3 && mk.Type != MilitaryType.Navy)
+            int desiredSiege = GetDesiredAISiegeCount();
+            int maxEnemyEndurance = GetMaxAdjacentHostileEndurance();
+            if (mk.Type == MilitaryType.SiegeEquipment)
+            {
+                if (ownSiege < desiredSiege && maxEnemyEndurance >= 550)
+                {
+                    mult *= 1.65f;
+                }
+                else if (ownSiege >= desiredSiege)
+                {
+                    mult *= 0.25f;
+                }
+            }
+            else if (ownLandTotal >= 3 && mk.Type != MilitaryType.Navy)
             {
                 if (mk.Type == MilitaryType.Infantry && ownInf == 0) mult *= 1.40f;
                 else if (mk.Type == MilitaryType.Crossbow && ownBow == 0) mult *= 1.35f;
                 else if (mk.Type == MilitaryType.Cavalry && ownCav == 0 && ownLandTotal >= 4) mult *= 1.20f;
-                else if (mk.Type == MilitaryType.SiegeEquipment && ownSiege >= Math.Max(1, (ownInf + ownCav + ownBow) / 3)) mult *= 0.45f;
             }
 
             return mult;
+        }
+
+        /// <summary>
+        /// 获取本城计划进攻目标及直连邻接敌城中的最高城防耐久（用于决定是否需要针对性编组工兵营/破城器械）
+        /// </summary>
+        private int GetMaxAdjacentHostileEndurance()
+        {
+            int maxEnd = 0;
+            if (PlanArchitecture != null && PlanArchitecture.BelongedFaction != null && !IsFriendly(PlanArchitecture.BelongedFaction))
+            {
+                maxEnd = Math.Max(maxEnd, PlanArchitecture.Endurance);
+            }
+            foreach (LinkNode node in AIAllLinkNodes.Values)
+            {
+                if (node.Level > 1) break;
+                var a = node.A;
+                if (a == null || a.BelongedFaction == null || IsFriendly(a.BelongedFaction)) continue;
+                if (a.Endurance > maxEnd)
+                {
+                    maxEnd = a.Endurance;
+                }
+            }
+            return maxEnd;
+        }
+
+        /// <summary>
+        /// 判定本势力当前是否具备战地打造至少一种攻城器械（冲车/井栏/投石/霹雳车）的技术或科技条件
+        /// </summary>
+        private bool CanFactionConstructSiegeEngine()
+        {
+            if (BelongedFaction == null) return false;
+            if (BelongedFaction.HasTechnique(33) || BelongedFaction.HasTechnique(35) || BelongedFaction.HasTechnique(37))
+            {
+                return true;
+            }
+            if (Technology >= 200) return true;
+            foreach (var a in BelongedFaction.Architectures)
+            {
+                if (a != null && a.Technology >= 200) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 因地制宜计算本城应保有的攻城器械/工兵营编制数：
+        /// - 直面高耐久城防（城墙/名城/雄关，耐久≥550）的前线城池只要有 2 队以上战斗主力就优先配 1 队（耐久≥1100 且主力≥5 队可配 2 队）；
+        /// - 面对普通敌城仅在主力≥4 队时按需配 1 队；
+        /// - 安全后方城池不盲目按比例堆砌工兵营（仅器械坊重镇在主力≥4 队时可备 1 队供前调）。
+        /// </summary>
+        private int GetDesiredAISiegeCount()
+        {
+            if (BelongedFaction == null || !CanFactionConstructSiegeEngine()) return 0;
+
+            int combatLandCount = 0;
+            foreach (var m in Militaries)
+            {
+                if (m?.Kind == null || m.IsTransport) continue;
+                if (m.Kind.Type != MilitaryType.Navy && m.Kind.Type != MilitaryType.SiegeEquipment)
+                {
+                    combatLandCount++;
+                }
+            }
+
+            int maxEnemyEndurance = GetMaxAdjacentHostileEndurance();
+            bool isFront = IsActiveFrontLine || FrontLine || HostileLine || PotentialFrontLine || PlanArchitecture != null;
+
+            if (maxEnemyEndurance >= 1100)
+            {
+                if (combatLandCount >= 5) return 2;
+                if (combatLandCount >= 2) return 1;
+                return 0;
+            }
+            if (maxEnemyEndurance >= 550)
+            {
+                return combatLandCount >= 2 ? 1 : 0;
+            }
+            if (isFront)
+            {
+                if (maxEnemyEndurance >= 320)
+                {
+                    return combatLandCount >= 4 ? 1 : 0;
+                }
+                return combatLandCount >= 6 ? 1 : 0;
+            }
+
+            // 安全后方仅在建有器械坊类设施且已有一定驻军时预备 1 队工兵营供前线调拨
+            return (SiegeTrainingFacilityRate > 0f && combatLandCount >= 4) ? 1 : 0;
+        }
+
+        /// <summary>
+        /// 本城是否直面高耐久敌城且当前缺乏攻城工兵营
+        /// </summary>
+        private bool NeedsSiegeForAdjacentEnemy()
+        {
+            if (GetMaxAdjacentHostileEndurance() < 550 || !CanFactionConstructSiegeEngine()) return false;
+            int ownSiege = 0;
+            foreach (var m in Militaries)
+            {
+                if (m?.Kind != null && m.Kind.Type == MilitaryType.SiegeEquipment) ownSiege++;
+            }
+            return ownSiege < GetDesiredAISiegeCount();
         }
 
         private void AIMilitary()
@@ -6450,6 +6576,7 @@ namespace GameObjects
                         continue;
                     }
                 }
+                if (offensive && !targetIsEmpty && military.Tiredness >= 55) continue;
                 if (!military.Kind.Movable) continue;
                 if (military.IsTransport) continue; //never deal with transports in this function
 
@@ -6532,12 +6659,13 @@ namespace GameObjects
                 && existingOffLegion.Kind == LegionKind.Offensive
                 && existingOffLegion.Troops.Any(t => !t.Destroyed && t.Army != null && t.Army.Kind.Type != MilitaryType.SiegeEquipment);
 
-            // 混合兵种编成排序：优先确保步/盾抗线 + 弓/弩输出 + 骑兵侧翼 + 攻城器械（有护卫时）配齐，再按战力补满
+            // 混合兵种编成排序：优先确保步/盾抗线 + 弓/弩输出 + 骑兵侧翼 + 攻城器械（按目标城防耐久度决定优先级）配齐，再按战力补满
             var orderedList = new List<Troop>();
             // 模拟部队未分配正式 ID（均为 0），GameObject.Equals 按 ID 判等，必须按引用去重否则会全部碰撞坍缩为 1 支
             var pickedSet = new HashSet<Troop>(ReferenceEqualityComparer.Instance);
             var pickedLeaders = new HashSet<Person>();
-            bool wantSiege = destination != null && destination.Endurance > 100;
+            bool highEnduranceTarget = destination != null && destination.Endurance >= 550;
+            bool wantSiege = destination != null && destination.Endurance >= 280;
 
             void PickFirstByType(MilitaryType mType)
             {
@@ -6621,14 +6749,18 @@ namespace GameObjects
                 int plannedEngineerFund = 0;
                 if (isSiege)
                 {
+                    if (!wantSiege) continue;
                     int escortCount = combatSelected + (existingHasCombatEscort ? 2 : 0);
-                    if (escortCount == 0 || siegeSelected >= Math.Max(1, escortCount / 2))
+                    int maxSiegeHere = (destination != null && destination.Endurance >= 1100 && escortCount >= 3)
+                        ? 2
+                        : Math.Max(1, escortCount / 2);
+                    if (escortCount == 0 || siegeSelected >= maxSiegeHere)
                     {
                         continue;
                     }
                     if (troop2.IsEngineerUnit)
                     {
-                        plannedEngineerFund = EngineerBlueprint.EstimateAIFundAllocation(this, troop2, offensive: true, simulatedFund);
+                        plannedEngineerFund = EngineerBlueprint.EstimateAIFundAllocation(this, troop2, offensive: true, simulatedFund, highEnduranceTarget: highEnduranceTarget);
                         if (plannedEngineerFund <= 0)
                         {
                             continue;
@@ -6650,7 +6782,29 @@ namespace GameObjects
                     ranOutOfArea = true;
                     break;
                 }
-                Point position = sourceArea[GameObject.Random(sourceArea.Count)];
+                // 按兵种站位挑选出城格：步/骑前排靠向目标方向，工兵营/器械与远程靠后侧出城，避免工兵营一开始就抢跑在前
+                Point position;
+                if (destination != null)
+                {
+                    bool placeBehind = isSiege || troop2.Army?.Kind?.Type == MilitaryType.Crossbow;
+                    Point bestPos = sourceArea[0];
+                    double bestDist = placeBehind ? double.MinValue : double.MaxValue;
+                    for (int pi = 0; pi < sourceArea.Count; pi++)
+                    {
+                        Point cand = sourceArea[pi];
+                        double d = Session.Current.Scenario.GetDistance(cand, destination.ArchitectureArea);
+                        if (placeBehind ? (d > bestDist) : (d < bestDist))
+                        {
+                            bestDist = d;
+                            bestPos = cand;
+                        }
+                    }
+                    position = bestPos;
+                }
+                else
+                {
+                    position = sourceArea[GameObject.Random(sourceArea.Count)];
+                }
 
                 Person leader = troop2.Candidates[0] as Person;
                 leader.Selected = true;
@@ -6751,7 +6905,7 @@ namespace GameObjects
                     foreach (CreateTroopInfo info in willCreate)
                     {
                         troop = this.CreateTroop(info.candidates, info.leader, info.military, -1, info.position);
-                        this.AllocateAIEngineerFund(troop, offensive: true);
+                        this.AllocateAIEngineerFund(troop, offensive: true, highEnduranceTarget: highEnduranceTarget);
                         troop.WillArchitecture = destination;
                         Legion legion = this.BelongedFaction.GetLegion(destination);
                         if (legion == null)
@@ -6783,11 +6937,11 @@ namespace GameObjects
         /// <summary>
         /// AI 派出工兵营出征时自动从本城拨付随身军资
         /// </summary>
-        private void AllocateAIEngineerFund(Troop troop, bool offensive)
+        private void AllocateAIEngineerFund(Troop troop, bool offensive, bool highEnduranceTarget = false)
         {
             if (troop == null || !troop.IsEngineerUnit || troop.Army == null) return;
 
-            int alloc = EngineerBlueprint.EstimateAIFundAllocation(this, troop, offensive);
+            int alloc = EngineerBlueprint.EstimateAIFundAllocation(this, troop, offensive, highEnduranceTarget: highEnduranceTarget);
             if (alloc > 0)
             {
                 troop.zijin = alloc;
@@ -8950,14 +9104,17 @@ namespace GameObjects
 
             if (offensive)
             {
-                if (person.TooTiredToBattle || GameObject.Random(person.Tiredness / 5) != 0) return false;
+                // 进攻出征严格控制疲劳上限，避免武将连轴转把疲劳滚雪球打到 80~110 导致属性腰斩
+                if (person.TooTiredToBattle || person.Tiredness >= 50) return false;
+                if (person.Tiredness >= 30 && GameObject.Random(Math.Max(2, (60 - person.Tiredness) / 6)) == 0) return false;
                 if (person.Command < military.Kind.MinCommand) return false;
             }
             else
             {
-                // 守城时不随机因轻度疲劳拒绝出战；城墙危急时放宽疲劳与最低统率限制
+                // 守城时平时拒派高疲劳将领，留给轮换休整；城墙危急时放宽至 90 以下，超过 90 优先让城内更清醒将领顶上（实在无人则由兜底逻辑托底）
                 bool inCrisis = Endurance <= EnduranceCeiling * 0.4f || Endurance <= 150;
-                if (!inCrisis && person.TooTiredToBattle) return false;
+                if (!inCrisis && (person.TooTiredToBattle || person.Tiredness >= 65)) return false;
+                if (inCrisis && person.Tiredness >= 90) return false;
                 if (!inCrisis && person.Command < military.Kind.MinCommand) return false;
             }
 
@@ -9005,7 +9162,13 @@ namespace GameObjects
             }
 
             var personsSorted = allPersons;
-            personsSorted.Sort((a, b) => b.FightingForce.CompareTo(a.FightingForce));
+            // 结合当前疲劳状态排序，自然实现武将轮休，避免反复只抽同一名高疲劳猛将
+            double EffectiveLeaderScore(Person p)
+            {
+                double freshMult = p.Tiredness <= 20 ? 1.0 : Math.Max(0.40, 1.0 - (p.Tiredness - 20) * 0.009);
+                return p.FightingForce * freshMult;
+            }
+            personsSorted.Sort((a, b) => EffectiveLeaderScore(b).CompareTo(EffectiveLeaderScore(a)));
 
             bool defendInCrisis = !offensive && (from.Endurance <= from.EnduranceCeiling * 0.4f || from.Endurance <= 150);
             int maxGeneralCandidates = Math.Max(6, from.MilitaryCount + 3);
@@ -9056,6 +9219,13 @@ namespace GameObjects
         {
             bool inCrisis = Endurance <= EnduranceCeiling * 0.4f || Endurance <= 150;
             int minMorale = inCrisis ? 50 : 65;
+            int minScales = inCrisis ? 6 : 8;
+            int maxTiredness = inCrisis ? 75 : 60;
+            bool targetIsVital = IsCapital || huangdisuozai || IsStateAdmin || IsMetropolisOrCore;
+            bool targetIsMinorCamp = _architectureKind.ID == 4
+                || (!_architectureKind.HasAgriculture && !_architectureKind.HasCommerce && EnduranceCeiling < 800);
+
+            long potentialReinforceForce = 0;
 
             foreach (LinkNode node in this.AIAllLinkNodes.Values)
             {
@@ -9072,20 +9242,35 @@ namespace GameObjects
                 }
                 if (arch.TotalHostileForce > arch.TotalFriendlyForce) continue;
 
+                int availableOfficers = arch.GetPersonsExcludeNvGuan().Count(p => p != null && p.LocationTroop == null && !p.TooTiredToBattle && p.Tiredness < 55);
+                if (availableOfficers <= 0) continue;
+
+                int neighborCombatCount = arch.Militaries.Count(m => m != null && !m.IsTransport && !m.IsFewScaleNeedRetreat && m.Scales >= 5);
+                int neighborKeepCount = (!targetIsVital && (arch.FrontLine || arch.HostileLine)) ? 1 : 0;
+                int maxSend = Math.Min(availableOfficers, Math.Max(0, neighborCombatCount - neighborKeepCount));
+                if (maxSend <= 0) continue;
+
+                int counted = 0;
                 foreach (var military in arch.Militaries)
                 {
+                    if (counted >= maxSend) break;
                     if (military.IsFewScaleNeedRetreat || military.IsTransport) continue;
+                    if (military.Tiredness >= maxTiredness) continue;
                     if (this.isArmyNavigableTo(node, military)
                         && military.Morale >= minMorale
                         && military.InjuryQuantity < military.Kind.MinScale
-                        && military.Scales >= 5
+                        && military.Scales >= minScales
                         && arch.Food >= military.FoodCostPerDay * 3)
                     {
-                        return true;
+                        potentialReinforceForce += military.FightingForce;
+                        counted++;
                     }
                 }
             }
-            return false;
+
+            if (potentialReinforceForce <= 0) return false;
+            double minRescueRatio = targetIsVital ? 0.55 : (targetIsMinorCamp ? 0.85 : 0.72);
+            return this.TotalFriendlyForce + potentialReinforceForce >= (long)(this.TotalHostileForce * minRescueRatio * 0.85);
         }
 
         private void DefensiveCampaign(List<Troop> quickBattleList)
@@ -9144,6 +9329,7 @@ namespace GameObjects
                         {
                             if (military.IsTransport || military.Quantity <= 0) continue;
                             if (!inCrisis && military.IsFewScaleNeedRetreat && military.Scales < 5) continue;
+                            if (!inCrisis && military.Tiredness >= 65) continue;
 
                             bool moraleOk = inCrisis ? military.Morale > 15 : military.Morale > 30;
                             bool injuryOk = inCrisis || military.InjuryQuantity < military.Quantity;
@@ -9153,6 +9339,11 @@ namespace GameObjects
                                 var candidates = AISelectPersonIntoTroop(this, military, false);
                                 foreach (Troop t in candidates)
                                 {
+                                    if (t.IsEngineerUnit && EngineerBlueprint.EstimateAIFundAllocation(this, t, offensive: false) <= 0)
+                                    {
+                                        t.Destroy(true, false);
+                                        continue;
+                                    }
                                     if (!inCrisis && t.FightingForce < 3000 && t.FightingForce < (this.TotalHostileForce * opFactor - this.TotalFriendlyForce) / 25)
                                     {
                                         t.Destroy(true, false);
@@ -9344,119 +9535,217 @@ namespace GameObjects
             float wallLossRatio = EnduranceCeiling > 0 ? Math.Max(0f, (EnduranceCeiling * 0.6f - this.Endurance) / EnduranceCeiling) : 0f;
             float rate = Math.Max(1.35f, 1.35f + wallLossRatio);
             int minReinforceMorale = defInCrisis ? 50 : 65;
+            int minReinforceScales = defInCrisis ? 6 : 8;
+            int maxReinforceTiredness = defInCrisis ? 75 : 60;
+            bool targetIsVital = IsCapital || huangdisuozai || IsStateAdmin || IsMetropolisOrCore;
+            bool targetIsMinorCamp = _architectureKind.ID == 4
+                || (!_architectureKind.HasAgriculture && !_architectureKind.HasCommerce && EnduranceCeiling < 800);
 
             if (quickBattleList == null && this.TotalFriendlyForce < this.TotalHostileForce * rate)
             {
+                // 第一阶段：跨全部邻城汇总可派出的有效援军并做全局胜算评估，避免明知兵力悬殊还零星派几百上千残兵去送人头
+                var plannedReinforcements = new List<(Architecture arch, Troop simTroop, int plannedFund)>();
+                var allTempSupportTroops = new List<Troop>();
+                long plannedForceSum = 0;
+                long neededForce = (long)(this.TotalHostileForce * rate) - this.TotalFriendlyForce;
+                int plannedCombatCount = 0;
+                bool existingHasCombat = this.DefensiveLegion != null
+                    && this.DefensiveLegion.Troops.Any(t => !t.Destroyed && t.Army != null && t.Army.Kind.Type != MilitaryType.SiegeEquipment);
+
                 foreach (LinkNode i in this.AIAllLinkNodes.Values)
                 {
                     if (i.Level > 1) break;
+                    if (plannedForceSum >= neededForce) break;
 
                     var architecture = i.A;
 
                     if (architecture.actuallyUnreachableArch.Contains(this)) continue;
 
-                    if (BelongedFaction == architecture.BelongedFaction 
-                        && architecture.HasPerson()
-                        && architecture.BelongedSection?.AIDetail != null
-                        && architecture.BelongedSection.AIDetail.AutoRun
-                        && architecture.TotalHostileForce <= architecture.TotalFriendlyForce)
+                    if (BelongedFaction != architecture.BelongedFaction
+                        || !architecture.HasPerson()
+                        || architecture.BelongedSection?.AIDetail == null
+                        || !architecture.BelongedSection.AIDetail.AutoRun
+                        || architecture.TotalHostileForce > architecture.TotalFriendlyForce)
                     {
-
-                        SortedBoundedSet<Troop> supportList = new SortedBoundedSet<Troop>(Session.Parameters.MaxAITroopCountCandidates, new FightingForceComparer());
-                        Troop troop2;
-
-                        architecture.ClearPersonsSelected();
-
-                        var sortedSupportMilitaries = architecture.Militaries.ToList();
-                        sortedSupportMilitaries.Sort((a, b) => b.FightingForce.CompareTo(a.FightingForce));
-
-                        foreach (var military in sortedSupportMilitaries)
-                        {
-                            if (military.IsFewScaleNeedRetreat || military.IsTransport) continue;
-
-                            if (this.isArmyNavigableTo(i, military) && (military.Morale >= minReinforceMorale) && (military.InjuryQuantity < military.Kind.MinScale))
-                            {
-                                var candidates = architecture.AISelectPersonIntoTroop(architecture, military, true);
-                                foreach (var t in candidates)
-                                {
-                                    if ((t.FightingForce < 10000) && (t.Army.Scales < 10))
-                                    {
-                                        t.Destroy(true, false);
-                                        continue;
-                                    }
-                                    if (t.FoodCostPerDay * 3 > architecture.Food)
-                                    {
-                                        t.Destroy(true, false);
-                                        continue;
-                                    }
-
-                                    Troop removed;
-                                    supportList.Add(t, out removed);
-                                    if (removed != null)
-                                    {
-                                        removed.Destroy(true, false);
-                                    }
-                                }
-                            }
-                        }
-
-                        if (supportList.Count > 0)
-                        {
-                            foreach (Troop troop in supportList)
-                            {
-                                if (this.TotalFriendlyForce >= this.TotalHostileForce * rate) break;
-
-                                bool personAlreadyOut = false;
-                                foreach (Person p in troop.Candidates)
-                                {
-                                    if (p.LocationTroop != null)
-                                    {
-                                        personAlreadyOut = true;
-                                        break;
-                                    }
-                                }
-                                if (personAlreadyOut) continue;
-                                bool militaryOut = true;
-                                foreach (var m in architecture.Militaries)
-                                {
-                                    if (troop.Army == m)
-                                    {
-                                        militaryOut = false;
-                                        break;
-                                    }
-                                }
-                                if (militaryOut) continue;
-
-                                Point? nullable = architecture.GetCampaignPosition(troop, orientations, troop.Army.Scales > 0);
-                                if (!nullable.HasValue) continue;
-
-                                var leader = troop.Candidates[0];
-                                leader.Selected = true;
-                                var candidates = architecture.SelectSubOfficersToTroop(troop);
-                                troop2 = architecture.CreateTroop(candidates, leader, troop.Army, -1, nullable.Value);
-                                architecture.AllocateAIEngineerFund(troop2, offensive: false);
-                                foreach (var person in candidates)
-                                {
-                                    person.Selected = false;
-                                }
-                                troop2.WillArchitecture = this;
-                                if (this.DefensiveLegion == null)
-                                {
-                                    this.CreateDefensiveLegion();
-                                }
-                                this.DefensiveLegion.AddTroop(troop2);
-                               // i.A.PostCreateTroop(troop2, false);
-                                this.TotalFriendlyForce += troop2.FightingForce;
-                            }
-                            foreach (Troop t in supportList)
-                            {
-                                t.Destroy(true, false);
-                            }
-                        }
-
-                        architecture.ClearPersonsSelected();
+                        continue;
                     }
 
+                    // 城墙濒危且当前守军极弱时，过远邻城赶到前城池已破，不再徒劳远调送兵
+                    double rescueDist = Session.Current.Scenario.GetDistance(architecture.ArchitectureArea, this.ArchitectureArea);
+                    if (this.Endurance <= 100 && this.TotalFriendlyForce < this.TotalHostileForce * 0.35 && rescueDist > 14.0)
+                    {
+                        continue;
+                    }
+
+                    // 邻城自身处于敌对前线且兵力单薄时，非救都城/名城/州治不抽空最后 1 队守军
+                    int neighborCombatCount = architecture.Militaries.Count(m => m != null && !m.IsTransport && !m.IsFewScaleNeedRetreat && m.Scales >= 5);
+                    int neighborKeepCount = (!targetIsVital && (architecture.FrontLine || architecture.HostileLine)) ? 1 : 0;
+                    int neighborMaxSend = Math.Max(0, neighborCombatCount - neighborKeepCount);
+                    if (neighborMaxSend <= 0) continue;
+
+                    SortedBoundedSet<Troop> supportList = new SortedBoundedSet<Troop>(Session.Parameters.MaxAITroopCountCandidates, new FightingForceComparer());
+                    architecture.ClearPersonsSelected();
+
+                    var sortedSupportMilitaries = architecture.Militaries.ToList();
+                    sortedSupportMilitaries.Sort((a, b) => b.FightingForce.CompareTo(a.FightingForce));
+
+                    foreach (var military in sortedSupportMilitaries)
+                    {
+                        if (military.IsFewScaleNeedRetreat || military.IsTransport) continue;
+                        if (military.Tiredness >= maxReinforceTiredness) continue;
+                        if (military.Scales < minReinforceScales) continue;
+
+                        if (this.isArmyNavigableTo(i, military) && (military.Morale >= minReinforceMorale) && (military.InjuryQuantity < military.Kind.MinScale))
+                        {
+                            var candidates = architecture.AISelectPersonIntoTroop(architecture, military, true);
+                            foreach (var t in candidates)
+                            {
+                                // 实兵规模与战力双门槛（原 && 条件允许顶级名将带几百残兵绕过门槛送死）
+                                if (t.FightingForce < 10000 || t.Army.Scales < minReinforceScales)
+                                {
+                                    t.Destroy(true, false);
+                                    continue;
+                                }
+                                if (t.FoodCostPerDay * 3 > architecture.Food)
+                                {
+                                    t.Destroy(true, false);
+                                    continue;
+                                }
+                                if (t.IsEngineerUnit && EngineerBlueprint.EstimateAIFundAllocation(architecture, t, offensive: false) <= 0)
+                                {
+                                    t.Destroy(true, false);
+                                    continue;
+                                }
+
+                                Troop removed;
+                                supportList.Add(t, out removed);
+                                if (removed != null)
+                                {
+                                    removed.Destroy(true, false);
+                                }
+                            }
+                        }
+                    }
+
+                    if (supportList.Count > 0)
+                    {
+                        var usedPersons = new HashSet<Person>();
+                        var usedMilitaries = new HashSet<Military>();
+                        int sentFromNeighbor = 0;
+                        int simNeighborFund = architecture.Fund;
+
+                        foreach (Troop troop in supportList)
+                        {
+                            allTempSupportTroops.Add(troop);
+                            if (plannedForceSum >= neededForce || sentFromNeighbor >= neighborMaxSend) continue;
+
+                            bool personAlreadyOut = false;
+                            foreach (Person p in troop.Candidates)
+                            {
+                                if (p.LocationTroop != null || usedPersons.Contains(p))
+                                {
+                                    personAlreadyOut = true;
+                                    break;
+                                }
+                            }
+                            if (personAlreadyOut) continue;
+                            if (usedMilitaries.Contains(troop.Army) || !architecture.Militaries.Contains(troop.Army)) continue;
+
+                            bool isSiege = troop.Army?.Kind?.Type == MilitaryType.SiegeEquipment;
+                            int engFund = 0;
+                            if (isSiege)
+                            {
+                                if (plannedCombatCount == 0 && !existingHasCombat) continue;
+                                if (troop.IsEngineerUnit)
+                                {
+                                    engFund = EngineerBlueprint.EstimateAIFundAllocation(architecture, troop, offensive: false, simNeighborFund);
+                                    if (engFund <= 0) continue;
+                                }
+                            }
+
+                            usedMilitaries.Add(troop.Army);
+                            foreach (Person p in troop.Candidates)
+                            {
+                                usedPersons.Add(p);
+                            }
+                            if (engFund > 0) simNeighborFund = Math.Max(0, simNeighborFund - engFund);
+                            if (!isSiege) plannedCombatCount++;
+
+                            plannedReinforcements.Add((architecture, troop, engFund));
+                            plannedForceSum += troop.FightingForce;
+                            sentFromNeighbor++;
+                        }
+                    }
+
+                    architecture.ClearPersonsSelected();
+                }
+
+                // 第二阶段：止损门禁——若已投入/在途友军 + 全部可派邻城援军 + 守城可用战力仍显著打不过敌军，果断止损不添油送死
+                long projectedFriendlyForce = this.TotalFriendlyForce + plannedForceSum;
+                if (this.Endurance > 150 && this.HasPerson())
+                {
+                    // 若城内仍有整编守军正依托城墙固守待援，计入可协同夹击的约 75% 战力
+                    long ownReadyForce = 0;
+                    int ownReadyCap = this.GetPersonsExcludeNvGuan().Count;
+                    int ownCnt = 0;
+                    foreach (var m in this.Militaries)
+                    {
+                        if (ownCnt >= ownReadyCap) break;
+                        if (m == null || m.IsTransport || m.Scales < 5 || m.Morale < 35) continue;
+                        ownReadyForce += m.FightingForce;
+                        ownCnt++;
+                    }
+                    projectedFriendlyForce += (long)(ownReadyForce * 0.75);
+                }
+
+                double minRescueRatio = targetIsVital ? 0.55 : (targetIsMinorCamp ? 0.85 : 0.72);
+                bool rescueWorthwhile = plannedReinforcements.Count > 0
+                    && plannedCombatCount + (existingHasCombat ? 1 : 0) > 0
+                    && projectedFriendlyForce >= (long)(this.TotalHostileForce * minRescueRatio);
+
+                if (rescueWorthwhile)
+                {
+                    foreach (var (architecture, troop, _) in plannedReinforcements)
+                    {
+                        if (this.TotalFriendlyForce >= this.TotalHostileForce * rate) break;
+
+                        bool personAlreadyOut = false;
+                        foreach (Person p in troop.Candidates)
+                        {
+                            if (p.LocationTroop != null)
+                            {
+                                personAlreadyOut = true;
+                                break;
+                            }
+                        }
+                        if (personAlreadyOut) continue;
+                        if (!architecture.Militaries.Contains(troop.Army)) continue;
+
+                        Point? nullable = architecture.GetCampaignPosition(troop, orientations, troop.Army.Scales > 0);
+                        if (!nullable.HasValue) continue;
+
+                        var leader = troop.Candidates[0];
+                        leader.Selected = true;
+                        var candidates = architecture.SelectSubOfficersToTroop(troop);
+                        Troop troop2 = architecture.CreateTroop(candidates, leader, troop.Army, -1, nullable.Value);
+                        architecture.AllocateAIEngineerFund(troop2, offensive: false);
+                        foreach (var person in candidates)
+                        {
+                            person.Selected = false;
+                        }
+                        troop2.WillArchitecture = this;
+                        if (this.DefensiveLegion == null)
+                        {
+                            this.CreateDefensiveLegion();
+                        }
+                        this.DefensiveLegion.AddTroop(troop2);
+                        this.TotalFriendlyForce += troop2.FightingForce;
+                    }
+                }
+
+                foreach (Troop t in allTempSupportTroops)
+                {
+                    t.Destroy(true, false);
                 }
             }
         }

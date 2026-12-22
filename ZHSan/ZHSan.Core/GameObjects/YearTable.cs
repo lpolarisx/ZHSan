@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.Serialization;
+using System.Text.RegularExpressions;
 using Platforms;
 using Tools;
 using GameManager;
@@ -95,6 +96,31 @@ namespace GameObjects
                 }
             }
             return result;
+        }
+
+        private static readonly Regex DeathAgeClauseRegex =
+            new(@"[，,]\s*(?:终年|終年|享年|年)\s*-?\d+\s*[岁歲]", RegexOptions.Compiled);
+
+        /// <summary>
+        /// 与 Person.DisplayedAge / 人物履历时间轴保持一致：仅在开启“年龄有效”且武将非不老不死时显示真实年龄
+        /// </summary>
+        public static bool ShouldShowAge(Person p)
+        {
+            return p != null && !p.Immortal && Session.GlobalVariables.PersonNaturalDeath == true;
+        }
+
+        /// <summary>
+        /// 去除死讯文本中附带的“，终年/享年/年XX岁”子句（用于年龄无效或不老不死武将，同时兼容旧存档展示）
+        /// </summary>
+        public static string StripDeathAgeClause(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            return DeathAgeClauseRegex.Replace(text, string.Empty);
+        }
+
+        private static string StripDeathAgeIfHidden(string text, Person p)
+        {
+            return ShouldShowAge(p) ? text : StripDeathAgeClause(text);
         }
 
         private string FormatTemplate(string key, string fallback, params object[] args)
@@ -215,9 +241,9 @@ namespace GameObjects
         public void addKingDeathEntry(GameDate date, Person p, Faction oldFaction)
         {
             this.addTableEntry(date, composeFactionList(oldFaction),
-                String.Format(yearTableStrings["kingDeath"], oldFaction.Name, p.Name, p.Age), true);
+                StripDeathAgeIfHidden(String.Format(yearTableStrings["kingDeath"], oldFaction.Name, p.Name, p.Age), p), true);
             this.addPersonInGameBiography(oldFaction.Leader, date,
-                String.Format(yearTableStrings["kingDeath_p"], oldFaction.Name, p.Name, p.Age));
+                StripDeathAgeIfHidden(String.Format(yearTableStrings["kingDeath_p"], oldFaction.Name, p.Name, p.Age), p));
         }
 
         public void addChangeKingEntry(GameDate date, Person p, Faction oldFaction, Person oldLeader)
@@ -287,20 +313,20 @@ namespace GameObjects
             if (executed.BelongedFaction != null && oldFaction != null)
             {
                 this.addTableEntry(date, composeFactionList(executor.BelongedFaction, oldFaction),
-                    String.Format(yearTableStrings["execute"], executor.Name, oldFaction.Name, executed.Name, executed.Age), true);
+                    StripDeathAgeIfHidden(String.Format(yearTableStrings["execute"], executor.Name, oldFaction.Name, executed.Name, executed.Age), executed), true);
                 this.addPersonInGameBiography(executor, date,
                     String.Format(yearTableStrings["execute_p"], executor.Name, oldFaction.Name, executed.Name, executed.Age));
                 this.addPersonInGameBiography(executed, date,
-                    String.Format(yearTableStrings["execute_q"], executor.Name, oldFaction.Name, executed.Name, executed.Age));
+                    StripDeathAgeIfHidden(String.Format(yearTableStrings["execute_q"], executor.Name, oldFaction.Name, executed.Name, executed.Age), executed));
             }
             else
             {
                 this.addTableEntry(date, composeFactionList(executor.BelongedFaction),
-                    String.Format(yearTableStrings["executeNoFaction"], executor.Name, executed.Name, executed.Age), true);
+                    StripDeathAgeIfHidden(String.Format(yearTableStrings["executeNoFaction"], executor.Name, executed.Name, executed.Age), executed), true);
                 this.addPersonInGameBiography(executor, date,
                     String.Format(yearTableStrings["executeNoFaction_p"], executor.Name, executed.Name, executed.Age));
                 this.addPersonInGameBiography(executed, date,
-                    String.Format(yearTableStrings["executeNoFaction_q"], executor.Name, executed.Name, executed.Age));
+                    StripDeathAgeIfHidden(String.Format(yearTableStrings["executeNoFaction_q"], executor.Name, executed.Name, executed.Age), executed));
             }
         }
 
@@ -310,11 +336,11 @@ namespace GameObjects
             string killerFactionName = killer.BelongedFaction == null ? "" : killer.BelongedFaction.Name;
             string locName = killed.BelongedArchitecture?.Name ?? "";
             this.addTableEntry(date, composeFactionList(killer.BelongedFaction, killed.BelongedFaction),
-                FormatTemplate("assassinate", "{0}军的{1}在{2}被{3}军的{4}暗杀了，终年{5}岁。", killedFactionName, killed.Name, locName, killerFactionName, killer.Name, killed.Age), true);
+                StripDeathAgeIfHidden(FormatTemplate("assassinate", "{0}军的{1}在{2}被{3}军的{4}暗杀了，终年{5}岁。", killedFactionName, killed.Name, locName, killerFactionName, killer.Name, killed.Age), killed), true);
             this.addPersonInGameBiography(killer, date,
                 FormatTemplate("assassinate_p", "于{2}暗杀{0}{1}。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
             this.addPersonInGameBiography(killed, date,
-                FormatTemplate("assassinate_q", "于{2}遭{4}刺杀身亡，年{5}岁。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
+                StripDeathAgeIfHidden(FormatTemplate("assassinate_q", "于{2}遭{4}刺杀身亡，年{5}岁。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age), killed));
         }
 
         public void addReverseAssassinateEntry(GameDate date, Person killer, Person killed)
@@ -323,11 +349,11 @@ namespace GameObjects
             string killerFactionName = killer.BelongedFaction?.Name ?? "";
             string locName = killed.BelongedArchitecture?.Name ?? "";
             this.addTableEntry(date, composeFactionList(killer.BelongedFaction, killed.BelongedFaction),
-                FormatTemplate("reverse_assassinate", "{0}军的{1}在{2}对{3}军的{4}的暗杀行动失败了，而且反被杀害了，终年{5}岁。", killedFactionName, killed.Name, locName, killerFactionName, killer.Name, killed.Age), true);
+                StripDeathAgeIfHidden(FormatTemplate("reverse_assassinate", "{0}军的{1}在{2}对{3}军的{4}的暗杀行动失败了，而且反被杀害了，终年{5}岁。", killedFactionName, killed.Name, locName, killerFactionName, killer.Name, killer.Age), killer), true);
             this.addPersonInGameBiography(killer, date,
-                FormatTemplate("reverse_assassinate_p", "于{2}行刺{3}{4}失手，反遭格杀，年{5}岁。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
+                StripDeathAgeIfHidden(FormatTemplate("reverse_assassinate_p", "于{2}行刺{3}{4}失手，反遭格杀，年{5}岁。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killer.Age), killer));
             this.addPersonInGameBiography(killed, date,
-                FormatTemplate("reverse_assassinate_q", "于{2}识破{0}{1}行刺，反杀之。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
+                FormatTemplate("reverse_assassinate_q", "于{2}识破{0}{1}行刺，反杀之。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, locName, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killer.Age));
         }
 
         public void addChildrenBornEntry(GameDate date, Person factionLeader, Person feizi, Person born)
@@ -428,11 +454,11 @@ namespace GameObjects
                 location = p.BelongedTroop.Name;
             }
             this.addTableEntry(date, composeFactionList(p.BelongedFaction),
-                FormatTemplate("personDeath", "{0}在{1}离开了人世，终年{2}岁。", p.Name, location, p.Age), true);
+                StripDeathAgeIfHidden(FormatTemplate("personDeath", "{0}在{1}离开了人世，终年{2}岁。", p.Name, location, p.Age), p), true);
             string bio = string.IsNullOrEmpty(location)
                 ? FormatTemplate("personDeathNoLoc_p", "辞世，享年{2}岁。", p.Name, location, p.Age)
                 : FormatTemplate("personDeath_p", "于{1}辞世，享年{2}岁。", p.Name, location, p.Age);
-            this.addPersonInGameBiography(p, date, bio);
+            this.addPersonInGameBiography(p, date, StripDeathAgeIfHidden(bio, p));
         }
 
         public void addKilledInBattleEntry(GameDate date, Person killer, Person killed)
@@ -440,11 +466,11 @@ namespace GameObjects
             String killerFaction = killer.BelongedFaction == null ? "" : killer.BelongedFaction.Name;
             String killedFaction = killed.BelongedFaction == null ? "" : killed.BelongedFaction.Name;
             this.addTableEntry(date, composeFactionList(killer.BelongedFaction, killed.BelongedFaction),
-                FormatTemplate("personKilledInBattle", "{0}军的{1}被{2}军的{3}突击，战死了。", killedFaction, killed.Name, killerFaction, killer.Name, killed.Age), true);
+                StripDeathAgeIfHidden(FormatTemplate("personKilledInBattle", "{0}军的{1}被{2}军的{3}突击，战死了。", killedFaction, killed.Name, killerFaction, killer.Name, killed.Age), killed), true);
             this.addPersonInGameBiography(killer, date,
                 FormatTemplate("personKilledInBattle_p", "阵前突击{0}{1}，斩之于沙场。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
             this.addPersonInGameBiography(killed, date,
-                FormatTemplate("personKilledInBattle_q", "遭{2}{3}突击阵亡，年{4}岁。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age));
+                StripDeathAgeIfHidden(FormatTemplate("personKilledInBattle_q", "遭{2}{3}突击阵亡，年{4}岁。", FormatFactionPrefix(killed.BelongedFaction), killed.Name, FormatFactionPrefix(killer.BelongedFaction), killer.Name, killed.Age), killed));
         }
 
         public void addDefeatedManyTroopsEntry(GameDate date, Person p, int count)
@@ -667,12 +693,12 @@ namespace GameObjects
         {
             return loserState switch
             {
-                "被打下马" or "被打下馬" => ("将其斩落马下", "落马而退"),
-                "被击杀" or "被擊殺" => ("斩之于阵前", "力竭阵亡"),
+                "被打下马" or "被打下馬" => ("将其击落马下", "落马而退"),
+                "被击杀" or "被擊殺" => ("将其斩杀", "力竭阵亡"),
                 "被俘虏" or "被俘虜" => ("将其生擒", "力屈被俘"),
-                "逃跑" => ("逐走之", "败走"),
-                "被救回" => ("敌援救走之", "赖援将救回"),
-                "被说服" => ("说降之", "遂降"),
+                "逃跑" => ("迫其败走", "不敌败走"),
+                "被救回" => ("敌援将其救走", "幸得援将救回"),
+                "被说服" => ("将其说降", "遂即归降"),
                 _ => ("对方" + loserState, loserState)
             };
         }
@@ -697,7 +723,7 @@ namespace GameObjects
         public void addChallengeDrawKilledEntry(GameDate date, Person p, Person killed)
         {
             if (p == null || killed == null || p.Identity() == 0 || killed.Identity() == 0) return;
-            this.addPersonInGameBiography(p, date, FormatTemplate("challengeDrawKilled_p", "与{1}阵前恶战，力斩之。", p.Name, killed.Name));
+            this.addPersonInGameBiography(p, date, FormatTemplate("challengeDrawKilled_p", "与{1}阵前恶战，将其斩杀。", p.Name, killed.Name));
             this.addPersonInGameBiography(killed, date, FormatTemplate("challengeDrawKilled_q", "与{0}阵前恶战，力竭阵亡。", p.Name, killed.Name));
         }
 

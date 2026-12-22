@@ -88,7 +88,7 @@ challengeWin_p 阵前单挑胜{1}，{2}。
 challengeLose_p 阵前单挑败于{0}，{2}。
 challengeDraw_p 与{1}阵前单挑，难分胜负。
 challengeDraw_q 与{0}阵前单挑，难分胜负。
-challengeDrawKilled_p 与{1}阵前恶战，力斩之。
+challengeDrawKilled_p 与{1}阵前恶战，将其斩杀。
 challengeDrawKilled_q 与{0}阵前恶战，力竭阵亡。
 challengeDrawBothKilled_p 与{1}阵前死斗，同归于尽。
 challengeDrawBothKilled_q 与{0}阵前死斗，同归于尽。

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Tools;
 
 namespace GamePanels
 {
@@ -189,6 +190,11 @@ namespace GamePanels
 
         public string ViewText = "";
 
+        /// <summary>
+        /// 可选离散文本档位列表（非空时隐藏进度条与数字，改为居中显示对应档位文案，且点击文本框可循环切换）
+        /// </summary>
+        public string[] OptionLabels { get; set; }
+
         public Color NumColor = Color.White;
 
         public bool IsModeS = false;
@@ -268,10 +274,18 @@ namespace GamePanels
                 }
                 if (IsInTexture(poX, poY, leftTexture.Position + new Vector2(leftTexture.Width + (IsModeS ? 2 : 10), 0f) + (basePosition == null ? Vector2.Zero : (Vector2)basePosition), groundTextureWidth + Widthchange, groundTextureHeight + Heightchange))
                 {
-                    int width = Convert.ToInt32(poX - Convert.ToInt32(leftTexture.Position.X) - leftTexture.Width - 1 - (basePosition == null ? 0 : (int)((Vector2)basePosition).X));
-                    float value = ((width * MaxNumber / (groundTextureWidth + Widthchange)) / Unit) * Unit;
-                    if (value < AllowNumber && value < MaxNumber) NowNumber = value;
-                    else NowNumber = AllowNumber <= MaxNumber ? AllowNumber : MaxNumber;
+                    if (OptionLabels != null && OptionLabels.Length > 0)
+                    {
+                        int curIdx = (int)Math.Round(NowNumber ?? 0f);
+                        NowNumber = (curIdx + 1) % OptionLabels.Length;
+                    }
+                    else
+                    {
+                        int width = Convert.ToInt32(poX - Convert.ToInt32(leftTexture.Position.X) - leftTexture.Width - 1 - (basePosition == null ? 0 : (int)((Vector2)basePosition).X));
+                        float value = ((width * MaxNumber / (groundTextureWidth + Widthchange)) / Unit) * Unit;
+                        if (value < AllowNumber && value < MaxNumber) NowNumber = value;
+                        else NowNumber = AllowNumber <= MaxNumber ? AllowNumber : MaxNumber;
+                    }
                 }
                 else
                 {
@@ -338,7 +352,8 @@ namespace GamePanels
 
             //CacheManager.Draw(IsModeS ? @"Content\Textures\Resources\Start\NumberSetS-Fill" : @"Content\Textures\Resources\Start\NumberSet-Fill", new Vector2(Convert.ToInt32(pos.X + basePosition.X) + 2, Convert.ToInt32(pos.Y + basePosition.Y) + 3), new Rectangle(0, 0, width, fillTextureHeight + Heightchange - 3), Color.Orange * alpha);
             //数值很小时width - 4为负，负宽度会在滑槽左侧画出一小段镜像的填充
-            if (width > 4)
+            bool isOptionMode = OptionLabels != null && OptionLabels.Length > 0;
+            if (!isOptionMode && width > 4)
             {
                 CacheManager.Draw(IsModeS ? @"Content\Textures\Resources\Start\NumberSetS-Fill" : @"Content\Textures\Resources\Start\NumberSet-Fill", new Rectangle(Convert.ToInt32(pos.X + basePosition.X) + 2, Convert.ToInt32(pos.Y + basePosition.Y), width - 4, fillTextureHeight + Heightchange), null, Color.White * alpha, 0f, Vector2.Zero, SpriteEffects.None, 0f);
             }
@@ -346,7 +361,30 @@ namespace GamePanels
             rightTexture.Draw(new Vector2(basePosition.X + Widthchange, basePosition.Y), Color.White * alpha);
             leftTexture.Draw(basePosition, Color.White * alpha);
 
-            if (DisNumber)
+            if (isOptionMode)
+            {
+                int idx = Math.Clamp((int)Math.Round(NowNumber ?? 0f), 0, OptionLabels.Length - 1);
+                string label = OptionLabels[idx] ?? "";
+                int boxW = Math.Max(1, groundTextureWidth + Widthchange);
+                int boxH = Math.Max(1, groundTextureHeight + Heightchange);
+                float drawScale = Math.Max(0.4f, (float)(leftTexture.Height + Heightchange) / Math.Max(1, leftTexture.Height) * NumberTextScale);
+                var boundsList = CacheManager.CalculateTextBounds(Session.Current.Font, label, Vector2.Zero, drawScale);
+                Vector2 textPos = pos + basePosition + new Vector2(8, 2);
+                if (boundsList != null && boundsList.Count > 0)
+                {
+                    var tb = boundsList[0];
+                    if (tb.Width() > boxW - 10 && tb.Width() > 0)
+                    {
+                        drawScale = drawScale * (boxW - 10) / tb.Width();
+                        tb = CacheManager.CalculateTextBounds(Session.Current.Font, label, Vector2.Zero, drawScale)[0];
+                    }
+                    textPos = pos + basePosition + new Vector2(
+                        (boxW - tb.Width()) / 2f - tb.X,
+                        (boxH - tb.Height()) / 2f - tb.Y);
+                }
+                CacheManager.DrawString(Session.Current.Font, label, textPos, Color.White * alpha, 0f, Vector2.Zero, drawScale, SpriteEffects.None, 0f);
+            }
+            else if (DisNumber)
             {
                 CacheManager.DrawString(Session.Current.Font, MinNumber.ToString(), leftTexture.Position + basePosition + new Vector2(0, 50), NumColor * alpha);
                 CacheManager.DrawString(Session.Current.Font, NowNumber.ToString(), leftTexture.Position + basePosition + new Vector2(64, 50), NumColor * alpha);

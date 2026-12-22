@@ -18,6 +18,16 @@ public class InfluenceKind1120 : InfluenceKind
     public override double AIFacilityValue(Influence influence, Architecture arch)
     {
         var mkId = influence.GetIntParam();
+        if (mkId == 2 && arch?.BelongedFaction != null)
+        {
+            // 牧马场/御马苑建成后全势力解锁平价正规骑兵(ID=2)与重骑配额，尚未开发良马时提高战略建造权重
+            bool hasHorse = FactionDetail.ResourceTradeHelper.FactionHasResource(arch.BelongedFaction, 9);
+            if (!hasHorse)
+            {
+                return 72.0;
+            }
+            return arch.FrontLine ? 24.0 : 18.0;
+        }
         var alreadyAvailable = arch.BelongedFaction != null && arch.BelongedFaction.AvailableMilitaryKinds.ContainsKey(mkId);
         if (alreadyAvailable)
         {

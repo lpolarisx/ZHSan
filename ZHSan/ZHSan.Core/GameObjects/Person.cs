@@ -1957,7 +1957,7 @@ namespace GameObjects
                 }
             }
 
-            this.ToDeath(killer, this.BelongedFaction);
+            this.ToDeath(killer, this.BelongedFaction, recordGenericDeath: false);
         }
 
         public void KilledInBattle(Troop killer)
@@ -1967,7 +1967,7 @@ namespace GameObjects
             KilledInBattle(killer, kill);
         }
 
-        public void ToDeath(Person killerInBattle, Faction oldFaction)
+        public void ToDeath(Person killerInBattle, Faction oldFaction, bool recordGenericDeath = true)
         {
             if (!this.Alive) return;
 
@@ -1977,7 +1977,10 @@ namespace GameObjects
             Troop locationTroop = null;
             GameObjects.Faction belongedFaction = oldFaction;
 
-            Session.Current.Scenario.YearTable.addPersonDeathEntry(Session.Current.Scenario.Date, this);
+            if (recordGenericDeath)
+            {
+                Session.Current.Scenario.YearTable.addPersonDeathEntry(Session.Current.Scenario.Date, this);
+            }
 
             int deathLocation = 0;
             if (this.LocationTroop != null)
@@ -3344,9 +3347,9 @@ namespace GameObjects
                             ExtensionInterface.call("Assassinated", new Object[] { Session.Current.Scenario, this, this.ConvincingPerson });
 
                             Session.Current.Scenario.YearTable.addAssassinateEntry(Session.Current.Scenario.Date, this, this.ConvincingPerson);
-                            // 刺杀已有专门的记录文本，不传 killer，避免再显示“被XX突击，战死了”
+                            // 刺杀已有专门的记录文本，不传 killer 且不再重复追加通用辞世条目
                             this.ConvincingPerson.DeadReason = PersonDeadReason.被杀死;
-                            this.ConvincingPerson.ToDeath(null, this.ConvincingPerson.BelongedFaction);
+                            this.ConvincingPerson.ToDeath(null, this.ConvincingPerson.BelongedFaction, recordGenericDeath: false);
                         }
                         else if (this.ConvincingPerson.InjureRate < 0.009 * this.Strength && 
                             GameObject.GetChance(this.Strength + this.Intelligence - this.ConvincingPerson.Strength - this.ConvincingPerson.Intelligence) && 
@@ -3408,7 +3411,7 @@ namespace GameObjects
 
                                 Session.Current.Scenario.YearTable.addReverseAssassinateEntry(Session.Current.Scenario.Date, this, this.ConvincingPerson);
                                 this.DeadReason = PersonDeadReason.被杀死;
-                                this.ToDeath(null, this.BelongedFaction);
+                                this.ToDeath(null, this.BelongedFaction, recordGenericDeath: false);
 
                                 Session.MainGame.mainGameScreen.PersonAssassinateFailedKilled(this, this.ConvincingPerson, architectureByPosition);
                             }
@@ -5692,7 +5695,7 @@ namespace GameObjects
 
             Session.Current.Scenario.YearTable.addExecuteEntry(Session.Current.Scenario.Date, executor, this, old);
             this.DeadReason = PersonDeadReason.被杀死;
-            this.ToDeath(null, old);
+            this.ToDeath(null, old, recordGenericDeath: false);
         }
         /*
         private void LeaveFaction()
@@ -10783,7 +10786,9 @@ namespace GameObjects
         {
             get
             {
-                return this.Tiredness > this.Braveness * 10 + 30 || this.InjureRate < Math.Max(0.3, 0.8 - this.Braveness * 0.05);
+                // 疲劳超过 30 即按 (210-Tiredness)/180 衰减全属性；上限封顶 80，防止高勇猛名将持续打到疲劳 110+ 能力腰斩仍不休整
+                int tiredThreshold = Math.Min(80, 52 + this.Braveness * 3);
+                return this.Tiredness > tiredThreshold || this.InjureRate < Math.Max(0.3, 0.8 - this.Braveness * 0.05);
             }
         }
 

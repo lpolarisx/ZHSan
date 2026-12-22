@@ -151,11 +151,11 @@ namespace GameObjects.TroopDetail
 
         public static readonly IReadOnlyList<EngineerBlueprint> All = new List<EngineerBlueprint>
         {
-            // 一、攻城器械（需距敌城 <= 4 格）
-            new(30,  EngineerBlueprintCategory.SiegeEngine,        6000,  1, 2, requiredTechniqueId: 33, fallbackTechnology: 200, forbidDesert: false, roleSummary: "近城破防主力，对城防耐久伤害极高，易受火攻，受友军井栏掩护时城防反击 -35%"),
-            new(31,  EngineerBlueprintCategory.SiegeEngine,        10000, 1, 2, requiredTechniqueId: 35, forbidDesert: true,  roleSummary: "远程俯射城内守军（对城内 +50%），并为 2 格内友军冲车减免 35% 城防反击"),
-            new(32,  EngineerBlueprintCategory.SiegeEngine,        18000, 2, 3, requiredTechniqueId: 37, forbidDesert: true,  roleSummary: "架设后 3 格远程砸城破墙，可就地补差价升级为霹雳车"),
-            new(501, EngineerBlueprintCategory.SiegeEngine,        30000, 2, 3, requiredTechniqueId: 37, requiredTechnology: 700, forbidDesert: true, upgradeFromKindId: 32, roleSummary: "4 格顶级重炮，破墙附带火矢与震慑，对敌方器械/野战工事伤害 +40%"),
+            // 一、攻城器械（需距敌城 <= 4 格；均支持研发对应科技或达到高城池技术门槛后解锁）
+            new(30,  EngineerBlueprintCategory.SiegeEngine,        6000,  1, 2, requiredTechniqueId: 33, fallbackTechnology: 200,  forbidDesert: false, roleSummary: "近城破防主力，对城防耐久伤害极高，易受火攻，受友军井栏掩护时城防反击 -35%"),
+            new(31,  EngineerBlueprintCategory.SiegeEngine,        10000, 1, 2, requiredTechniqueId: 35, fallbackTechnology: 550,  forbidDesert: true,  roleSummary: "远程俯射城内守军（对城内 +50%），并为 2 格内友军冲车减免 35% 城防反击"),
+            new(32,  EngineerBlueprintCategory.SiegeEngine,        18000, 2, 3, requiredTechniqueId: 37, fallbackTechnology: 850,  forbidDesert: true,  roleSummary: "架设后 3 格远程砸城破墙，可就地补差价升级为霹雳车"),
+            new(501, EngineerBlueprintCategory.SiegeEngine,        30000, 2, 3, requiredTechniqueId: 37, fallbackTechnology: 1200, requiredTechnology: 700, forbidDesert: true, upgradeFromKindId: 32, roleSummary: "4 格顶级重炮，破墙附带火矢与震慑，对敌方器械/野战工事伤害 +40%"),
 
             // 二、野战工事（野外陆地）
             new(614, EngineerBlueprintCategory.FieldFortification, 1000,  0, 1, roleSummary: "廉价前哨瞭望，扩大周边侦查视野"),
@@ -303,8 +303,8 @@ namespace GameObjects.TroopDetail
                 CliffRate = 0.75f,
                 FireDamageRate = 1.2f,
                 RecruitLimit = 9999,
-                FoodPer1000Soldiers = 5000,
-                FundPer1000Soldiers = 120,
+                FoodPer1000Soldiers = 4000,
+                FundPer1000Soldiers = 100,
                 RationDays = 25,
                 PointsPerSoldier = 10,
                 MinScale = 100,
@@ -455,7 +455,7 @@ namespace GameObjects.TroopDetail
         /// 2. 按势力/城池当前已解锁的攻城器械或防守工事蓝图（叠加器械坊与木材折扣）计算实际预算；
         /// 3. 扣除留底后若不足以构筑最低门槛蓝图则返回 0，不拿走无法成事的散钱。
         /// </summary>
-        public static int EstimateAIFundAllocation(Architecture arch, Troop troop, bool offensive, int? cityFundOverride = null)
+        public static int EstimateAIFundAllocation(Architecture arch, Troop troop, bool offensive, int? cityFundOverride = null, bool highEnduranceTarget = false)
         {
             if (troop == null || !troop.IsEngineerUnit || troop.Army == null) return 0;
 
@@ -466,7 +466,9 @@ namespace GameObjects.TroopDetail
             if (scenario?.GameCommonData?.AllMilitaryKinds == null) return 0;
 
             int cityFund = cityFundOverride ?? startArch.Fund;
-            int reserve = Math.Max(3000, cityFund / 4);
+            int reserve = (offensive && highEnduranceTarget)
+                ? Math.Max(2000, cityFund / 5)
+                : Math.Max(3000, cityFund / 4);
             int available = Math.Max(0, cityFund - reserve);
             int cap = troop.Army.zijinzuidazhi;
             if (available <= 0 || cap <= 0) return 0;
@@ -568,7 +570,9 @@ namespace GameObjects.TroopDetail
             if (unlockedCosts.Count == 0 || available < minCost) return 0;
 
             int softBudget = offensive
-                ? Math.Min(35000, Math.Max(minCost, available / 2))
+                ? (highEnduranceTarget
+                    ? Math.Min(40000, Math.Max(minCost, available * 2 / 3))
+                    : Math.Min(35000, Math.Max(minCost, available / 2)))
                 : Math.Min(25000, Math.Max(minCost, available / 4));
             int budgetLimit = Math.Min(available, Math.Min(cap, softBudget));
 

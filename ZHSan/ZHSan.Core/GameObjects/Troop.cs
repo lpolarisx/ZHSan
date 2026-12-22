@@ -1314,7 +1314,7 @@ namespace GameObjects
                 var defendArch = this.WillArchitecture ?? this.StartingArchitecture;
                 bool defendInCrisis = defendArch != null && (defendArch.Endurance <= defendArch.EnduranceCeiling * 0.4f || defendArch.Endurance <= 150);
                 bool shouldEarlyRetreat = this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Defensive
-                    ? (this.Army.Scales < 3 && !defendInCrisis)
+                    ? (this.Army.Scales <= 1 || (this.Army.Scales < 3 && !defendInCrisis))
                     : (this.Army.IsFewScaleNeedRetreat && (!targetCityCracking || this.Army.Scales <= 3));
                 if (shouldEarlyRetreat)
                 {
@@ -1369,17 +1369,50 @@ namespace GameObjects
                         return false;
                     }
                 }
-                // retreat if anyone in the team is too tired
-                foreach (Person p in this.Persons)
+                // 武将或编队高疲劳时主动轮换撤回休整，防止持续作战导致疲劳飙到 90~110+、能力腰斩与严重致乱
+                bool capitalDesperateStand = this.BelongedLegion != null
+                    && this.BelongedLegion.Kind == LegionKind.Defensive
+                    && this.WillArchitecture != null
+                    && this.WillArchitecture == this.BelongedFaction?.Capital
+                    && defendInCrisis;
+                if (!targetCityCracking && !capitalDesperateStand && !this.IsTransport)
                 {
-                    if (p.TooTiredToBattle && GameObject.GetChance(20))
+                    int leaderTired = this.Leader?.Tiredness ?? 0;
+                    int armyTired = this.Army?.Tiredness ?? 0;
+                    int maxCoreTired = Math.Max(leaderTired, armyTired);
+                    int fatigueRetreatChance = 0;
+                    if (maxCoreTired >= 95)
+                    {
+                        fatigueRetreatChance = 100;
+                    }
+                    else if (maxCoreTired >= 85)
+                    {
+                        fatigueRetreatChance = 80;
+                    }
+                    else if (maxCoreTired >= 72 || (this.Leader != null && this.Leader.TooTiredToBattle))
+                    {
+                        fatigueRetreatChance = 45;
+                    }
+                    else
+                    {
+                        foreach (Person p in this.Persons)
+                        {
+                            if (p != null && (p.TooTiredToBattle || p.Tiredness >= 80))
+                            {
+                                fatigueRetreatChance = 25;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (fatigueRetreatChance > 0 && GameObject.GetChance(fatigueRetreatChance))
                     {
                         this.AttackTargetKind = TroopAttackTargetKind.NoCounterattackDefault;
                         this.GoBack();
                         return false;
                     }
                 }
-                //retreat if we were outnumbered, in an offensive
+                //retreat if we were outnumbered, in an offensive or doomed cross-city rescue
                 int friendlyFightingForce = 0;
                 int hostileFightingForce = 0;
                 foreach (Point i in this.ViewArea.Area)
@@ -1414,6 +1447,106 @@ namespace GameObjects
                         this.AttackTargetKind = TroopAttackTargetKind.NoCounterattackDefault;
                         this.GoBack();
                         return false;
+                    }
+                }
+                // 跨城援军在途或接敌时若发现敌军压倒性优势（非保卫都城），及时止损撤回出发城，不再硬闯送死
+                if (this.BelongedLegion != null
+                    && this.BelongedLegion.Kind == LegionKind.Defensive
+                    && !this.IsTransport
+                    && this.WillArchitecture != null
+                    && this.WillArchitecture != this.StartingArchitecture
+                    && this.WillArchitecture != this.BelongedFaction?.Capital)
+                {
+                    long defFriendlyForce = 0;
+                    var countedFriendlies = new HashSet<Troop>();
+                    foreach (Troop ft in this.BelongedLegion.Troops)
+                    {
+                        if (ft != null && !ft.Destroyed && countedFriendlies.Add(ft))
+                        {
+                            defFriendlyForce += ft.FightingForce;
+                        }
+                    }
+                    foreach (Troop ft in friendlyTroopList)
+                    {
+                        if (ft != null && !ft.Destroyed && countedFriendlies.Add(ft))
+                        {
+                            defFriendlyForce += ft.FightingForce;
+                        }
+                    }
+                    long effectiveHostileForce = hostileFightingForce;
+                    if (this.WillArchitecture.HasHostileTroopsInView() && this.WillArchitecture.TotalHostileForce > effectiveHostileForce)
+                    {
+                        effectiveHostileForce = this.WillArchitecture.TotalHostileForce;
+                    }
+                    if (effectiveHostileForce > 0
+                        && (effectiveHostileForce > defFriendlyForce * 2.2
+                            || (effectiveHostileForce > defFriendlyForce * 1.75 && this.Army.Scales < 15)))
+                    {
+                        this.AttackTargetKind = TroopAttackTargetKind.NoCounterattackDefault;
+                        this.GoBack();
+                        return false;
+                    }
+                }
+                // 未展开的工兵营严禁脱离主力裸奔或冲在步骑大部队最前面送死；接近敌城后寻找主力身后的安全构筑格等待展开器械
+                if (this.IsEngineerUnit
+                    && !this.IsDeployedEngineer
+                    && this.BelongedLegion != null
+                    && this.WillArchitecture != null
+                    && this.WillArchitecture != this.StartingArchitecture
+                    && this.BelongedLegion.EvaluateEngineerEscortState(this, out bool engHasEscort, out bool engAheadOfVanguard, out Troop engFallbackEscort))
+                {
+                    if (!engHasEscort)
+                    {
+                        if (this.HasHostileTroopInView() || this.DistanceToWillArchitecture <= 8.0)
+                        {
+                            this.AttackTargetKind = TroopAttackTargetKind.NoCounterattackDefault;
+                            this.GoBack();
+                            return false;
+                        }
+                    }
+                    else if (engAheadOfVanguard)
+                    {
+                        this.TargetTroop = null;
+                        this.TargetArchitecture = null;
+                        this.AttackTargetKind = TroopAttackTargetKind.NoCounterattackDefault;
+                        // 若有主力确实落在我们身后，回撤向其靠拢；否则原地待命让前排主力先越过我们推进
+                        if (engFallbackEscort != null)
+                        {
+                            double distToFallback = Session.Current.Scenario.GetDistance(this.Position, engFallbackEscort.Position);
+                            this.RealDestination = (distToFallback >= 2.0 || this.HasHostileTroopInView())
+                                ? engFallbackEscort.Position
+                                : this.Position;
+                        }
+                        else if (this.HasHostileTroopInView() && this.StartingArchitecture != null)
+                        {
+                            this.RealDestination = Session.Current.Scenario.GetClosestPoint(this.StartingArchitecture.ArchitectureArea, this.Position);
+                        }
+                        else
+                        {
+                            this.RealDestination = this.Position;
+                        }
+                        this.stuckPosition = this.Position;
+                        this.stuckedFor = 0;
+                        return true;
+                    }
+                    else if (!this.IsFriendly(this.WillArchitecture.BelongedFaction)
+                        && (this.HasHostileTroopInView() || this.DistanceToWillArchitecture <= EngineerBlueprint.SiegeMaxEnemyArchDistance + 2))
+                    {
+                        // 已有主力挡在前排且临近攻城区域：直接选一个距离敌城 2~4 格、不贴敌脸且受友军掩护的安全格，供后续 EngineerMorphAI 现造器械
+                        Point? safeSiegeTile = this.FindSafeEngineerStagingPosition(this.WillArchitecture);
+                        if (safeSiegeTile.HasValue)
+                        {
+                            this.TargetTroop = null;
+                            this.TargetArchitecture = null;
+                            this.AttackTargetKind = TroopAttackTargetKind.NoCounterattackDefault;
+                            this.RealDestination = safeSiegeTile.Value;
+                            if (safeSiegeTile.Value == this.Position)
+                            {
+                                this.stuckPosition = this.Position;
+                                this.stuckedFor = 0;
+                            }
+                            return true;
+                        }
                     }
                 }
                 if (this.Army.KindID == 29 || (!this.ViewingWillArchitecture && !this.HasHostileTroopInView()))
@@ -1730,7 +1863,7 @@ namespace GameObjects
             }
             CreditPack pack3 = null;
             List<CreditPack> list3 = new List<CreditPack>();
-            if (this.Army.Kind.AirOffence || flag)
+            if (this.Army.Kind.AirOffence || flag || (this.IsEngineerUnit && !this.IsDeployedEngineer))
             {
                 double maxValue = double.MinValue;
                 foreach (CreditPack pack2 in list2)
@@ -5850,8 +5983,60 @@ namespace GameObjects
                 num += this.GetHostileRoutewayCredit(position);
                 num += this.GetTerrainCredit(position);
 
+                // 未展开的工兵营为脆皮支援兵种，严禁主动贴敌近战：避开敌军贴脸与无掩护前排，偏好留在友军主力后方且距目标敌城 2~4 格的安全构筑区
+                if (this.IsEngineerUnit && !this.IsDeployedEngineer)
+                {
+                    bool hostileAdjacent = false;
+                    bool hostileWithin2 = false;
+                    bool friendlyEscortBetween = false;
+                    double posToTarget = (this.WillArchitecture != null && !this.IsFriendly(this.WillArchitecture.BelongedFaction))
+                        ? Session.Current.Scenario.GetDistance(position, this.WillArchitecture.ArchitectureArea)
+                        : double.MaxValue;
+
+                    foreach (Point near in GameArea.GetArea(position, 2, true).Area)
+                    {
+                        if (near == position) continue;
+                        Troop nearTroop = Session.Current.Scenario.GetTroopByPosition(near);
+                        if (nearTroop == null || nearTroop == this || nearTroop.Destroyed) continue;
+                        int cheb = Math.Max(Math.Abs(near.X - position.X), Math.Abs(near.Y - position.Y));
+                        if (!this.IsFriendly(nearTroop.BelongedFaction) && nearTroop.Status != TroopStatus.Ambushing)
+                        {
+                            hostileWithin2 = true;
+                            if (cheb <= 1) hostileAdjacent = true;
+                        }
+                        else if (this.IsFriendlyWithoutTruce(nearTroop.BelongedFaction)
+                            && nearTroop.Army?.Kind != null
+                            && nearTroop.Army.Kind.Type != MilitaryType.SiegeEquipment)
+                        {
+                            double escortToTarget = (this.WillArchitecture != null && !this.IsFriendly(this.WillArchitecture.BelongedFaction))
+                                ? Session.Current.Scenario.GetDistance(near, this.WillArchitecture.ArchitectureArea)
+                                : double.MaxValue;
+                            if (escortToTarget <= posToTarget)
+                            {
+                                friendlyEscortBetween = true;
+                            }
+                        }
+                    }
+
+                    if (hostileAdjacent)
+                    {
+                        num -= 500;
+                    }
+                    else if (hostileWithin2 && !friendlyEscortBetween)
+                    {
+                        num -= 260;
+                    }
+                    if (friendlyEscortBetween)
+                    {
+                        num += 220;
+                    }
+                    if (posToTarget >= 2.0 && posToTarget <= EngineerBlueprint.SiegeMaxEnemyArchDistance)
+                    {
+                        num += 160;
+                    }
+                }
                 // 远程兵种（弓弩/投石等不能近战格斗）站位拉扯：避开被敌近战贴脸，偏好在 2+ 格安全距离且有友军掩护的位置输出
-                if (this.OffenceRadius >= 2 && !this.ContactOffence)
+                else if (this.OffenceRadius >= 2 && !this.ContactOffence)
                 {
                     bool hostileAdjacent = false;
                     bool friendlyScreenNearby = false;
@@ -11249,6 +11434,16 @@ namespace GameObjects
         {
         }
 
+        private static readonly SiegeBalanceConfig DefaultSiegeBalanceConfig = SiegeBalanceConfig.CreateDefault();
+
+        /// <summary>
+        /// 当前生效的攻城破墙节奏配置（读取 CommonData.dat 内 SiegeBalance.json）
+        /// </summary>
+        public static SiegeBalanceConfig SiegeBalanceSettings =>
+            Session.Current?.Scenario?.GameCommonData?.SiegeBalanceConfig
+            ?? CommonData.Current?.SiegeBalanceConfig
+            ?? DefaultSiegeBalanceConfig;
+
         private ArchitectureDamage SendAttackDamage(Architecture architecture)
         {
             this.RecentlyFighting = 3;
@@ -11258,8 +11453,19 @@ namespace GameObjects
             damage.Critical = GameObject.GetChance(this.CriticalStrikeChance - (architecture.ChanceDecrementOfCriticalStrike));
             damage.Position = this.OrientationPosition;
 
-                //int num = (int) (((((this.Offence * 10) * Session.Parameters.ArchitectureDamageRate) * this.ArchitectureDamageRate) * this.StuntArchitectureDamageRate) / ((float) architecture.Domination));
-                int num = (int)(Math.Pow(this.Offence * this.ArchitectureDamageRate * this.StuntArchitectureDamageRate / ((float)architecture.Domination + 10), 0.62) * 1.16 * 10 * Session.Parameters.ArchitectureDamageRate);
+                // 优先读取当前存档保存的破城节奏档位（GlobalVariables.SiegePacePreset），旧存档未设置时回退 CommonData.dat 的默认 ActivePreset
+                string saveSiegePreset = Session.Current?.Scenario?.GlobalVariables?.SiegePacePreset;
+                SiegePacePreset siegePreset = SiegeBalanceSettings.GetPreset(saveSiegePreset);
+                double dominationOffset = Math.Max(1.0, siegePreset.DominationOffset);
+                double offExp = Math.Clamp(siegePreset.OffenceDominationExponent, 0.1, 2.0);
+                double archRateExp = Math.Clamp(siegePreset.ArchitectureDamageRateExponent, 0.1, 2.0);
+                double stuntRateExp = Math.Clamp(siegePreset.StuntDamageRateExponent, 0.1, 2.0);
+                double baseMult = Math.Max(0.1, siegePreset.BaseMultiplier);
+
+                double offDomTerm = Math.Pow(this.Offence / ((double)architecture.Domination + dominationOffset), offExp);
+                double archRateTerm = Math.Pow(Math.Max(0.0, this.ArchitectureDamageRate), archRateExp);
+                double stuntRateTerm = Math.Pow(Math.Max(0.0, this.StuntArchitectureDamageRate), stuntRateExp);
+                int num = (int)(offDomTerm * archRateTerm * stuntRateTerm * baseMult * Session.Parameters.ArchitectureDamageRate);
                 if (!Session.Current.Scenario.IsPlayer(this.BelongedFaction))
                 {
                     num = (int)(num * Session.Parameters.AIArchitectureDamageRate);
@@ -11267,7 +11473,15 @@ namespace GameObjects
                 if (damage.Critical)
                 {
                     this.PreAction = TroopPreAction.CriticalHit;
-                    num = (int)((num * 1.5f) * this.RateOfCriticalArchitectureDamage);
+                    float critBase = Math.Max(1f, siegePreset.CriticalBaseMultiplier);
+                    float critStart = Math.Max(1f, siegePreset.CriticalConvergeStart);
+                    float critSlope = Math.Clamp(siegePreset.CriticalConvergeSlope, 0f, 1f);
+                    float critCap = Math.Max(critStart, siegePreset.CriticalMultiplierCap);
+                    float rawCritMult = critBase * Math.Max(0.5f, this.RateOfCriticalArchitectureDamage);
+                    float effectiveCritMult = rawCritMult <= critStart
+                        ? rawCritMult
+                        : Math.Min(critCap, critStart + (rawCritMult - critStart) * critSlope);
+                    num = (int)(num * effectiveCritMult);
                     if (architecture.Kind.HasDomination)
                     {
                         damage.DominationDown = this.DominationDecrementOfCriticalStrike;
@@ -11278,10 +11492,13 @@ namespace GameObjects
 
                 if (architecture.IsCapital)
                 {
-                    num = (num * 2) / 3;
+                    float capitalMult = Math.Clamp(siegePreset.CapitalDamageMultiplier, 0.1f, 2f);
+                    num = (int)(num * capitalMult);
                 }
 
-                num = (int)(num * (1 - architecture.enduranceDecreaseRateDrop));
+                float maxDrop = Math.Clamp(siegePreset.MaxEnduranceDamageDropRate, 0f, 0.95f);
+                float effectiveEnduranceDrop = Math.Clamp(architecture.enduranceDecreaseRateDrop, 0f, maxDrop);
+                num = (int)(num * (1f - effectiveEnduranceDrop));
 
                 damage.Damage = num;
                 if (damage.Damage <= 0)
@@ -12756,16 +12973,21 @@ namespace GameObjects
                 return;
             }
 
-            // 行军态工兵营：检查是否抵达敌城附近可构筑攻城器械
+            // 行军态工兵营：检查是否抵达敌城附近可构筑攻城器械（先做现场安全检查，避免敌军贴脸时强行进入 45% 防御施工态送死）
             var (nearestEnemy, enemyDist) = EngineerBlueprint.GetNearestHostileArchitecture(this);
             bool isOffensive = this.BelongedLegion == null || this.BelongedLegion.Kind == LegionKind.Offensive;
             if (nearestEnemy != null && enemyDist <= EngineerBlueprint.SiegeMaxEnemyArchDistance
                 && (isOffensive || nearestEnemy == this.TargetArchitecture)
-                && nearestEnemy.Endurance > 120)
+                && nearestEnemy.Endurance > 150
+                && this.IsSafeToStartEngineerConstruction())
             {
-                int[] priority = nearestEnemy.MilitaryCount > 0 || HasNearbyFriendlyRam()
-                    ? new[] { 501, 32, 31, 30 }
-                    : new[] { 501, 32, 30, 31 };
+                // 针对高耐久城墙（耐久≥500）且尚无友军冲车时优先打造破城主力（霹雳车/投石车/冲车），低耐久或已有冲车时补井栏压制守军并护冲车
+                bool highEnduranceWall = nearestEnemy.Endurance >= 500;
+                int[] priority = (highEnduranceWall && !HasNearbyFriendlyRam())
+                    ? new[] { 501, 32, 30, 31 }
+                    : (nearestEnemy.MilitaryCount > 0 || HasNearbyFriendlyRam())
+                        ? new[] { 501, 32, 31, 30 }
+                        : new[] { 501, 32, 30, 31 };
 
                 foreach (int kindId in priority)
                 {
@@ -12778,10 +13000,11 @@ namespace GameObjects
                 }
             }
 
-            // 防守军团工兵营：在城外遇敌逼近时构筑野战工事协防
+            // 防守军团工兵营：在城外遇敌逼近且周边相对安全时构筑野战工事协防
             if (this.BelongedLegion != null && this.BelongedLegion.Kind == LegionKind.Defensive
                 && this.HasHostileTroopInView()
-                && Session.Current.Scenario.GetArchitectureByPosition(this.Position) == null)
+                && Session.Current.Scenario.GetArchitectureByPosition(this.Position) == null
+                && this.IsSafeToStartEngineerConstruction())
             {
                 int[] defPriority = new[] { 624, 622, 620, 602, 600 };
                 foreach (int kindId in defPriority)
@@ -12794,6 +13017,131 @@ namespace GameObjects
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// 为临近敌城的未展开工兵营挑选一处距敌城 2~4 格、不贴敌军脸、且尽量位于友军作战部队身后的安全构筑待命格
+        /// </summary>
+        private Point? FindSafeEngineerStagingPosition(Architecture targetArch)
+        {
+            if (targetArch == null || this.BelongedFaction == null) return null;
+            var scenario = Session.Current?.Scenario;
+            if (scenario == null) return null;
+
+            var searchArea = GameArea.GetArea(this.Position, 4, true);
+            Point? bestTile = null;
+            double bestScore = double.MinValue;
+
+            foreach (Point cand in searchArea.Area)
+            {
+                if (cand != this.Position)
+                {
+                    if (!this.IsMovableOnPosition(cand)) continue;
+                    var occTroop = scenario.GetTroopByPosition(cand);
+                    if (occTroop != null && occTroop != this) continue;
+                    if (this.BelongedLegion != null && this.BelongedLegion.TakenPositions.Contains(cand)) continue;
+                }
+                if (scenario.GetArchitectureByPosition(cand) != null) continue;
+
+                var terrain = scenario.GetTerrainKindByPosition(cand);
+                if (terrain == TerrainKind.Water || terrain == TerrainKind.Ridge) continue;
+
+                double distTarget = scenario.GetDistance(cand, targetArch.ArchitectureArea);
+                // 优先落在距敌城 2~4 格（构筑范围内且远离城防贴脸）；若当前还没走近到 4 格内，允许过渡格（<= 6 格）
+                if (distTarget < 1.5 || distTarget > EngineerBlueprint.SiegeMaxEnemyArchDistance + 2.0) continue;
+
+                bool enemyAdj = false;
+                bool enemyWithin2 = false;
+                bool friendlyEscortAhead = false;
+                int nearbyFriendlies = 0;
+
+                foreach (Point near in GameArea.GetArea(cand, 2, true).Area)
+                {
+                    if (near == cand) continue;
+                    var nt = scenario.GetTroopByPosition(near);
+                    if (nt == null || nt == this || nt.Destroyed) continue;
+                    int cheb = Math.Max(Math.Abs(near.X - cand.X), Math.Abs(near.Y - cand.Y));
+                    if (!this.IsFriendly(nt.BelongedFaction) && nt.Status != TroopStatus.Ambushing)
+                    {
+                        enemyWithin2 = true;
+                        if (cheb <= 1) enemyAdj = true;
+                    }
+                    else if (this.IsFriendlyWithoutTruce(nt.BelongedFaction)
+                        && nt.Army?.Kind != null
+                        && (nt.Army.Kind.Type != MilitaryType.SiegeEquipment || (nt.IsDeployedEngineer && nt.Army.DeployedKindId == 30)))
+                    {
+                        nearbyFriendlies++;
+                        double escortDist = scenario.GetDistance(near, targetArch.ArchitectureArea);
+                        if (escortDist <= distTarget)
+                        {
+                            friendlyEscortAhead = true;
+                        }
+                    }
+                }
+
+                if (enemyAdj) continue;
+
+                double score = 0.0;
+                // 距敌城 2~4 格的理想构筑带（3 格最佳，既可构筑又能兼顾投石/井栏射程）
+                if (distTarget <= EngineerBlueprint.SiegeMaxEnemyArchDistance)
+                {
+                    score += 300.0 - Math.Abs(distTarget - 3.0) * 40.0;
+                }
+                else
+                {
+                    score += 120.0 - (distTarget - EngineerBlueprint.SiegeMaxEnemyArchDistance) * 35.0;
+                }
+
+                if (enemyWithin2) score -= friendlyEscortAhead ? 80.0 : 280.0;
+                if (friendlyEscortAhead) score += 200.0;
+                score += Math.Min(3, nearbyFriendlies) * 45.0;
+                if (terrain == TerrainKind.Desert) score -= 90.0;
+                if (EngineerBlueprint.HasNearbyForest(cand)) score += 35.0;
+                score -= scenario.GetDistance(cand, this.Position) * 18.0;
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestTile = cand;
+                }
+            }
+
+            if (bestTile.HasValue && this.BelongedLegion != null)
+            {
+                this.BelongedLegion.TakenPositions.Add(bestTile.Value);
+            }
+            return bestTile;
+        }
+
+        /// <summary>
+        /// 工兵营施工期间防御仅剩 45% 且受火伤翻倍：敌军已贴脸或 2 格内逼近且无友军作战部队掩护时，禁止原地施工
+        /// </summary>
+        private bool IsSafeToStartEngineerConstruction()
+        {
+            if (this.BelongedFaction == null) return true;
+            bool enemyWithin2 = false;
+            bool friendlyCombatWithin2 = false;
+
+            foreach (Point p in GameArea.GetArea(this.Position, 2, true).Area)
+            {
+                if (p == this.Position) continue;
+                var t = Session.Current.Scenario.GetTroopByPosition(p);
+                if (t == null || t == this || t.Destroyed) continue;
+                int cheb = Math.Max(Math.Abs(p.X - this.Position.X), Math.Abs(p.Y - this.Position.Y));
+                if (!this.IsFriendly(t.BelongedFaction) && t.Status != TroopStatus.Ambushing)
+                {
+                    if (cheb <= 1) return false;
+                    enemyWithin2 = true;
+                }
+                else if (this.IsFriendlyWithoutTruce(t.BelongedFaction)
+                    && t.Army?.Kind != null
+                    && (t.Army.Kind.Type != MilitaryType.SiegeEquipment || (t.IsDeployedEngineer && t.Army.DeployedKindId == 30)))
+                {
+                    friendlyCombatWithin2 = true;
+                }
+            }
+
+            return !enemyWithin2 || friendlyCombatWithin2;
         }
 
         private bool HasNearbyFriendlyRam()

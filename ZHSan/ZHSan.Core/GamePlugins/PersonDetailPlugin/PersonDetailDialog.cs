@@ -59,7 +59,6 @@ namespace PersonDetailPlugin
         // 四个字以上的姓名用小一号的字，头像右边放得下
         private const int LongNameFontSize = 24;
         private const int HeaderTextSpacing = 6;
-        private const int SealWidth = 24;
         // 战力：一张扁卡片，两个数并排
         private const int ForceHeight = 50;
         private const int ForceFontSize = MyraSkin.FontSizeSection;
@@ -150,7 +149,7 @@ namespace PersonDetailPlugin
         private const int LifeMonthWidth = 38;
         private const int LifeMonthGap = 12;
 
-        // 配色沿用MyraSkin，与城池详情一致；性格印章用朱红点缀
+        // 配色沿用MyraSkin，与城池详情一致
         private static readonly Color CardSelectedColor = MyraSkin.ListRowSelectedColor;
         private static readonly Color DividerColor = new Color(58, 76, 86);
         private static readonly Color TextPrimary = MyraSkin.TextPrimary;
@@ -158,7 +157,6 @@ namespace PersonDetailPlugin
         private static readonly Color TextMuted = MyraSkin.TextDisabled;
         private static readonly Color Gold = MyraSkin.TextHighlight;
         private static readonly Color GoldLight = MyraSkin.TextHighlight;
-        private static readonly Color Red = new Color(184, 67, 47);
         private static readonly Color Green = MyraSkin.TextFriendly;
         private static readonly Color Warning = MyraSkin.TextWarning;
         private static readonly Color Hostile = MyraSkin.TextHostile;
@@ -224,7 +222,7 @@ namespace PersonDetailPlugin
             this.person = person;
             this.playVoice = playVoice;
             this.skills = Session.Current.Scenario.GameCommonData.AllSkills.Values.ToList();
-            this.lifeEntries = ParseLifeEntries(person.PersonBiography?.InGame, out this.conqueredEnemyCityCount, out this.conqueredEmptyCityCount);
+            this.lifeEntries = ParseLifeEntries(person.PersonBiography?.InGame, !YearTable.ShouldShowAge(person), out this.conqueredEnemyCityCount, out this.conqueredEmptyCityCount);
 
             Point size = MyraUI.LayoutSize;
             this.dialogWidth = MathHelper.Clamp(size.X - 2 * ScreenMarginX, MinDialogWidth, MaxDialogWidth);
@@ -558,31 +556,6 @@ namespace PersonDetailPlugin
             {
                 Renderable = new DiplomacyDialog.PortraitImage(this.person, PortraitSize.Medium, this.portraitSize - 2, this.portraitSize - 2)
             });
-
-            // 性格印章：右上角一个朱红小角标，字竖排
-            string character = this.person.CharacterString ?? "";
-            if (character.Length > 0)
-            {
-                var seal = new Panel
-                {
-                    Width = SealWidth,
-                    Height = 8 + 16 * character.Length,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Background = new SolidBrush(Red)
-                };
-                Label text = CreateLabel(string.Join("\n", character.ToCharArray()), MyraSkin.FontSizeMicro, TextPrimary);
-                text.HorizontalAlignment = HorizontalAlignment.Center;
-                text.VerticalAlignment = VerticalAlignment.Center;
-                text.TextAlign = FontStashSharp.RichText.TextHorizontalAlignment.Center;
-                seal.Widgets.Add(text);
-                var sealHolder = new Panel
-                {
-                    Padding = new Thickness(0, 6, 6, 0)
-                };
-                sealHolder.Widgets.Add(seal);
-                frame.Widgets.Add(sealHolder);
-            }
             return frame;
         }
 
@@ -1755,7 +1728,7 @@ namespace PersonDetailPlugin
         }
 
         // 解析本局履历：兼容新旧存档文本，自动分类、判定重要度，并折叠同年月完全相同的重复旧条目
-        private static List<LifeEntry> ParseLifeEntries(string inGame, out int enemyCities, out int emptyCities)
+        private static List<LifeEntry> ParseLifeEntries(string inGame, bool hideAge, out int enemyCities, out int emptyCities)
         {
             enemyCities = 0;
             emptyCities = 0;
@@ -1802,6 +1775,12 @@ namespace PersonDetailPlugin
                     emptyCities++;
                 }
 
+                body = NormalizeLegacyChallengeText(body);
+                if (hideAge)
+                {
+                    body = YearTable.StripDeathAgeClause(body);
+                }
+
                 LifeCategory category = ClassifyLifeEntry(body);
                 rawEntries.Add(new LifeEntry(year, month, day, body, category, index++));
             }
@@ -1824,6 +1803,38 @@ namespace PersonDetailPlugin
                 merged.Add(entry);
             }
             return merged;
+        }
+
+        private static string NormalizeLegacyChallengeText(string body)
+        {
+            if (string.IsNullOrEmpty(body)) return body;
+            if (body.StartsWith("阵前单挑胜", StringComparison.Ordinal))
+            {
+                if (body.EndsWith("，逐走之。", StringComparison.Ordinal))
+                    return body[..^5] + "，迫其败走。";
+                if (body.EndsWith("，敌援救走之。", StringComparison.Ordinal))
+                    return body[..^7] + "，敌援将其救走。";
+                if (body.EndsWith("，说降之。", StringComparison.Ordinal))
+                    return body[..^5] + "，将其说降。";
+                if (body.EndsWith("，斩之于阵前。", StringComparison.Ordinal))
+                    return body[..^7] + "，将其斩杀。";
+                if (body.EndsWith("，将其斩落马下。", StringComparison.Ordinal))
+                    return body[..^8] + "，将其击落马下。";
+            }
+            else if (body.StartsWith("阵前单挑败于", StringComparison.Ordinal))
+            {
+                if (body.EndsWith("，败走。", StringComparison.Ordinal))
+                    return body[..^4] + "，不敌败走。";
+                if (body.EndsWith("，赖援将救回。", StringComparison.Ordinal))
+                    return body[..^7] + "，幸得援将救回。";
+                if (body.EndsWith("，遂降。", StringComparison.Ordinal))
+                    return body[..^4] + "，遂即归降。";
+            }
+            else if (body.EndsWith("阵前恶战，力斩之。", StringComparison.Ordinal))
+            {
+                return body[..^9] + "阵前恶战，将其斩杀。";
+            }
+            return body;
         }
 
         private static LifeCategory ClassifyLifeEntry(string text)

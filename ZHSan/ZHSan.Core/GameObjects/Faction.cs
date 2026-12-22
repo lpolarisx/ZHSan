@@ -8851,7 +8851,8 @@ namespace GameObjects
 
         public void AddBasicMilitaryKinds()
         {
-            var basicKindIds = new int[]{ 0, 1, 2, TroopDetail.EngineerBlueprint.EngineerKindId};
+            // 新独立/叛乱势力默认与史实势力一致，给予无良马高价骑兵(ID=3)；开发良马牧马场后自动解锁平价正规骑兵(ID=2)
+            var basicKindIds = new int[]{ 0, 1, 3, TroopDetail.EngineerBlueprint.EngineerKindId};
 
             foreach (var kindId in basicKindIds)
             {

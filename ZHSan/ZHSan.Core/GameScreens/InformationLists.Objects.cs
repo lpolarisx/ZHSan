@@ -294,7 +294,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 CreatePersonNameColumn("姓名"),
                 new InfoColumn<Person>("生卒", 100, x => x.YearBorn + " ～ " + x.YearDead, x => x.YearDead),
-                new InfoColumn<Person>("享年", 50, x => GetLifeSpan(x).ToString(), x => GetLifeSpan(x)),
+                new InfoColumn<Person>("享年", 50, x => YearTable.ShouldShowAge(x) ? GetLifeSpan(x).ToString() : "--", x => YearTable.ShouldShowAge(x) ? GetLifeSpan(x) : -1),
                 new InfoColumn<Person>("死因", 80, x => x.DeadReason.ToString(), x => (int)x.DeadReason)
             };
             columns.AddRange(CreateAbilityColumns());
@@ -522,7 +522,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 new InfoColumn<YearTableEntry>("日期", 130, x => x.Date.ToString(), x => x.Date.Year * 360 + x.Date.PassedDays),
                 new InfoColumn<YearTableEntry>("势力", 150, (x, width) => CreateWrappedLabel(GetYearTableFactions(x), MyraSkin.FontSizeBody, MyraSkin.TextPrimary, width), GetYearTableFactions),
-                new InfoColumn<YearTableEntry>("内容", YearTableContentWidth, (x, width) => CreateWrappedLabel(HighlightEventText(x.Content, MyraSkin.TextPrimary), MyraSkin.FontSizeBody, MyraSkin.TextPrimary, width))
+                new InfoColumn<YearTableEntry>("内容", YearTableContentWidth, (x, width) => CreateWrappedLabel(HighlightEventText(Session.GlobalVariables.PersonNaturalDeath == true ? x.Content : YearTable.StripDeathAgeClause(x.Content), MyraSkin.TextPrimary), MyraSkin.FontSizeBody, MyraSkin.TextPrimary, width))
             };
             // 年表条目没有详情，行不能点开
             InfoListDialog<YearTableEntry>.Show(title, entries, columns, null, null);
