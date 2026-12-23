@@ -39,8 +39,9 @@ namespace GameManager
         private static float fontResolutionFactor = 1f;
         private static FontStashSharp.SpriteFontBase font30;
 
-        // 不随界面缩放生成字形的字体，给画的时候不再放大的地方用（主菜单上的Myra弹窗）
+        // 不随界面缩放生成字形的字体，给画的时候不再放大的地方用（主菜单上的Myra弹窗、致谢和日志）
         private static FontSystem unscaledFont;
+        private static string unscaledFontName;
 
         public static void Init(string name, int size)
         {
@@ -261,10 +262,12 @@ namespace GameManager
         /// </summary>
         public static SpriteFontBase GetUnscaledFont(float size)
         {
-            if (unscaledFont == null)
+            if (unscaledFont == null || unscaledFontName != CacheManager.FontPair.Name)
             {
+                unscaledFont?.Dispose();
                 unscaledFont = new FontSystem();
-                unscaledFont.AddFont(Platform.Current.LoadFile(CacheManager.FontPair.Name));
+                unscaledFontName = CacheManager.FontPair.Name;
+                unscaledFont.AddFont(Platform.Current.LoadFile(unscaledFontName));
             }
 
             return unscaledFont.GetFont(size);

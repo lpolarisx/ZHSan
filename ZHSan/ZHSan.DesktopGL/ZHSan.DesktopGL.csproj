@@ -22,6 +22,9 @@
         <None Update="changelog.txt">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>
+        <None Include="..\ZHSan.Core\Content\LogLines.txt" Link="Content\LogLines.txt">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\ZHSan.Core\ZHSan.Core.csproj" />

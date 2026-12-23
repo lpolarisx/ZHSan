@@ -23,7 +23,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         Config,
         Save,
         Setting,
-        About
+        About,
+        Log
     }
 
     public class MOD
@@ -78,6 +79,26 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         List<CheckBox> btCheckBoxList = null;
         Frame frame_about = null;
+        Frame frame_log = null;
+        Vector2 aboutFrameDrawScale = Vector2.Zero;
+        string aboutFrameLanguage = null;
+        Vector2 logFrameDrawScale = Vector2.Zero;
+        string logFrameLanguage = null;
+
+        const string AboutLinesPath = "Content/AboutLines.txt";
+        const string LogLinesPath = "Content/LogLines.txt";
+        // 致谢/日志面板四周与窗口边缘保持一致的30px间距（顶部黑框本身在图内下移了约28px）
+        const int TextPanelMargin = 30;
+        const int TextPanelDstX = TextPanelMargin;
+        const int TextPanelDstWidth = 1280 - TextPanelMargin * 2;
+        const int TextPanelDstY = 2;
+        const int TextPanelDstHeight = 720 - TextPanelMargin - TextPanelDstY;
+        const int TextFrameX = 80;
+        const int TextFrameY = 78;
+        const int TextFrameWidth = 1105;
+        const int TextFrameHeight = 520;
+        // 与更新说明弹窗（UpdateNotesDialog）保持一致的字号：16 * MenuScale 直接生成屏幕像素字形，清晰且大小适中
+        const float ScrollTextBaseFontSize = 16f;
 
         List<LinkButton> lbSettingList = null;
 
@@ -102,7 +123,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         int pageid1 = 1;
         int page1 = 0;
 
-        ButtonTexture btnDantiao = null;
+        ButtonTexture btnLog = null;
 
         List<Scenario> ScenarioList = new List<Scenario>();
 
@@ -186,8 +207,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         string[] texts = new string[]
         {
         };
-
-        string[] aboutLines = null;
 
         string message = "";
 
@@ -329,7 +348,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 UnCheckTextBoxs();
                 MenuType = MenuType.About;
 
-                aboutLines = Platform.Current.LoadTexts(@"Content\AboutLines.txt");
+                LoadAboutFrame();
             };
             btList.Add(btOne);
 
@@ -1813,33 +1832,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btSettingList.Add(btOne);
 
-            frame_about?.Dispose();
-            frame_about = new Frame(new Vector2(50, 80), new Rectangle(0, 0, 1150, 500), null, 1f, FrameScrollbarType.Vertical);
-            //frame.BackgroundColor = Color.Black;
-            frame_about.FixedBackground = false;
-            frame_about.CanvasRightPadding = 50;
-            //frame.CanvasBottomPadding = 50;
-            frame_about.AddContentContorl(new TextContent(new Vector2(100, 0), String.Join(System.Environment.NewLine, Platform.Current.LoadTexts(@"Content\AboutLines.txt")), frame_about, Color.White, true, 1f, 0f));
+            LoadAboutFrame();
 
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left + 300, SettingRowY(2)))
-            {
-                ID = "ShowChallengeAnimation"
-            };
-            btOne.OnButtonPress += (sender, e) =>
-            {
-                var bt = (ButtonTexture)sender;
-                if (bt.Selected)
-                {
-                    bt.Selected = false;
-                    Setting.Current.GlobalVariables.ShowChallengeAnimation = false;
-                }
-                else
-                {
-                    bt.Selected = true;
-                    Setting.Current.GlobalVariables.ShowChallengeAnimation = true;
-                }
-            };
-            btSettingList.Add(btOne);
+            // 演示单挑选项在设置里隐藏，默认不演示单挑（单挑功能本身保留）
 
             btOne = new ButtonTexture(@"Content\Textures\Resources\Start\CheckBox", "CheckBox", new Vector2(left, SettingRowY(3)))
             {
@@ -2297,9 +2292,9 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             //    tbGamerName.Selected = true;
             //};
             
-            // 游戏鸣谢-就绪按钮
+            // 游戏鸣谢/日志-返回按钮（右侧与滚动条右沿对齐，底部留出与边框一致的呼吸间距）
             btAboutList = new List<ButtonTexture>();
-            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\ReadyButton", "Cancel", new Vector2(800 + 220, 615));
+            btOne = new ButtonTexture(@"Content\Textures\Resources\Start\ReadyButton", "Cancel", new Vector2(1063, 618));
             btOne.OnButtonPress += (sender, e) =>
             {
                 isClosing = true;
@@ -2398,17 +2393,167 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 }
             };
 
-            btnDantiao = new ButtonTexture(@"Content\Textures\Resources\Dantiao\Button", "Button", new Vector2(860 + 260, 650))
+            btnLog = new ButtonTexture(@"Content\Textures\Resources\Dantiao\Button", "Button", new Vector2(860 + 260, 650))
             {
                 //Visible = Platform.PlatFormType == PlatFormType.Win ? false : true
             };
-            btnDantiao.OnButtonPress += (sender, e) =>
+            btnLog.OnButtonPress += (sender, e) =>
             {
+                menuTypeElapsed = 0f;
                 UnCheckTextBoxs();
-                DantiaoSelectDialog.Show(StartDantiao);
+                LoadLogFrame();
+                MenuType = MenuType.Log;
             };
 
             InitSetting();
+        }
+
+        private Frame BuildScrollTextFrame(string filePath, string errLabel, float? preserveScrollRatio = null)
+        {
+            var frame = new Frame(new Vector2(TextFrameX, TextFrameY), new Rectangle(0, 0, TextFrameWidth, TextFrameHeight), null, 1f, FrameScrollbarType.Vertical);
+            frame.FixedBackground = false;
+            frame.UseScreenPixelCanvas = true;
+            frame.CanvasRightPadding = 0;
+            frame.CanvasBottomPadding = 16;
+
+            string text = "";
+            try
+            {
+                if (Platform.Current.FileExists(filePath))
+                {
+                    text = String.Join(System.Environment.NewLine, Platform.Current.LoadTexts(filePath));
+                }
+            }
+            catch (Exception ex)
+            {
+                WebTools.TakeWarnMsg($"读取{errLabel}文本失败:" + filePath, "MainMenuScreen.BuildScrollTextFrame:", ex);
+            }
+
+            float fontSize = ScrollTextBaseFontSize * MyraUI.MenuScale;
+            frame.AddContentContorl(TextContent.CreateUnscaled(Vector2.Zero, text, frame, fontSize, Color.White, autoWrap: true, rightPaddingPx: 16f));
+
+            if (preserveScrollRatio.HasValue)
+            {
+                var vBar = frame.Scrollbars.FirstOrDefault(sb => sb.scrollbarType == ScrollbarType.Vertical);
+                if (vBar != null)
+                {
+                    vBar.Value = preserveScrollRatio.Value;
+                }
+            }
+
+            return frame;
+        }
+
+        private void LoadAboutFrame(float? preserveScrollRatio = null)
+        {
+            frame_about?.Dispose();
+            frame_about = BuildScrollTextFrame(AboutLinesPath, "致谢", preserveScrollRatio);
+            aboutFrameDrawScale = Session.CurrentDrawScale;
+            aboutFrameLanguage = Setting.Current.Language;
+        }
+
+        private void LoadLogFrame(float? preserveScrollRatio = null)
+        {
+            frame_log?.Dispose();
+            frame_log = BuildScrollTextFrame(LogLinesPath, "日志", preserveScrollRatio);
+            logFrameDrawScale = Session.CurrentDrawScale;
+            logFrameLanguage = Setting.Current.Language;
+        }
+
+        private void EnsureScrollTextFrameFresh(bool isLog)
+        {
+            Vector2 currentDrawScale = Session.CurrentDrawScale;
+            string currentLang = Setting.Current.Language;
+
+            if (isLog)
+            {
+                if (frame_log == null || logFrameDrawScale != currentDrawScale || logFrameLanguage != currentLang)
+                {
+                    float? ratio = frame_log?.Scrollbars.FirstOrDefault(sb => sb.scrollbarType == ScrollbarType.Vertical)?.Value;
+                    LoadLogFrame(ratio);
+                }
+            }
+            else
+            {
+                if (frame_about == null || aboutFrameDrawScale != currentDrawScale || aboutFrameLanguage != currentLang)
+                {
+                    float? ratio = frame_about?.Scrollbars.FirstOrDefault(sb => sb.scrollbarType == ScrollbarType.Vertical)?.Value;
+                    LoadAboutFrame(ratio);
+                }
+            }
+        }
+
+        private void DrawTextPanelBackground(float alpha, bool isLog)
+        {
+            Texture2D tex = CacheManager.LoadTextureForDraw(@"Content\Textures\Resources\Start\gratitudemenu-alpha.png", out _);
+            if (tex != null && !tex.IsDisposed)
+            {
+                // 裁掉原图左右不对称的透明边（左1px、右7px），使左右下以及上边框都与窗口保持一致的30px间距
+                int srcFrameLeft = (int)Math.Round(tex.Width * (1f / 1524f));
+                int srcFrameRight = (int)Math.Round(tex.Width * (1517f / 1524f));
+                int srcFrameWidth = srcFrameRight - srcFrameLeft;
+
+                Color drawColor = Color.White * alpha;
+                var spriteBatch = Session.Current.SpriteBatch;
+
+                Rectangle ScaleRect(Rectangle rect)
+                {
+                    if (CacheManager.Scale == Vector2.One)
+                    {
+                        return rect;
+                    }
+                    return new Rectangle(
+                        Convert.ToInt16(rect.X * CacheManager.Scale.X),
+                        Convert.ToInt16(rect.Y * CacheManager.Scale.Y),
+                        Convert.ToInt16(rect.Width * CacheManager.Scale.X),
+                        Convert.ToInt16(rect.Height * CacheManager.Scale.Y));
+                }
+
+                if (!isLog)
+                {
+                    spriteBatch.Draw(
+                        tex,
+                        ScaleRect(new Rectangle(TextPanelDstX, TextPanelDstY, TextPanelDstWidth, TextPanelDstHeight)),
+                        new Rectangle(srcFrameLeft, 0, srcFrameWidth, tex.Height),
+                        drawColor);
+                }
+                else
+                {
+                    // 复用致谢界面的底框，把左上角带“游戏鸣谢”的区域替换成同样式的干净上边框
+                    int srcTitleLeft = (int)Math.Round(tex.Width * (74f / 1524f));
+                    int srcTitleRight = (int)Math.Round(tex.Width * (420f / 1524f));
+                    int srcTitleBottom = (int)Math.Round(tex.Height * (84f / 974f));
+                    int srcCleanLeft = (int)Math.Round(tex.Width * (700f / 1524f));
+                    int srcCleanWidth = srcTitleRight - srcTitleLeft;
+
+                    int dstTitleLeft = TextPanelDstX + (int)Math.Round((float)TextPanelDstWidth * (srcTitleLeft - srcFrameLeft) / srcFrameWidth);
+                    int dstTitleRight = TextPanelDstX + (int)Math.Round((float)TextPanelDstWidth * (srcTitleRight - srcFrameLeft) / srcFrameWidth);
+                    int dstTitleBottom = TextPanelDstY + (int)Math.Round((float)TextPanelDstHeight * srcTitleBottom / tex.Height);
+
+                    spriteBatch.Draw(tex, ScaleRect(new Rectangle(TextPanelDstX, TextPanelDstY, dstTitleLeft - TextPanelDstX, dstTitleBottom - TextPanelDstY)), new Rectangle(srcFrameLeft, 0, srcTitleLeft - srcFrameLeft, srcTitleBottom), drawColor);
+                    spriteBatch.Draw(tex, ScaleRect(new Rectangle(dstTitleLeft, TextPanelDstY, dstTitleRight - dstTitleLeft, dstTitleBottom - TextPanelDstY)), new Rectangle(srcCleanLeft, 0, srcCleanWidth, srcTitleBottom), drawColor);
+                    spriteBatch.Draw(tex, ScaleRect(new Rectangle(dstTitleRight, TextPanelDstY, TextPanelDstX + TextPanelDstWidth - dstTitleRight, dstTitleBottom - TextPanelDstY)), new Rectangle(srcTitleRight, 0, srcFrameRight - srcTitleRight, srcTitleBottom), drawColor);
+                    spriteBatch.Draw(tex, ScaleRect(new Rectangle(TextPanelDstX, dstTitleBottom, TextPanelDstWidth, TextPanelDstY + TextPanelDstHeight - dstTitleBottom)), new Rectangle(srcFrameLeft, srcTitleBottom, srcFrameWidth, tex.Height - srcTitleBottom), drawColor);
+                }
+            }
+
+            if (isLog)
+            {
+                const string title = "游戏日志";
+                const float titleScale = 1.2f;
+                var titleBounds = CacheManager.CalculateTextBounds(Session.Current.Font, title, Vector2.Zero, titleScale)[0];
+                var titlePos = new Vector2(TextPanelDstX + 89f - titleBounds.X, 30f - titleBounds.Height() / 2f - titleBounds.Y);
+                Color outlineColor = Color.Black * alpha;
+                CacheManager.DrawString(Session.Current.Font, title, titlePos + new Vector2(-2, 0), outlineColor, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+                CacheManager.DrawString(Session.Current.Font, title, titlePos + new Vector2(2, 0), outlineColor, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+                CacheManager.DrawString(Session.Current.Font, title, titlePos + new Vector2(0, -2), outlineColor, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+                CacheManager.DrawString(Session.Current.Font, title, titlePos + new Vector2(0, 2), outlineColor, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+                CacheManager.DrawString(Session.Current.Font, title, titlePos + new Vector2(-1, -1), outlineColor, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+                CacheManager.DrawString(Session.Current.Font, title, titlePos + new Vector2(1, -1), outlineColor, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+                CacheManager.DrawString(Session.Current.Font, title, titlePos + new Vector2(-1, 1), outlineColor, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+                CacheManager.DrawString(Session.Current.Font, title, titlePos + new Vector2(1, 1), outlineColor, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+                CacheManager.DrawString(Session.Current.Font, title, titlePos, Color.White * alpha, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+            }
         }
 
         /// <summary>
@@ -3306,9 +3451,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             var btOne = btSettingList.FirstOrDefault(bt => bt.ID == "CommonSound");
             btOne.Selected = Setting.Current.GlobalVariables.PlayNormalSound;
 
-            btOne = btSettingList.FirstOrDefault(bt => bt.ID == "ShowChallengeAnimation");
-            btOne.Selected = Setting.Current.GlobalVariables.ShowChallengeAnimation;
-
             btOne = btSettingList.FirstOrDefault(bt => bt.ID == "BattleSound");
             btOne.Selected = Setting.Current.GlobalVariables.PlayBattleSound;
 
@@ -3436,7 +3578,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             btList.FirstOrDefault(bt => bt.Name == "Exit").Position = new Vector2(940, 600);
 
-            btnDantiao.Position = new Vector2(860 + 260, 650);
+            btnLog.Position = new Vector2(860 + 260, 650);
 
             if (isClosing)
             {
@@ -3468,18 +3610,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 textLevel = Convert.ToInt32(textGameElapsed / 2f);
 
-                //停在主菜单首页时后台预读单挑剧本，点单挑就不用等。弹窗打开后由MainGame每帧更新它
-                if (DantiaoSelectDialog.Current == null)
-                {
-                    DantiaoSelectDialog.Preload();
-                }
-
-                //单挑弹窗打开时主菜单不响应鼠标
+                //弹窗打开时主菜单不响应鼠标
                 if (!MyraUI.IsBlockingInput)
                 {
                     btList.ForEach(bt => bt.Update());
 
-                    btnDantiao.Update();
+                    btnLog.Update();
                 }
             }
             else if (MenuType == MenuType.New)
@@ -4253,7 +4389,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
             else if (MenuType == MenuType.About)
             {
-                frame_about.Update();
+                EnsureScrollTextFrameFresh(isLog: false);
+                frame_about?.Update();
+                btAboutList.ForEach(bt => bt.Update());
+            }
+            else if (MenuType == MenuType.Log)
+            {
+                EnsureScrollTextFrameFresh(isLog: true);
+                frame_log?.Update();
                 btAboutList.ForEach(bt => bt.Update());
             }
 
@@ -4306,18 +4449,18 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     CacheManager.DrawString(Session.Current.Font, text, new Vector2(720 - 65 * i, 230), Color.White, 0f, Vector2.Zero, 1.5f, SpriteEffects.None, 0f);
                 }
 
-                btnDantiao.Draw();
+                btnLog.Draw();
 
-                if (btnDantiao.Visible)
+                if (btnLog.Visible)
                 {
-                    const string label = "单挑";
+                    const string label = "日志";
                     var textBounds = CacheManager.CalculateTextBounds(Session.Current.Font, label, Vector2.Zero, 1f)[0];
-                    float textScale = Math.Min(btnDantiao.Height * 0.5f / textBounds.Height(), btnDantiao.Width * 0.6f / textBounds.Width());
+                    float textScale = Math.Min(btnLog.Height * 0.5f / textBounds.Height(), btnLog.Width * 0.6f / textBounds.Width());
                     textBounds = CacheManager.CalculateTextBounds(Session.Current.Font, label, Vector2.Zero, textScale)[0];
                     // Center the visible glyphs, accounting for the font's bearing and baseline.
-                    var textPosition = btnDantiao.Position + new Vector2(
-                        (btnDantiao.Width - textBounds.Width()) / 2f - textBounds.X,
-                        (btnDantiao.Height - textBounds.Height()) / 2f - textBounds.Y);
+                    var textPosition = btnLog.Position + new Vector2(
+                        (btnLog.Width - textBounds.Width()) / 2f - textBounds.X,
+                        (btnLog.Height - textBounds.Height()) / 2f - textBounds.Y);
                     CacheManager.DrawString(Session.Current.Font, label, textPosition, Color.DarkRed, 0f, Vector2.Zero, textScale, SpriteEffects.None, 1f);
                 }
             }
@@ -4847,8 +4990,6 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 CacheManager.DrawString(Session.Current.Font, "播放一般音效", new Vector2(left, SettingRowY(2) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
-                CacheManager.DrawString(Session.Current.Font, "演示单挑", new Vector2(left + 300, SettingRowY(2) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
-
                 CacheManager.DrawString(Session.Current.Font, "播放战斗音效", new Vector2(left, SettingRowY(3) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
 
                 CacheManager.DrawString(Session.Current.Font, "播放战斗語音", new Vector2(left, SettingRowY(4) + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);
@@ -4882,13 +5023,29 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 CacheManager.DrawAvatar(@"Content\Textures\Resources\Start\bg.png", Vector2.Zero, Color.White * alpha, 1f);
 
-                CacheManager.DrawAvatar(@"Content\Textures\Resources\Start\gratitudemenu-alpha.png", new Rectangle(0, 0, 1280, 720), Color.White * alpha, false, true, TextureShape.None, null);
-
-                //CacheManager.DrawString(Session.Current.Font, String.Join(System.Environment.NewLine, aboutLines), new Vector2(40, 40), Color.White * alpha, 0f, Vector2.Zero, 0.5f, SpriteEffects.None, 0f);
+                DrawTextPanelBackground(alpha, isLog: false);
 
                 btAboutList.ForEach(bt => bt.Draw(null, Color.White * alpha));
 
-                frame_about.Draw();
+                if (frame_about != null)
+                {
+                    frame_about.Aplha = alpha;
+                    frame_about.Draw();
+                }
+            }
+            else if (MenuType == MenuType.Log)
+            {
+                CacheManager.DrawAvatar(@"Content\Textures\Resources\Start\bg.png", Vector2.Zero, Color.White * alpha, 1f);
+
+                DrawTextPanelBackground(alpha, isLog: true);
+
+                btAboutList.ForEach(bt => bt.Draw(null, Color.White * alpha));
+
+                if (frame_log != null)
+                {
+                    frame_log.Aplha = alpha;
+                    frame_log.Draw();
+                }
             }
 
             btPre.Draw(null, Color.White * alpha);

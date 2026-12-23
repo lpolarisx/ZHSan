@@ -206,6 +206,9 @@ namespace GameManager
                 Current.GlobalVariables = Session.globalVariablesBasic.Clone();
             }
 
+            // 设置页已隐藏“演示单挑”，启动时将旧配置中的该项一并置为 false，避免老配置仍触发演示且无法在界面关闭
+            Current.GlobalVariables.ShowChallengeAnimation = false;
+
             if (string.IsNullOrEmpty(Session.Resolution))  // Season.PlatForm == PlatForm.iOS || Season.PlatForm == PlatForm.WinRT || Season.PlatForm == PlatForm.WP)
             {
                 Session.Resolution = Platform.PreferResolution;

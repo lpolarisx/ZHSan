@@ -99,6 +99,10 @@ namespace GamePanels.Scrollbar
         private int canvasLogicalWidth = 1, canvasLogicalHeight = 1;
         private Vector2 canvasScale = Vector2.One;
         /// <summary>
+        /// 为true时画布内容直接按实际屏幕像素坐标绘制，不再乘CurrentDrawScale，适合不随主菜单整体放大的文字内容
+        /// </summary>
+        public bool UseScreenPixelCanvas = false;
+        /// <summary>
         /// 画布的背景图片
         /// </summary>
         public Texture2D BackgroundPic = null;
@@ -254,8 +258,11 @@ namespace GamePanels.Scrollbar
                 RenderTargetBinding[] previousTargets = Platform.GraphicsDevice.GetRenderTargets();
                 Platform.GraphicsDevice.SetRenderTarget(renderTarget2D);//设置Draw到画布上
 
-                // 画布按缩放后的实际像素大小画，内容坐标不变
-                batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, null, null, null, null, Matrix.CreateScale(canvasScale.X, canvasScale.Y, 1));
+                // 画布按缩放后的实际像素大小画；UseScreenPixelCanvas时内容直接按实际像素绘制，不再做矩阵放大
+                Matrix canvasTransform = UseScreenPixelCanvas
+                    ? Matrix.Identity
+                    : Matrix.CreateScale(canvasScale.X, canvasScale.Y, 1);
+                batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, null, null, null, null, canvasTransform);
 
                 if (BackgroundPic == null)
                     Platform.GraphicsDevice.Clear(BackgroundColor);//背景填充颜色
@@ -279,9 +286,15 @@ namespace GamePanels.Scrollbar
                 //画布比可视框架小时只取画布内的部分，超出材质范围取样会把边缘像素拉伸出来
                 Rectangle source = Rectangle.Intersect(VisualFrame, new Rectangle(0, 0, canvasLogicalWidth, canvasLogicalHeight));
                 // 取画布的那一块要换算成画布的实际像素，画回屏幕时再缩回去，屏幕上的缩放矩阵会把它放大回原样
-                Rectangle pixelSource = new Rectangle((int)Math.Round(source.X * canvasScale.X), (int)Math.Round(source.Y * canvasScale.Y),
-                    Math.Min((int)Math.Round(source.Width * canvasScale.X), Canvas.Width), Math.Min((int)Math.Round(source.Height * canvasScale.Y), Canvas.Height));
-                Session.Current.SpriteBatch.Draw(Canvas, Position, pixelSource, color * Aplha, 0f, Vector2.Zero, new Vector2(1f / canvasScale.X, 1f / canvasScale.Y), SpriteEffects.None, Depth);
+                int pixelX = Math.Clamp((int)Math.Round(source.X * canvasScale.X), 0, Math.Max(Canvas.Width - 1, 0));
+                int pixelY = Math.Clamp((int)Math.Round(source.Y * canvasScale.Y), 0, Math.Max(Canvas.Height - 1, 0));
+                int pixelW = Math.Clamp((int)Math.Round(source.Width * canvasScale.X), 0, Canvas.Width - pixelX);
+                int pixelH = Math.Clamp((int)Math.Round(source.Height * canvasScale.Y), 0, Canvas.Height - pixelY);
+                Rectangle pixelSource = new Rectangle(pixelX, pixelY, pixelW, pixelH);
+                Vector2 drawPos = UseScreenPixelCanvas
+                    ? new Vector2((float)Math.Round(Position.X * canvasScale.X) / canvasScale.X, (float)Math.Round(Position.Y * canvasScale.Y) / canvasScale.Y)
+                    : Position;
+                Session.Current.SpriteBatch.Draw(Canvas, drawPos, pixelSource, color * Aplha, 0f, Vector2.Zero, new Vector2(1f / canvasScale.X, 1f / canvasScale.Y), SpriteEffects.None, Depth);
             }
 
             //处理Auto类型的滚动条
@@ -342,6 +355,8 @@ namespace GamePanels.Scrollbar
             canvasLogicalWidth = Math.Max(CanvasWidth.ConvertToIntPlus(), 1);
             canvasLogicalHeight = Math.Max(CanvasHeight.ConvertToIntPlus(), 1);
             canvasScale = Session.CurrentDrawScale;
+            if (canvasScale.X <= 0f) canvasScale.X = 1f;
+            if (canvasScale.Y <= 0f) canvasScale.Y = 1f;
             int width = Math.Max((int)Math.Ceiling(canvasLogicalWidth * canvasScale.X), 1);
             int height = Math.Max((int)Math.Ceiling(canvasLogicalHeight * canvasScale.Y), 1);
             if (renderTarget2D == null || renderTarget2D.IsDisposed || renderTarget2D.Width != width || renderTarget2D.Height != height)

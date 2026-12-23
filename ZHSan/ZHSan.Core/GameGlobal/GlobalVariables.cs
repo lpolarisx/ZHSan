@@ -220,7 +220,7 @@ namespace GameGlobal
         [DataMember]
         public int AutoSaveFrequency = 30;
         [DataMember]
-        public bool ShowChallengeAnimation = true;
+        public bool ShowChallengeAnimation = false;
         [DataMember]
         public bool PersonDieInChallenge = true;
         [DataMember]
