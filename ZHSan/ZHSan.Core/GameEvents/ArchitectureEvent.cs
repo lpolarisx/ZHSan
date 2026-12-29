@@ -81,6 +81,14 @@ public record FacilityCompletedEvent(Architecture architecture, Facility facilit
 public record FacilityCraftedTreasureEvent(Architecture architecture, Facility facility, Treasure treasure);
 
 /// <summary>
+/// 设施因资金不足停用
+/// </summary>
+/// <param name="architecture">建筑</param>
+/// <param name="disabledFacilities">停用的设施列表</param>
+/// <param name="monthlyShortfall">停用设施每月合计所需维持费</param>
+public record FacilityDisabledByUpkeepEvent(Architecture architecture, List<Facility> disabledFacilities, int monthlyShortfall);
+
+/// <summary>
 /// 褒奖
 /// </summary>
 /// <param name="architecture">建筑</param>

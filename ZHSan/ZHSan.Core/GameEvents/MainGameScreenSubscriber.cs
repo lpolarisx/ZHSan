@@ -29,6 +29,7 @@ public class MainGameScreenSubscriber : IDisposable
         Subscribe<DisasterOccurredEvent>(OnDisasterOccurred);
         Subscribe<FacilityCompletedEvent>(OnFacilityCompleted);
         Subscribe<FacilityCraftedTreasureEvent>(OnFacilityCraftedTreasure);
+        Subscribe<FacilityDisabledByUpkeepEvent>(OnFacilityDisabledByUpkeep);
         Subscribe<RewardPersonEvent>(OnRewardPerson);
         Subscribe<HirePersonEvent>(OnHirePerson);
         Subscribe<ArchitectureEvent>(OnApplyArchitectureEvent);
@@ -200,6 +201,11 @@ public class MainGameScreenSubscriber : IDisposable
     private void OnFacilityCraftedTreasure(FacilityCraftedTreasureEvent e)
     {
         screen.ArchitectureFacilityCraftedTreasure(e.architecture, e.facility, e.treasure);
+    }
+
+    private void OnFacilityDisabledByUpkeep(FacilityDisabledByUpkeepEvent e)
+    {
+        screen.ArchitectureFacilitiesDisabledByUpkeep(e.architecture, e.disabledFacilities, e.monthlyShortfall);
     }
 
     private void OnRewardPerson(RewardPersonEvent e)

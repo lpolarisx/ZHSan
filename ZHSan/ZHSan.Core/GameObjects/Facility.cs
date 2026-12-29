@@ -81,11 +81,23 @@ namespace GameObjects
         /// </summary>
         public int Endurance { get; private set; }
 
+        /// <summary>
+        /// 当前是否正常运作（资金不足时可按设施单独停用，免费设施始终为 true）
+        /// </summary>
+        public bool Enabled { get; set; } = true;
+
+        /// <summary>
+        /// 读档/读剧本时是否带有显式 Enabled 字段（用于兼容旧存档继承 Architecture.FacilityEnabled）
+        /// </summary>
+        internal bool HasExplicitEnabledState { get; set; } = true;
+
         public Facility(FacilityConfig config)
         {
             ID = config.Id;
             LevelId = config.LevelId;
             Endurance = config.Endurance;
+            HasExplicitEnabledState = config.Enabled.HasValue;
+            Enabled = config.Enabled ?? true;
         }
 
         public FacilityConfig ToConfig()
@@ -95,6 +107,7 @@ namespace GameObjects
                 Id = ID,
                 LevelId = LevelId,
                 Endurance = Endurance,
+                Enabled = Enabled,
             };
         }
 
@@ -103,6 +116,8 @@ namespace GameObjects
             ID = id;
             Endurance = level.Endurance;
             LevelId = level.Id;
+            Enabled = true;
+            HasExplicitEnabledState = true;
         }
 
         private FacilityKindLevel cachedFacilityLevel;

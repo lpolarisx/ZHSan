@@ -1765,6 +1765,7 @@ namespace GameObjects
         private bool CanAffordNonEconomicFacilityMaintenance(int deltaMaintenance)
         {
             if (deltaMaintenance <= 0) return true;
+            if (HasDisabledFacilities) return false;
 
             int nextMaint = (deltaMaintenance + FacilityMaintenanceCost) * 30;
             if (_architectureKind.HasCommerce)
@@ -2030,10 +2031,15 @@ namespace GameObjects
                             && !IsFundAbundant
                             && FacilityMaintenanceCost * 30 > maxNonEconMaint;
 
-                        if (overAbsoluteIncome || deficitWithBloatedMaint)
+                        bool hasDisabled = HasDisabledFacilities;
+                        if (overAbsoluteIncome || deficitWithBloatedMaint || hasDisabled)
                         {
                             var facilityToRemove = new List<Facility>();
-                            var sortedByAiValue = Facilities.OrderBy(x => x.AiValue(this)).ToList();
+                            // 优先拆除已因缺费停用的低价值非经济设施，避免无谓拖垮财政
+                            var sortedByAiValue = Facilities
+                                .OrderBy(x => IsFacilityEffectivelyEnabled(x) ? 1 : 0)
+                                .ThenBy(x => x.AiValue(this))
+                                .ToList();
                             int currentMaint = FacilityMaintenanceCost * 30;
                             int currentNetFund = ExpectedNetFund;
 
@@ -2044,6 +2050,7 @@ namespace GameObjects
                                     && facility.MaintenanceCost > 0
                                     && facility.rongna == 0)
                                 {
+                                    bool wasDisabled = !IsFacilityEffectivelyEnabled(facility);
                                     facilityToRemove.Add(facility);
                                     int saved = facility.MaintenanceCost * 30;
                                     facilityCost -= saved;
@@ -2052,7 +2059,8 @@ namespace GameObjects
 
                                     bool absoluteOk = facilityCost <= ExpectedFund;
                                     bool deficitOk = !deficitWithBloatedMaint || currentNetFund >= 0 || currentMaint <= maxNonEconMaint;
-                                    if (absoluteOk && deficitOk) break;
+                                    bool disabledOk = !hasDisabled || (currentNetFund >= 0 && !wasDisabled);
+                                    if (absoluteOk && deficitOk && disabledOk) break;
                                 }
                             }
 
@@ -5775,6 +5783,21 @@ namespace GameObjects
 
         public void ApplyInfluences()
         {
+            // 兼容旧存档/旧剧本：未显式记录单设施 Enabled 时，免费设施默认启用，收费设施继承旧城池 FacilityEnabled
+            foreach (Facility facility in Facilities)
+            {
+                if (!facility.HasExplicitEnabledState)
+                {
+                    facility.Enabled = facility.MaintenanceCost <= 0 || this.FacilityEnabled;
+                    facility.HasExplicitEnabledState = true;
+                }
+                else if (facility.MaintenanceCost <= 0)
+                {
+                    facility.Enabled = true;
+                }
+            }
+            SyncFacilityEnabledFlag();
+
             Influence.ApplyInfluenceList(Characteristics.Values, this, Applier.Characteristics, 0);
             ApplyFacilityInfluences(false);
         }
@@ -5785,7 +5808,7 @@ namespace GameObjects
             {
                 if (!skipNoCostFacility || facility.MaintenanceCost > 0)
                 {
-                    if (FacilityEnabled || facility.MaintenanceCost <= 0)
+                    if (IsFacilityEffectivelyEnabled(facility))
                     {
                         Influence.ApplyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
                     }
@@ -5925,9 +5948,9 @@ namespace GameObjects
             {
                 this.BelongedFaction.IncreaseTechniquePoint(this.IncrementOfFactionTechniquePointPerDay);
             }
-            if ((this.Technology > 0) && (this.BelongedFaction != null))
+            if ((this.EffectiveTechnology > 0) && (this.BelongedFaction != null))
             {
-                this.BelongedFaction.IncreaseTechniquePoint(this.Technology / 5);
+                this.BelongedFaction.IncreaseTechniquePoint(this.EffectiveTechnology / 5);
             }
             if ((this.BelongedFaction == null) && ((this.RecentlyAttacked <= 0) && !this.HasHostileTroopsInArchitecture()))
             {
@@ -6259,14 +6282,16 @@ namespace GameObjects
 
             var facilityFactory = new FacilityFactory();
             var facility = facilityFactory.Create(facilityLevel);
+            facility.Enabled = true;
 
             Facilities.Add(facility);
 
             Session.Current.Scenario.Facilities.Add(facility.ID, facility);
-            if (FacilityEnabled || facility.MaintenanceCost <= 0)
+            if (IsFacilityEffectivelyEnabled(facility))
             {
                 Influence.ApplyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
             }
+            SyncFacilityEnabledFlag();
             InvalidateExpectedResourceCaches();
             
             eventManager.Publish(new FacilityCompletedEvent(this, facility));
@@ -6280,17 +6305,26 @@ namespace GameObjects
         {
             if (facility == null || nextLevel == null) return;
 
-            // Purify 内部通过 HashSet.Remove 判重，无条件调用可避免 FacilityEnabled 状态异常时漏清旧影响
+            int oldAgrCeiling = this.AgricultureCeiling;
+            int oldComCeiling = this.CommerceCeiling;
+            int oldTechCeiling = this.TechnologyCeiling;
+            int oldDomCeiling = this.DominationCeiling;
+            int oldMorCeiling = this.MoraleCeiling;
+            int oldEndCeiling = this.EnduranceCeiling;
+
+            // Purify 内部通过 HashSet.Remove 判重，无条件调用可避免状态异常时漏清旧影响
             Influence.PurifyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
 
             facility.UpgradeTo(nextLevel);
+            facility.Enabled = true;
 
-            if (FacilityEnabled || facility.MaintenanceCost <= 0)
+            if (IsFacilityEffectivelyEnabled(facility))
             {
                 Influence.ApplyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
             }
 
-            ClampInternalStatsToCeilings();
+            SyncFacilityEnabledFlag();
+            ClampStatsForCeilingDrop(oldAgrCeiling, oldComCeiling, oldTechCeiling, oldDomCeiling, oldMorCeiling, oldEndCeiling);
             InvalidateExpectedResourceCaches();
 
             eventManager.Publish(new FacilityCompletedEvent(this, facility));
@@ -9803,6 +9837,37 @@ namespace GameObjects
             if (this.Endurance > this.EnduranceCeiling) this.Endurance = this.EnduranceCeiling;
         }
 
+        /// <summary>
+        /// 仅对因拆除/替换设施而实际下降的那部分上限做扣减，避免拆无关建筑时误砍其他停用设施正在缓慢回落的属性
+        /// </summary>
+        private void ClampStatsForCeilingDrop(int oldAgr, int oldCom, int oldTech, int oldDom, int oldMor, int oldEnd)
+        {
+            if (this.AgricultureCeiling < oldAgr && this.Agriculture > this.AgricultureCeiling)
+            {
+                this.Agriculture = Math.Max(this.AgricultureCeiling, this.Agriculture - (oldAgr - this.AgricultureCeiling));
+            }
+            if (this.CommerceCeiling < oldCom && this.Commerce > this.CommerceCeiling)
+            {
+                this.Commerce = Math.Max(this.CommerceCeiling, this.Commerce - (oldCom - this.CommerceCeiling));
+            }
+            if (this.TechnologyCeiling < oldTech && this.Technology > this.TechnologyCeiling)
+            {
+                this.Technology = Math.Max(this.TechnologyCeiling, this.Technology - (oldTech - this.TechnologyCeiling));
+            }
+            if (this.DominationCeiling < oldDom && this.Domination > this.DominationCeiling)
+            {
+                this.Domination = Math.Max(this.DominationCeiling, this.Domination - (oldDom - this.DominationCeiling));
+            }
+            if (this.MoraleCeiling < oldMor && this.Morale > this.MoraleCeiling)
+            {
+                this.Morale = Math.Max(this.MoraleCeiling, this.Morale - (oldMor - this.MoraleCeiling));
+            }
+            if (this.EnduranceCeiling < oldEnd && this.Endurance > this.EnduranceCeiling)
+            {
+                this.Endurance = Math.Max(this.EnduranceCeiling, this.Endurance - (oldEnd - this.EnduranceCeiling));
+            }
+        }
+
         private void InvalidateExpectedResourceCaches()
         {
             ExpectedFoodCache = -1;
@@ -9817,6 +9882,13 @@ namespace GameObjects
         {
             if (facility == null) return;
 
+            int oldAgrCeiling = this.AgricultureCeiling;
+            int oldComCeiling = this.CommerceCeiling;
+            int oldTechCeiling = this.TechnologyCeiling;
+            int oldDomCeiling = this.DominationCeiling;
+            int oldMorCeiling = this.MoraleCeiling;
+            int oldEndCeiling = this.EnduranceCeiling;
+
             // 无条件消除影响（内部通过 HashSet.Remove 判重，不会重复扣减，避免状态不同步时残留影响）
             Influence.PurifyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
 
@@ -9830,7 +9902,8 @@ namespace GameObjects
                 UpgradingFacilityId = -1;
             }
 
-            ClampInternalStatsToCeilings();
+            SyncFacilityEnabledFlag();
+            ClampStatsForCeilingDrop(oldAgrCeiling, oldComCeiling, oldTechCeiling, oldDomCeiling, oldMorCeiling, oldEndCeiling);
             InvalidateExpectedResourceCaches();
 
             ExtensionInterface.call("FacilityDemolished", new Object[] { Session.Current.Scenario, this, facility });
@@ -10023,7 +10096,7 @@ namespace GameObjects
 
         private void DevelopDomination()
         {
-            if (this.Domination != this.DominationCeiling)
+            if (this.Domination < this.DominationCeiling)
             {
                 foreach (var person in GetDomintaionPersons())
                 {
@@ -10063,7 +10136,7 @@ namespace GameObjects
 
         private void DevelopEndurance()
         {
-            if ((this.Endurance != this.EnduranceCeiling) && ((this.Endurance != 0) || !this.HasContactHostileTroop(this.BelongedFaction)))
+            if ((this.Endurance < this.EnduranceCeiling) && ((this.Endurance != 0) || !this.HasContactHostileTroop(this.BelongedFaction)))
             {
                 foreach (var person in GetEndurancePersons())
                 {
@@ -10602,6 +10675,7 @@ namespace GameObjects
                     this.DevelopFund();
                 }
                 this.PayAdminCost();
+                this.PayFacilityMaintenanceMonthly();
                 this.PayGarrisonUpkeep();
                 this.PayCampaignUpkeep();
                 this.PaySalary();
@@ -10612,7 +10686,7 @@ namespace GameObjects
 
         private void DevelopMorale()
         {
-            if (this.Morale != this.MoraleCeiling)
+            if (this.Morale < this.MoraleCeiling)
             {
                 foreach (var person in GetMoralePersons())
                 {
@@ -10911,40 +10985,341 @@ namespace GameObjects
         {
             foreach (var facility in Facilities)
             {
-                if (FacilityEnabled || facility.MaintenanceCost <= 0)
+                if (IsFacilityEffectivelyEnabled(facility))
                 {
                     facility.DoWork(this);
                 }
             }
         }
 
-        private void FacilityMaintenance()
+        /// <summary>
+        /// 单设施维持优先级（数值越小越优先保活）：治所根基 -> 商税盈利 -> 农粮与经济配套 -> 城防/修缮/增筑 -> 常规军政 -> 大型高耗奇观
+        /// </summary>
+        private static int GetFacilityUpkeepTier(Facility facility)
         {
-            int facilityMaintenanceCost = noFundToSustainFacility ? 0 : this.FacilityMaintenanceCost;
-            if (this.Fund >= facilityMaintenanceCost)
+            var level = facility?.KindLevel;
+            if (level == null) return 4;
+            if (facility.KindID == 0 || level.IsBasicOffice || level.AIBuildStage == FacilityBuildStage.Root)
+            {
+                return 0;
+            }
+            if (level.IsProfitable)
+            {
+                return 1;
+            }
+            if (level.IsEconomic || level.IsCoreEconBundle || level.AIBuildStage == FacilityBuildStage.Economy)
+            {
+                return 2;
+            }
+            if (level.IsCityWallFacility || level.IsDurabilityRepairFacility || level.IsPopulationExpansion || level.IsNonMajorAdminExtension)
+            {
+                return 3;
+            }
+            if (level.IsMajorFacility || level.AIBuildStage == FacilityBuildStage.Major)
+            {
+                return 5;
+            }
+            return 4;
+        }
+
+        private bool SetFacilityEnabled(Facility facility, bool enabled)
+        {
+            if (facility == null) return false;
+            if (facility.MaintenanceCost <= 0 || noFundToSustainFacility)
+            {
+                enabled = true;
+            }
+
+            bool changed = facility.Enabled != enabled;
+            facility.Enabled = enabled;
+            facility.HasExplicitEnabledState = true;
+
+            if (changed)
+            {
+                if (enabled)
+                {
+                    Influence.ApplyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
+                }
+                else
+                {
+                    Influence.PurifyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
+                }
+            }
+
+            return changed;
+        }
+
+        private void SyncFacilityEnabledFlag()
+        {
+            this.FacilityEnabled = !HasDisabledFacilities;
+        }
+
+        /// <summary>
+        /// 月度设施维持费结算：发完月税收后按优先级逐座支付，优先保障治所与经济设施，无力负担的高消耗设施单独停用，不再瞬间硬砍已开发属性
+        /// </summary>
+        private void PayFacilityMaintenanceMonthly()
+        {
+            if (Facilities.Count == 0 && GetPrincessDailyMaintenanceCost() <= 0)
             {
                 this.FacilityEnabled = true;
-                this.ApplyFacilityInfluences(true);
-                this.DecreaseFund(facilityMaintenanceCost);
-                this.InvalidateExpectedResourceCaches();
+                return;
             }
-            else
+
+            if (noFundToSustainFacility)
             {
-                this.PurifyFacilityInfluences();
-                this.FacilityEnabled = false;
-                this.ClampInternalStatsToCeilings();
-                this.InvalidateExpectedResourceCaches();
+                bool anyChanged = false;
+                foreach (var facility in Facilities)
+                {
+                    if (SetFacilityEnabled(facility, true))
+                    {
+                        anyChanged = true;
+                    }
+                }
+                SyncFacilityEnabledFlag();
+                if (anyChanged)
+                {
+                    InvalidateExpectedResourceCaches();
+                }
+                return;
+            }
+
+            var paidFacilities = new List<Facility>();
+            bool stateChanged = false;
+            foreach (var facility in Facilities)
+            {
+                if (facility.MaintenanceCost <= 0)
+                {
+                    if (SetFacilityEnabled(facility, true))
+                    {
+                        stateChanged = true;
+                    }
+                }
+                else
+                {
+                    paidFacilities.Add(facility);
+                }
+            }
+
+            paidFacilities.Sort((a, b) =>
+            {
+                int tierCmp = GetFacilityUpkeepTier(a).CompareTo(GetFacilityUpkeepTier(b));
+                if (tierCmp != 0) return tierCmp;
+                int costCmp = a.MaintenanceCost.CompareTo(b.MaintenanceCost);
+                if (costCmp != 0) return costCmp;
+                int enabledCmp = (b.Enabled ? 1 : 0).CompareTo(a.Enabled ? 1 : 0);
+                if (enabledCmp != 0) return enabledCmp;
+                return a.ID.CompareTo(b.ID);
+            });
+
+            int princessMonthlyCost = GetPrincessDailyMaintenanceCost() * 30;
+            bool princessPaid = princessMonthlyCost <= 0;
+            var newlyDisabled = new List<Facility>();
+            var allDisabled = new List<Facility>();
+
+            foreach (var facility in paidFacilities)
+            {
+                int tier = GetFacilityUpkeepTier(facility);
+                if (!princessPaid && tier >= 3)
+                {
+                    int take = Math.Min(this.Fund, princessMonthlyCost);
+                    if (take > 0)
+                    {
+                        this.DecreaseFund(take);
+                    }
+                    princessPaid = true;
+                }
+
+                int monthlyCost = facility.MaintenanceCost * 30;
+                if (this.Fund >= monthlyCost)
+                {
+                    this.DecreaseFund(monthlyCost);
+                    if (SetFacilityEnabled(facility, true))
+                    {
+                        stateChanged = true;
+                    }
+                }
+                else
+                {
+                    bool wasEnabled = facility.Enabled;
+                    if (SetFacilityEnabled(facility, false))
+                    {
+                        stateChanged = true;
+                    }
+                    if (wasEnabled)
+                    {
+                        newlyDisabled.Add(facility);
+                    }
+                    allDisabled.Add(facility);
+                }
+            }
+
+            if (!princessPaid && princessMonthlyCost > 0)
+            {
+                int take = Math.Min(this.Fund, princessMonthlyCost);
+                if (take > 0)
+                {
+                    this.DecreaseFund(take);
+                }
+            }
+
+            SyncFacilityEnabledFlag();
+            if (stateChanged)
+            {
+                InvalidateExpectedResourceCaches();
+            }
+
+            if (allDisabled.Count > 0
+                && BelongedFaction != null
+                && Session.Current.Scenario.IsCurrentPlayer(BelongedFaction)
+                && (newlyDisabled.Count > 0 || !(BelongedSection?.AIDetail?.AutoRun == true)))
+            {
+                int monthlyShortfall = 0;
+                for (int i = 0; i < allDisabled.Count; i++)
+                {
+                    monthlyShortfall += allDisabled[i].MaintenanceCost * 30;
+                }
+                eventManager.Publish(new FacilityDisabledByUpkeepEvent(this, allDisabled, monthlyShortfall));
             }
         }
 
         /// <summary>
-        /// 恢复设施耐久
+        /// 月中补足资金后自动恢复停用设施（要求余额足够覆盖整月维持费以防月末反复闪断，实际按本月剩余天数折算扣费）
+        /// </summary>
+        private void TryRecoverDisabledFacilitiesDaily()
+        {
+            if (BelongedFaction == null || !HasDisabledFacilities) return;
+
+            if (noFundToSustainFacility)
+            {
+                bool any = false;
+                foreach (var facility in Facilities)
+                {
+                    if (SetFacilityEnabled(facility, true))
+                    {
+                        any = true;
+                    }
+                }
+                SyncFacilityEnabledFlag();
+                if (any)
+                {
+                    InvalidateExpectedResourceCaches();
+                }
+                return;
+            }
+
+            var date = Session.Current.Scenario.Date;
+            int dayInTurn = Math.Max(1, Session.Parameters.DayInTurn);
+            // 月末当日紧接着就会走 MonthEvent 整月结算，不重复按余日扣费
+            if (date.Day >= 30 - dayInTurn + 1) return;
+
+            int remainingDays = Math.Clamp(30 - date.Day + 1, dayInTurn, 30);
+            var disabledPaid = new List<Facility>();
+            foreach (var facility in Facilities)
+            {
+                if (!facility.Enabled && facility.MaintenanceCost > 0)
+                {
+                    disabledPaid.Add(facility);
+                }
+            }
+            if (disabledPaid.Count == 0) return;
+
+            disabledPaid.Sort((a, b) =>
+            {
+                int tierCmp = GetFacilityUpkeepTier(a).CompareTo(GetFacilityUpkeepTier(b));
+                if (tierCmp != 0) return tierCmp;
+                int costCmp = a.MaintenanceCost.CompareTo(b.MaintenanceCost);
+                if (costCmp != 0) return costCmp;
+                return a.ID.CompareTo(b.ID);
+            });
+
+            bool recoveredAny = false;
+            foreach (var facility in disabledPaid)
+            {
+                int fullMonthCost = facility.MaintenanceCost * 30;
+                if (this.Fund < fullMonthCost) continue;
+
+                int proRatedCost = facility.MaintenanceCost * remainingDays;
+                this.DecreaseFund(proRatedCost);
+                if (SetFacilityEnabled(facility, true))
+                {
+                    recoveredAny = true;
+                }
+            }
+
+            if (recoveredAny)
+            {
+                SyncFacilityEnabledFlag();
+                InvalidateExpectedResourceCaches();
+            }
+        }
+
+        private static int DecayOverflow(int current, int ceiling, double decayRate)
+        {
+            if (ceiling < 0 || current <= ceiling) return current;
+            int overflow = current - ceiling;
+            int loss = Math.Max(1, (int)Math.Ceiling(overflow * decayRate));
+            return Math.Max(ceiling, current - loss);
+        }
+
+        /// <summary>
+        /// 设施停用导致上限降低时，超出当前上限的内政、城防与人口按日温和回落（约 2%/日，月累计约 45%），避免断钱瞬间清空多年开发成果
+        /// </summary>
+        private void DecayInternalStatOverflows()
+        {
+            int dayInTurn = Math.Max(1, Session.Parameters.DayInTurn);
+            double decayRate = 1.0 - Math.Pow(1.0 - 0.02, dayInTurn);
+            bool economyChanged = false;
+
+            if (_architectureKind.HasAgriculture && this.Agriculture > this.AgricultureCeiling)
+            {
+                this.Agriculture = DecayOverflow(this.Agriculture, this.AgricultureCeiling, decayRate);
+                economyChanged = true;
+            }
+            if (_architectureKind.HasCommerce && this.Commerce > this.CommerceCeiling)
+            {
+                this.Commerce = DecayOverflow(this.Commerce, this.CommerceCeiling, decayRate);
+                economyChanged = true;
+            }
+            if (_architectureKind.HasTechnology && this.Technology > this.TechnologyCeiling)
+            {
+                this.Technology = DecayOverflow(this.Technology, this.TechnologyCeiling, decayRate);
+            }
+            if (_architectureKind.HasDomination && this.Domination > this.DominationCeiling)
+            {
+                this.Domination = DecayOverflow(this.Domination, this.DominationCeiling, decayRate);
+            }
+            if (_architectureKind.HasMorale && this.Morale > this.MoraleCeiling)
+            {
+                this.Morale = DecayOverflow(this.Morale, this.MoraleCeiling, decayRate);
+            }
+            if (_architectureKind.HasEndurance && this.Endurance > this.EnduranceCeiling)
+            {
+                this.Endurance = DecayOverflow(this.Endurance, this.EnduranceCeiling, decayRate);
+            }
+            if (HasDisabledFacilities && _architectureKind.HasPopulation && this.PopulationCeiling > 0 && this.Population > this.PopulationCeiling)
+            {
+                this.Population = DecayOverflow(this.Population, this.PopulationCeiling, decayRate);
+                if (this.MilitaryPopulation > this.Population)
+                {
+                    this.MilitaryPopulation = this.Population;
+                }
+                economyChanged = true;
+            }
+
+            if (economyChanged)
+            {
+                InvalidateExpectedResourceCaches();
+            }
+        }
+
+        /// <summary>
+        /// 恢复设施耐久（按单设施启用状态独立判定）
         /// </summary>
         private void RecoverFacilityEndurance()
         {
-            if (FacilityEnabled)
+            foreach (var facility in Facilities)
             {
-                foreach (var facility in Facilities)
+                if (IsFacilityEffectivelyEnabled(facility))
                 {
                     facility.RecoverEndurance(facilityEnduranceIncrease);
                 }
@@ -12866,9 +13241,10 @@ namespace GameObjects
         private void HandleFacilities()
         {
             this.CheckBuildingFacility();
-            this.FacilityMaintenance();
+            this.TryRecoverDisabledFacilitiesDaily();
             this.RecoverFacilityEndurance();
             this.FacilityDoWork();
+            this.DecayInternalStatOverflows();
         }
 
         public bool HasAnyPerson() => Persons.Count > 0 || GetMovingPersons().Count > 0;
@@ -13365,11 +13741,15 @@ namespace GameObjects
             if (this.AgricultureCeiling == 0) return;
             if (increment > 0 && this.Agriculture >= this.AgricultureCeiling)
             {
-                this.Agriculture = this.AgricultureCeiling;
                 return;
             }
-            float actualIncrement = increment > 0 ? increment * (1-(float)this.Agriculture / this.AgricultureCeiling) : increment;
-            this.Agriculture += (int) Math.Floor(actualIncrement);
+            if (increment <= 0)
+            {
+                this.Agriculture = Math.Max(0, this.Agriculture + increment);
+                return;
+            }
+            float actualIncrement = increment * (1 - (float)this.Agriculture / this.AgricultureCeiling);
+            this.Agriculture += (int)Math.Floor(actualIncrement);
             if (GameObject.Random(1000000) < (actualIncrement - Math.Floor(actualIncrement)) * 1000000)
             {
                 this.Agriculture++;
@@ -13386,10 +13766,14 @@ namespace GameObjects
             if (this.CommerceCeiling == 0) return;
             if (increment > 0 && this.Commerce >= this.CommerceCeiling)
             {
-                this.Commerce = this.CommerceCeiling;
                 return;
             }
-            float actualIncrement = increment > 0 ? increment * (1-(float)this.Commerce / this.CommerceCeiling) : increment;
+            if (increment <= 0)
+            {
+                this.Commerce = Math.Max(0, this.Commerce + increment);
+                return;
+            }
+            float actualIncrement = increment * (1 - (float)this.Commerce / this.CommerceCeiling);
             this.Commerce += (int)Math.Floor(actualIncrement);
             if (GameObject.Random(1000000) < (actualIncrement - Math.Floor(actualIncrement)) * 1000000)
             {
@@ -13408,11 +13792,15 @@ namespace GameObjects
             int old = this.Domination;
             if (increment > 0 && this.Domination >= this.DominationCeiling)
             {
-                this.Domination = this.DominationCeiling;
+                return 0;
+            }
+            if (increment <= 0)
+            {
+                this.Domination = Math.Max(0, this.Domination + increment);
                 return this.Domination - old;
             }
 
-            float actualIncrement = increment > 0 ? increment * (1-(float)this.Domination / this.DominationCeiling) : increment;
+            float actualIncrement = increment * (1 - (float)this.Domination / this.DominationCeiling);
             this.Domination += (int)Math.Floor(actualIncrement);
             if (GameObject.Random(1000000) < (actualIncrement - Math.Floor(actualIncrement)) * 1000000)
             {
@@ -13438,11 +13826,10 @@ namespace GameObjects
             int old = this.Endurance;
             if (this.Endurance >= this.EnduranceCeiling)
             {
-                this.Endurance = this.EnduranceCeiling;
-                return this.Endurance - old;
+                return 0;
             }
 
-            float actualIncrement = increment > 0 ? increment * (1-(float)this.Endurance / this.EnduranceCeiling):increment;
+            float actualIncrement = increment * (1 - (float)this.Endurance / this.EnduranceCeiling);
             this.Endurance += (int)Math.Floor(actualIncrement);
             if (GameObject.Random(1000000) < (actualIncrement - Math.Floor(actualIncrement)) * 1000000)
             {
@@ -13483,9 +13870,15 @@ namespace GameObjects
 
         public void IncreaseMilitaryPopulation(int increment)
         {
-            MilitaryPopulation += increment;
-
-            MilitaryPopulation = Math.Clamp(MilitaryPopulation, 0, PopulationCeiling);
+            if (increment > 0)
+            {
+                if (MilitaryPopulation >= PopulationCeiling) return;
+                MilitaryPopulation = Math.Min(PopulationCeiling, MilitaryPopulation + increment);
+            }
+            else
+            {
+                MilitaryPopulation = Math.Max(0, MilitaryPopulation + increment);
+            }
         }
 
         public void IncreaseMorale(int increment)
@@ -13493,10 +13886,14 @@ namespace GameObjects
             if (this.MoraleCeiling == 0) return;
             if (increment > 0 && this.Morale >= this.MoraleCeiling)
             {
-                this.Morale = this.MoraleCeiling;
                 return;
             }
-            float actualIncrement = increment > 0 ? increment * (1-(float)this.Morale / this.MoraleCeiling) : increment;
+            if (increment <= 0)
+            {
+                this.Morale = Math.Max(0, this.Morale + increment);
+                return;
+            }
+            float actualIncrement = increment * (1 - (float)this.Morale / this.MoraleCeiling);
             this.Morale += (int)Math.Floor(actualIncrement);
             if (GameObject.Random(1000000) < (actualIncrement - Math.Floor(actualIncrement)) * 1000000)
             {
@@ -13512,12 +13909,18 @@ namespace GameObjects
         public int IncreasePopulation(int value)
         {
             if (PopulationCeiling == 0) return 0;
+            if (value > 0 && Population >= PopulationCeiling) return 0;
 
             var oldPopulation = Population;
 
-            Population += value;
-
-            Population = Math.Clamp(Population, 0, PopulationCeiling);
+            if (value > 0)
+            {
+                Population = Math.Min(PopulationCeiling, Population + value);
+            }
+            else
+            {
+                Population = Math.Max(0, Population + value);
+            }
 
             return Population - oldPopulation;
         }
@@ -13527,10 +13930,14 @@ namespace GameObjects
             if (this.TechnologyCeiling == 0) return;
             if (increment > 0 && this.Technology >= this.TechnologyCeiling)
             {
-                this.Technology = this.TechnologyCeiling;
                 return;
             }
-            float actualIncrement = increment > 0 ? increment * (1-(float)this.Technology / this.TechnologyCeiling) : increment;
+            if (increment <= 0)
+            {
+                this.Technology = Math.Max(0, this.Technology + increment);
+                return;
+            }
+            float actualIncrement = increment * (1 - (float)this.Technology / this.TechnologyCeiling);
             this.Technology += (int)Math.Floor(actualIncrement);
             if (GameObject.Random(1000000) < (actualIncrement - Math.Floor(actualIncrement)) * 1000000)
             {
@@ -13764,7 +14171,7 @@ namespace GameObjects
 
         public bool IsFull()
         {
-            return (((((this.Agriculture == this.AgricultureCeiling) && (this.Commerce == this.CommerceCeiling)) && ((this.Technology == this.TechnologyCeiling) && (this.Domination == this.DominationCeiling))) && (this.Morale == this.MoraleCeiling)) && (this.Endurance == this.EnduranceCeiling));
+            return (((((this.Agriculture >= this.AgricultureCeiling) && (this.Commerce >= this.CommerceCeiling)) && ((this.Technology >= this.TechnologyCeiling) && (this.Domination >= this.DominationCeiling))) && (this.Morale >= this.MoraleCeiling)) && (this.Endurance >= this.EnduranceCeiling));
         }
 
         public bool IsGood()
@@ -15469,9 +15876,12 @@ namespace GameObjects
             {
                 if (facility.MaintenanceCost > 0)
                 {
+                    facility.Enabled = false;
+                    facility.HasExplicitEnabledState = true;
                     Influence.PurifyInfluenceList(facility.Influences, this, Applier.Facility, facility.ID);
                 }
             }
+            SyncFacilityEnabledFlag();
         }
 
         private void QuickSortArchitecturesDistance(List<Architecture> architectures, int begin, int end)
@@ -17480,7 +17890,12 @@ namespace GameObjects
                     return ExpectedFoodCache;
                 }
                 // 城池产粮纯由人口、农业开发度、已建设施（如 Lv3 渠田）、实权官与州郡掌控共同决定，不再白送静态定位系数
-                int num = this.Agriculture + ((int)((Math.Pow((double)this.Population, 0.30) * Math.Pow((double)this.Agriculture, 0.68)) * 58.0));
+                // 设施停用期间超出新上限的农业与人口不计入超额产出，防止故意断钱白嫖收益
+                int effectiveAgriculture = this.EffectiveAgriculture;
+                int effectivePop = (HasDisabledFacilities && this.PopulationCeiling > 0)
+                    ? Math.Min(this.Population, this.PopulationCeiling)
+                    : this.Population;
+                int num = effectiveAgriculture + ((int)((Math.Pow((double)effectivePop, 0.30) * Math.Pow((double)effectiveAgriculture, 0.68)) * 58.0));
                 num += this.IncrementOfMonthFood;
                 num += (int)(this.RateIncrementOfMonthFood * num);
                 float officeFoodBonus = this.GetCityOfficeOutputBonus(isFood: true);
@@ -17537,7 +17952,12 @@ namespace GameObjects
                     return ExpectedFundCache;
                 }
                 // 城池资金纯由人口、商业开发度、已建设施（如 Lv3 商行）、实权官与州郡掌控共同决定，不再白送静态定位系数
-                int num = this.Commerce + ((int)((Math.Pow((double)this.Population, 0.42) * Math.Pow((double)this.Commerce, 0.54)) * 0.80));
+                // 设施停用期间超出新上限的商业与人口不计入超额产出，防止故意断钱白嫖收益
+                int effectiveCommerce = this.EffectiveCommerce;
+                int effectivePop = (HasDisabledFacilities && this.PopulationCeiling > 0)
+                    ? Math.Min(this.Population, this.PopulationCeiling)
+                    : this.Population;
+                int num = effectiveCommerce + ((int)((Math.Pow((double)effectivePop, 0.42) * Math.Pow((double)effectiveCommerce, 0.54)) * 0.80));
                 num += this.IncrementOfMonthFund;
                 num += (int)(this.RateIncrementOfMonthFund * num);
                 float officeFundBonus = this.GetCityOfficeOutputBonus(isFood: false);
@@ -17582,12 +18002,95 @@ namespace GameObjects
             }
         }
 
+        public int EffectiveAgriculture => Math.Max(0, Math.Min(this.Agriculture, this.AgricultureCeiling));
+
+        public int EffectiveCommerce => Math.Max(0, Math.Min(this.Commerce, this.CommerceCeiling));
+
+        public int EffectiveTechnology => Math.Max(0, Math.Min(this.Technology, this.TechnologyCeiling));
+
+        public int EffectiveDomination => Math.Max(0, Math.Min(this.Domination, this.DominationCeiling));
+
+        public int EffectiveMorale => Math.Max(0, Math.Min(this.Morale, this.MoraleCeiling));
+
+        public int EffectiveEndurance => Math.Max(0, Math.Min(this.Endurance, this.EnduranceCeiling));
+
         public int FacilityCount => Facilities.Count;
         
         [DataMember]
         public bool FacilityEnabled { get; set; }
 
-        public string FacilityEnabledString => StaticMethods.ToMark(FacilityEnabled);
+        public bool IsFacilityEffectivelyEnabled(Facility facility)
+        {
+            return facility != null && (facility.Enabled || facility.MaintenanceCost <= 0 || noFundToSustainFacility);
+        }
+
+        public int PaidFacilityCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < Facilities.Count; i++)
+                {
+                    if (Facilities[i].MaintenanceCost > 0) count++;
+                }
+                return count;
+            }
+        }
+
+        public int DisabledFacilityCount
+        {
+            get
+            {
+                if (noFundToSustainFacility) return 0;
+                int count = 0;
+                for (int i = 0; i < Facilities.Count; i++)
+                {
+                    if (!Facilities[i].Enabled && Facilities[i].MaintenanceCost > 0) count++;
+                }
+                return count;
+            }
+        }
+
+        public bool HasDisabledFacilities => DisabledFacilityCount > 0;
+
+        public int DisabledFacilityMonthlyCost
+        {
+            get
+            {
+                if (noFundToSustainFacility) return 0;
+                int sum = 0;
+                for (int i = 0; i < Facilities.Count; i++)
+                {
+                    if (!Facilities[i].Enabled && Facilities[i].MaintenanceCost > 0)
+                    {
+                        sum += Facilities[i].MaintenanceCost * 30;
+                    }
+                }
+                return sum;
+            }
+        }
+
+        public string FacilityEnabledString
+        {
+            get
+            {
+                int disabled = DisabledFacilityCount;
+                if (disabled == 0) return StaticMethods.ToMark(true);
+                int paid = PaidFacilityCount;
+                if (disabled < paid) return $"部分({paid - disabled}/{paid})";
+                return StaticMethods.ToMark(false);
+            }
+        }
+
+        private int GetPrincessDailyMaintenanceCost()
+        {
+            var princessCount = Session.Current.Scenario.GetPrincessPersonCount(this);
+            if (princessCount > 0 && (BelongedFaction == null || !BelongedFaction.IsAlien))
+            {
+                return princessCount * Session.Parameters.PrincessMaintainenceCost;
+            }
+            return 0;
+        }
 
         // 设施维持费用
         public int FacilityMaintenanceCost
@@ -17601,11 +18104,7 @@ namespace GameObjects
                 }
 
                 // 添加妃子的维持费用
-                var princessCount = Session.Current.Scenario.GetPrincessPersonCount(this);
-                if (princessCount > 0 && (BelongedFaction == null || !BelongedFaction.IsAlien))
-                {
-                    num += princessCount * Session.Parameters.PrincessMaintainenceCost;
-                }
+                num += GetPrincessDailyMaintenanceCost();
 
                 return num;
             }
@@ -19359,7 +19858,7 @@ namespace GameObjects
 
             foreach (var facility in Facilities)
             {
-                if (!FacilityEnabled && facility.MaintenanceCost > 0)
+                if (!IsFacilityEffectivelyEnabled(facility))
                 {
                     continue;
                 }

@@ -106,6 +106,10 @@ namespace GameObjects
         {
         }
 
+        public virtual void ArchitectureFacilitiesDisabledByUpkeep(Architecture architecture, List<Facility> disabledFacilities, int monthlyShortfall)
+        {
+        }
+
         public virtual void Architecturefashengzainan(Architecture architecture, int  zainanID)
         {
         }

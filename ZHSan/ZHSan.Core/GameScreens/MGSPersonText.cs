@@ -131,6 +131,40 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
         }
 
+        public override void ArchitectureFacilitiesDisabledByUpkeep(Architecture architecture, List<Facility> disabledFacilities, int monthlyShortfall)
+        {
+            if (architecture == null || disabledFacilities == null || disabledFacilities.Count == 0)
+            {
+                return;
+            }
+            if (architecture.BelongedFaction == null || !Session.Current.Scenario.IsCurrentPlayer(architecture.BelongedFaction))
+            {
+                return;
+            }
+
+            string firstName = null;
+            for (int i = 0; i < disabledFacilities.Count; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(disabledFacilities[i]?.Name))
+                {
+                    firstName = disabledFacilities[i].Name;
+                    break;
+                }
+            }
+            if (string.IsNullOrEmpty(firstName))
+            {
+                firstName = "部分设施";
+            }
+            string summary = disabledFacilities.Count > 1
+                ? $"{firstName}等{disabledFacilities.Count}座设施"
+                : firstName;
+
+            string prevDest = architecture.TextDestinationString;
+            architecture.TextDestinationString = summary;
+            this.Plugins.GameRecordPlugin.AddBranch(architecture, "FacilityDisabledByUpkeep", architecture.Position);
+            architecture.TextDestinationString = prevDest;
+        }
+
         public override void Architecturefashengzainan(Architecture architecture, int disasterKindId)
         {
             if (((Session.Current.Scenario.CurrentPlayer != null) && architecture.BelongedFaction!=null  && Session.Current.Scenario.IsCurrentPlayer(architecture.BelongedFaction)) || Session.GlobalVariables.SkyEye)

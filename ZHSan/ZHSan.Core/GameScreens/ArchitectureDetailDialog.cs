@@ -158,27 +158,28 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
             if (this.buildingLevel != null && upgradingId < 0)
             {
-                this.items.Add(new FacilityItem(null, this.buildingLevel, null, this.architecture.BuildingDaysLeft));
+                this.items.Add(new FacilityItem(null, this.buildingLevel, null, this.architecture.BuildingDaysLeft, isDisabled: false));
             }
             foreach (Facility facility in this.architecture.Facilities)
             {
                 if (common.AllFacilityKindLevels.TryGetValue(facility.LevelId, out FacilityKindLevel level))
                 {
+                    bool isDisabled = !this.architecture.IsFacilityEffectivelyEnabled(facility);
                     bool isTarget = this.buildingLevel != null && facility.ID == upgradingId;
                     if (isTarget)
                     {
                         attachedUpgrade = true;
-                        this.items.Insert(0, new FacilityItem(facility, level, this.buildingLevel, this.architecture.BuildingDaysLeft));
+                        this.items.Insert(0, new FacilityItem(facility, level, this.buildingLevel, this.architecture.BuildingDaysLeft, isDisabled));
                     }
                     else
                     {
-                        this.items.Add(new FacilityItem(facility, level, null, 0));
+                        this.items.Add(new FacilityItem(facility, level, null, 0, isDisabled));
                     }
                 }
             }
             if (this.buildingLevel != null && upgradingId >= 0 && !attachedUpgrade)
             {
-                this.items.Insert(0, new FacilityItem(null, this.buildingLevel, null, this.architecture.BuildingDaysLeft));
+                this.items.Insert(0, new FacilityItem(null, this.buildingLevel, null, this.architecture.BuildingDaysLeft, isDisabled: false));
             }
         }
 
@@ -577,6 +578,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             int concubineCount = isAlien ? 0 : a.GetConcubines().Count;
             string facilityLabel = concubineCount > 0 ? $"设施维持（含{concubineCount}妃）" : "设施维持";
             panel.Widgets.Add(CreatePopoverRow(facilityLabel, FormatExpense(facilityCost) + "/月", MyraSkin.TextSecondary, facilityCost > 0 ? MyraSkin.TextWarning : MyraSkin.TextSecondary, width));
+            if (a.HasDisabledFacilities)
+            {
+                panel.Widgets.Add(CreateWrappedLabel($"  当前有 {a.DisabledFacilityCount} 座设施因缺费停用（恢复需 {a.DisabledFacilityMonthlyCost:#,0}/月）。", MyraSkin.FontSizeMicro, MyraSkin.TextHostile, width));
+            }
 
             if (routewayCost > 0)
             {
@@ -1121,6 +1126,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             spaceInfo.Widgets.Add(this.CreateSpaceBar());
             spaceInfo.Widgets.Add(CreatePair("空间", $"{this.architecture.FacilityPositionCount - this.architecture.FacilityPositionLeft} / {this.architecture.FacilityPositionCount}", MyraSkin.FontSizeCaption));
             spaceInfo.Widgets.Add(CreatePair("维持", this.architecture.FacilityMaintenanceCostString, MyraSkin.FontSizeCaption));
+            if (this.architecture.HasDisabledFacilities)
+            {
+                spaceInfo.Widgets.Add(CreateLabel($"停用{this.architecture.DisabledFacilityCount}座", MyraSkin.FontSizeCaption, MyraSkin.TextHostile, HorizontalAlignment.Left));
+            }
             topRow.Widgets.Add(spaceInfo);
             page.Widgets.Add(topRow);
 
@@ -1321,7 +1330,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 CreateSummaryCell("情报维持费", a.InformationCostString, MyraSkin.TextPrimary, cellWidth),
                 CreateSummaryCell("收入缩减率", a.FactionInternalSurplusRatePercentString, MyraSkin.TextPrimary, cellWidth),
                 CreateSummaryCell("超仓粮损", foodDecayText, a.FoodOverflow > 0 ? MyraSkin.TextHostile : MyraSkin.TextPrimary, cellWidth),
-                CreateSummaryCell("设施有效", a.FacilityEnabledString, MyraSkin.TextPrimary, cellWidth)
+                CreateSummaryCell(
+                    "设施状态",
+                    a.DisabledFacilityCount == 0
+                        ? "全部正常"
+                        : (a.DisabledFacilityCount < a.PaidFacilityCount
+                            ? $"部分停用({a.DisabledFacilityCount}座)"
+                            : $"全部停用({a.DisabledFacilityCount}座)"),
+                    a.DisabledFacilityCount == 0
+                        ? MyraSkin.TextFriendly
+                        : (a.DisabledFacilityCount < a.PaidFacilityCount ? MyraSkin.TextWarning : MyraSkin.TextHostile),
+                    cellWidth)
             };
             if (a.BelongedFaction != null && a.BelongedFaction.Capital == a)
             {
@@ -1656,13 +1675,27 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             content.Widgets.Add(CreateFacilityPicture(item, CardPictureWidth, CardPictureHeight));
             content.Widgets.Add(new Label
             {
-                Text = item.IsBuilding ? (item.Level.IsUpgrade ? "升级中" : "建造中") : item.IsUpgrading ? "升级中" : item.DisplayName,
+                Text = item.IsBuilding
+                    ? (item.Level.IsUpgrade ? "升级中" : "建造中")
+                    : item.IsUpgrading
+                        ? "升级中"
+                        : item.IsDisabled
+                            ? $"[停]{item.DisplayName}"
+                            : item.DisplayName,
                 Font = TextManager.GetFont(MyraSkin.FontSizeCaption),
-                TextColor = item.IsUnderConstruction ? MyraSkin.TextWarning : MyraSkin.TextPrimary,
+                TextColor = item.IsUnderConstruction
+                    ? MyraSkin.TextWarning
+                    : item.IsDisabled
+                        ? MyraSkin.TextHostile
+                        : MyraSkin.TextPrimary,
                 HorizontalAlignment = HorizontalAlignment.Center
             });
-            // 底下一条细条：建造/升级中的是工程进度，建好的是耐久
-            Color barColor = item.IsUnderConstruction ? MyraSkin.TextWarning : GetBarColor(item.BarValue, item.BarMax);
+            // 底下一条细条：建造/升级中的是工程进度，停用中显示红色警示，正常建好的是耐久
+            Color barColor = item.IsUnderConstruction
+                ? MyraSkin.TextWarning
+                : item.IsDisabled
+                    ? MyraSkin.TextHostile
+                    : GetBarColor(item.BarValue, item.BarMax);
             content.Widgets.Add(CreateBar(CardPictureWidth, 4, item.BarValue, item.BarMax, barColor));
 
             var card = new Button
@@ -1694,7 +1727,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 if (other.Card != null)
                 {
-                    other.Card.Border = new SolidBrush(other == item ? MyraSkin.TextHighlight : LineColor);
+                    Color borderColor = other == item
+                        ? MyraSkin.TextHighlight
+                        : (other.IsDisabled ? MyraSkin.TextHostile : LineColor);
+                    other.Card.Border = new SolidBrush(borderColor);
                 }
             }
 
@@ -1713,6 +1749,11 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             picture.HorizontalAlignment = HorizontalAlignment.Left;
             this.detailPanel.Widgets.Add(picture);
             this.detailPanel.Widgets.Add(CreateLabel(item.DetailTitle, MyraSkin.FontSizeLead, MyraSkin.TextTitle, HorizontalAlignment.Left));
+
+            if (item.IsDisabled)
+            {
+                this.detailPanel.Widgets.Add(CreateWrappedLabel("✕ 资金不足已停用（效果暂停，补足维持费后自动恢复）", MyraSkin.FontSizeCaption, MyraSkin.TextHostile, textWidth));
+            }
 
             FacilityKindLevel level = item.Level;
             if (item.IsBuilding)
@@ -1773,6 +1814,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             this.detailPanel.Widgets.Add(CreateDetailRow("维持费", level.MaintenanceCost * 30 + "/月"));
             if (!item.IsBuilding)
             {
+                this.detailPanel.Widgets.Add(CreateDetailRow(
+                    "状态",
+                    item.IsDisabled ? "已停用（资金不足）" : "正常运作",
+                    item.IsDisabled ? MyraSkin.TextHostile : MyraSkin.TextFriendly));
                 this.detailPanel.Widgets.Add(CreateDetailRow("耐久", item.Facility.Endurance + " / " + item.Facility.EnduranceCeiling));
             }
             // IsDemolishable名字起反了，数据里为true表示不可拆除，与Architecture.CanRemoveFacility一致
@@ -2487,14 +2532,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             return row;
         }
 
-        private static Widget CreateDetailRow(string title, string value)
+        private static Widget CreateDetailRow(string title, string value, Color? valueColor = null)
         {
             var row = new HorizontalStackPanel
             {
                 Spacing = 8
             };
             row.Widgets.Add(CreateLabel(title, MyraSkin.FontSizeBody, MyraSkin.TextSecondary, HorizontalAlignment.Left));
-            row.Widgets.Add(CreateLabel(value, MyraSkin.FontSizeBody, MyraSkin.TextPrimary, HorizontalAlignment.Left));
+            row.Widgets.Add(CreateLabel(value, MyraSkin.FontSizeBody, valueColor ?? MyraSkin.TextPrimary, HorizontalAlignment.Left));
             return row;
         }
 
@@ -2523,7 +2568,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             Widget bar = CreateBar(barWidth, BarHeight, value, max, GetBarColor(value, max, warnLow));
             bar.VerticalAlignment = VerticalAlignment.Center;
             row.Widgets.Add(bar);
-            Label text = CreateLabel(value + " / " + max, MyraSkin.FontSizeCaption, MyraSkin.TextPrimary, HorizontalAlignment.Left);
+            Color valueColor = (max > 0 && value > max) ? MyraSkin.TextWarning : MyraSkin.TextPrimary;
+            Label text = CreateLabel(value + " / " + max, MyraSkin.FontSizeCaption, valueColor, HorizontalAlignment.Left);
             text.Width = BarValueWidth;
             text.Margin = new Thickness(BarValueGap, 0, 0, 0);
             row.Widgets.Add(text);
@@ -2666,17 +2712,19 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             public readonly FacilityType Type;
             public readonly string DisplayName;
             public readonly string DetailTitle;
+            public readonly bool IsDisabled;
             public Button Card;
 
             private readonly int buildingDaysLeft;
 
-            public FacilityItem(Facility facility, FacilityKindLevel level, FacilityKindLevel upgradingLevel, int buildingDaysLeft)
+            public FacilityItem(Facility facility, FacilityKindLevel level, FacilityKindLevel upgradingLevel, int buildingDaysLeft, bool isDisabled)
             {
                 this.Facility = facility;
                 this.Level = level;
                 this.UpgradingLevel = upgradingLevel;
                 this.NextLevel = facility?.NextLevel;
                 this.buildingDaysLeft = buildingDaysLeft;
+                this.IsDisabled = isDisabled;
                 var kinds = Session.Current.Scenario.GameCommonData.AllFacilityKinds;
                 this.Type = kinds.TryGetValue(level.KindId, out FacilityKind kind) ? kind.Type : FacilityType.General;
                 var grouped = Session.Current.Scenario.GameCommonData.GroupedFacilityKindLevels;

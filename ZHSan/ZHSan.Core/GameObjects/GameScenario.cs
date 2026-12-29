@@ -35,7 +35,7 @@ namespace GameObjects
     {
         //public GameFreeText.FreeText GameProgressCaution;
 
-        private static ILogger logger;
+        private static ILogger logger = Log.ForContext<GameScenario>();
 
         public string MOD { get; set; }
 
@@ -5691,6 +5691,7 @@ namespace GameObjects
         public static void LoadGameCommonData()
         {
             // TODO: 配置项全局唯一的，为什么需要重新匹配？编辑器修改没有强关联或校验？
+            var log = logger ??= Log.ForContext<GameScenario>();
 
             var conditionKinds = CommonData.Current.AllConditionKinds;
             var eventEffectKinds = CommonData.Current.AllEventEffectKinds;
@@ -5705,7 +5706,7 @@ namespace GameObjects
                 }
                 else
                 {
-                    logger.Information($"条件类型Id:[{kindId}]不存在");
+                    log.Information($"条件类型Id:[{kindId}]不存在");
                 }
             }
 
@@ -5718,7 +5719,7 @@ namespace GameObjects
                 }
                 else
                 {
-                    logger.Information($"影响类型Id:[{kindId}]不存在");
+                    log.Information($"影响类型Id:[{kindId}]不存在");
                 }
             }
 
@@ -5731,7 +5732,7 @@ namespace GameObjects
                 }
                 else
                 {
-                    logger.Information($"事件影响类型Id:[{kindId}]不存在");
+                    log.Information($"事件影响类型Id:[{kindId}]不存在");
                 }
             }
 
@@ -5744,7 +5745,7 @@ namespace GameObjects
                 }
                 else
                 {
-                    logger.Information($"部队事件影响类型Id:[{kindId}]不存在");
+                    log.Information($"部队事件影响类型Id:[{kindId}]不存在");
                 }
             }
         }

@@ -728,5 +728,12 @@
     <Leaf Text="。" Color="4292730333"></Leaf>
     <Leaf Text="\n" Color="4292730333"></Leaf>
   </Branch>
+  <Branch Name="FacilityDisabledByUpkeep">
+    <Leaf Property="Name" Color="4286890495"></Leaf>
+    <Leaf Text="因资金不足，停用" Color="4292730333"></Leaf>
+    <Leaf Property="TextDestinationString" Color="4293771363"></Leaf>
+    <Leaf Text="。" Color="4292730333"></Leaf>
+    <Leaf Text="\n" Color="4292730333"></Leaf>
+  </Branch>
 </Root>
 
