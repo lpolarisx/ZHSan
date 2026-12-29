@@ -10166,24 +10166,33 @@ namespace GameObjects
             get
             {
                 var result = new List<Person>();
+                if (BelongedFaction == null || BelongedArchitecture == null)
+                {
+                    return result;
+                }
 
-                if (Spouse != null 
-                    && Spouse.Status == PersonStatus.Normal 
-                    && Spouse.BelongedFaction == BelongedFaction 
-                    && Spouse.BelongedArchitecture != null 
-                    && BelongedArchitecture != null 
-                    && !(Session.Current.Scenario.IsPlayer(BelongedFaction) && Spouse.BelongedArchitecture.BelongedSection != BelongedArchitecture.BelongedSection))
+                bool isPlayerFaction = Session.Current.Scenario.IsPlayer(BelongedFaction);
+
+                bool CanInclude(Person target)
+                {
+                    return target != null
+                        && target.Status == PersonStatus.Normal
+                        && target.LocationArchitecture != null
+                        && target.LocationTroop == null
+                        && !target.NvGuan
+                        && !target.IsDiplomaticHostage
+                        && target.BelongedFaction == BelongedFaction
+                        && !(isPlayerFaction && target.LocationArchitecture.BelongedSection != BelongedArchitecture.BelongedSection);
+                }
+
+                if (CanInclude(Spouse))
                 {
                     result.Add(Spouse);
                 }
 
                 foreach (var brother in Brothers)
                 {
-                    if (brother.Status == PersonStatus.Normal 
-                        && brother.BelongedFaction == BelongedFaction 
-                        && BelongedArchitecture != null 
-                        && brother.BelongedArchitecture != null
-                        && !(Session.Current.Scenario.IsPlayer(BelongedFaction) && brother.BelongedArchitecture.BelongedSection != BelongedArchitecture.BelongedSection))
+                    if (CanInclude(brother))
                     {
                         result.Add(brother);
                     }
@@ -10200,7 +10209,10 @@ namespace GameObjects
                 return HasFollowingArmy 
                     || HasLeadingArmy 
                     || WaitForFeiZi != null 
-                    || (this == BelongedFaction.Leader && LocationArchitecture.GetNotPregnantConcubines().Count > 0);
+                    || (BelongedFaction != null
+                        && this == BelongedFaction.Leader
+                        && LocationArchitecture != null
+                        && LocationArchitecture.GetNotPregnantConcubines().Count > 0);
             }
         }
 
@@ -10680,7 +10692,7 @@ namespace GameObjects
                 }
                 else if (this.LocationTroop != null)
                 {
-                    if (this.LocationTroop.Army.FollowedLeader == this)
+                    if (this.LocationTroop.Army != null && this.LocationTroop.Army.FollowedLeader == this)
                     {
                         return true;
                     }
@@ -10705,7 +10717,7 @@ namespace GameObjects
                 }
                 else if (this.LocationTroop != null)
                 {
-                    if (this.LocationTroop.Army.Experience > 10 || this.LocationTroop.Army.FollowedLeader == this)
+                    if (this.LocationTroop.Army != null && (this.LocationTroop.Army.Experience > 10 || this.LocationTroop.Army.FollowedLeader == this))
                     {
                         return true;
                     }

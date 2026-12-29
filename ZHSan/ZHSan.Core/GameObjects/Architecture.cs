@@ -2898,7 +2898,10 @@ namespace GameObjects
                     p.MoveToArchitecture(dest);
                     foreach (Person q in p.AvailableVeryClosePersons)
                     {
-                        q.MoveToArchitecture(dest);
+                        if (q != null && q.LocationArchitecture != null && q.LocationArchitecture != dest && q.LocationTroop == null)
+                        {
+                            q.MoveToArchitecture(dest);
+                        }
                     }
                 }
             }
@@ -3250,6 +3253,12 @@ namespace GameObjects
                 foreach (Person q in p.AvailableVeryClosePersons)
                 {
                     if (q != null
+                        && q.Status == PersonStatus.Normal
+                        && q.LocationArchitecture != null
+                        && q.LocationArchitecture != this
+                        && q.LocationTroop == null
+                        && !q.NvGuan
+                        && !q.IsDiplomaticHostage
                         && !q.DontMoveMeUnlessIMust
                         && (protectedOfficers == null || !protectedOfficers.Contains(q)))
                     {
@@ -18651,11 +18660,13 @@ namespace GameObjects
         public List<Person> GetNotPregnantConcubines()
         {
             var result = new List<Person>();
+            var leader = BelongedFaction?.Leader;
+            if (leader == null) return result;
 
             foreach (var person in GetConcubines())
             {
                 if (!person.faxianhuaiyun 
-                    && BelongedFaction.Leader.isLegalFeiZiExcludeAge(person) 
+                    && leader.isLegalFeiZiExcludeAge(person) 
                     && person.ArrivingDays <= 0)
                 {
                     result.Add(person);
@@ -18666,8 +18677,8 @@ namespace GameObjects
             foreach (var person in GetNvGuans())
             {
                 if (!person.faxianhuaiyun 
-                    && BelongedFaction.Leader.isLegalFeiZi(person) 
-                    && person.Spouse == BelongedFaction.Leader 
+                    && leader.isLegalFeiZi(person) 
+                    && person.Spouse == leader 
                     && person.ArrivingDays <= 0)
                 {
                     result.Add(person);
