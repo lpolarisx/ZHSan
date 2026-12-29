@@ -146,7 +146,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         static readonly string[] SiegePaceKeys = new string[] { SiegeBalanceConfig.PresetFast, SiegeBalanceConfig.PresetRestrained, SiegeBalanceConfig.PresetHardcore };
         static readonly string[] SiegePaceLabels = new string[] { "快速", "标准", "硬核" };
 
-        string[] AvaliableResolutions = new string[] { "1024*768", "1280*720", "1368*768", "1440*900", "1920*1080", "2560*1440", "3840*2160" };
+        // 按当前显示器能力动态获取可用分辨率与界面缩放档位
+        private string[] GetAvailableResolutions() => Session.GetAvailableDesktopResolutions();
+
+        private int[] GetAvailableUIScales() => Session.GetAvailableDesktopUIScales();
 
         //private bool doNotSetDifficultyToCustom = false;
 
@@ -176,8 +179,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
         ButtonTexture btnSmallResolution = null;
         ButtonTexture btnLargeResolution = null;
 
-        // 界面缩放百分比，高分辨率下把游戏界面整体放大
-        readonly int[] AvailableUIScales = new int[] { 100, 150, 200 };
+        // 界面缩放百分比，高分辨率下把游戏界面整体放大（可选档位随当前分辨率动态限制）
         ButtonTexture btnSmallUIScale = null;
         ButtonTexture btnLargeUIScale = null;
         // 设置页统一字号与行距，左右两列按同一行网等距排列，全部落在内框暗区(110..629)内
@@ -533,8 +535,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 Setting.Current.DisplayMode = "Window";
                 InitSetting();
-                Platform.Current.SetFullScreen(false);
-                Platform.GraphicsApplyChanges();
+                Session.ChangeDisplay(false);
             };
             btSettingList.Add(btOne);
 
@@ -546,8 +547,7 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             {
                 Setting.Current.DisplayMode = "Full";
                 InitSetting();
-                Platform.Current.SetFullScreen(true);
-                Platform.GraphicsApplyChanges();
+                Session.ChangeDisplay(false);
             };
             btSettingList.Add(btOne);
 
@@ -2205,14 +2205,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btnSmallResolution.OnButtonPress += (sender, e) =>
             {
-                var index = AvaliableResolutions.ToList().IndexOf(Setting.Current.Resolution);
-                if (index < 0)
+                string nextRes = this.GetStepResolution(-1);
+                if (!string.IsNullOrEmpty(nextRes))
                 {
-                    index = 0;
-                }
-                if (index > 0)
-                {
-                    Setting.Current.Resolution = AvaliableResolutions[index - 1];
+                    Setting.Current.Resolution = nextRes;
                     Session.ChangeDisplay(false);
                 }
             };
@@ -2224,14 +2220,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             };
             btnLargeResolution.OnButtonPress += (sender, e) =>
             {
-                var index = AvaliableResolutions.ToList().IndexOf(Setting.Current.Resolution);
-                if (index < 0)
+                string nextRes = this.GetStepResolution(1);
+                if (!string.IsNullOrEmpty(nextRes))
                 {
-                    index = 0;
-                }
-                if (index < AvaliableResolutions.Length - 1)
-                {
-                    Setting.Current.Resolution = AvaliableResolutions[index + 1];
+                    Setting.Current.Resolution = nextRes;
                     Session.ChangeDisplay(false);
                 }
             };
@@ -2597,11 +2589,68 @@ namespace WorldOfTheThreeKingdoms.GameScreens
             }
         }
 
-        private int GetUIScaleIndex()
+        private string GetStepResolution(int step)
+        {
+            string[] available = this.GetAvailableResolutions();
+            if (available.Length == 0)
+            {
+                return null;
+            }
+
+            int index = Array.IndexOf(available, Setting.Current.Resolution);
+            if (index >= 0)
+            {
+                int nextIndex = index + step;
+                return nextIndex >= 0 && nextIndex < available.Length ? available[nextIndex] : null;
+            }
+
+            if (!Session.TryParseResolution(Setting.Current.Resolution, out int curW, out int curH))
+            {
+                return step < 0 ? available[0] : available[available.Length - 1];
+            }
+
+            long curArea = (long)curW * curH;
+            if (step < 0)
+            {
+                for (int i = available.Length - 1; i >= 0; i--)
+                {
+                    if (Session.TryParseResolution(available[i], out int w, out int h)
+                        && ((long)w * h < curArea || ((long)w * h == curArea && w < curW)))
+                    {
+                        return available[i];
+                    }
+                }
+                return null;
+            }
+
+            for (int i = 0; i < available.Length; i++)
+            {
+                if (Session.TryParseResolution(available[i], out int w, out int h)
+                    && ((long)w * h > curArea || ((long)w * h == curArea && w > curW)))
+                {
+                    return available[i];
+                }
+            }
+            return null;
+        }
+
+        private int GetUIScaleIndex(int[] availableScales)
         {
             int scale = Setting.Current.UIScale ?? 100;
-            int index = Array.IndexOf(AvailableUIScales, scale);
-            return index < 0 ? 0 : index;
+            int index = Array.IndexOf(availableScales, scale);
+            if (index >= 0)
+            {
+                return index;
+            }
+            int best = 0;
+            for (int i = 0; i < availableScales.Length; i++)
+            {
+                if (availableScales[i] <= scale)
+                {
+                    best = i;
+                }
+            }
+            return best;
         }
 
         private const string UIScaleLabel = "界面缩放";
@@ -2620,12 +2669,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private void ChangeUIScale(int step)
         {
-            int index = this.GetUIScaleIndex() + step;
-            if (index < 0 || index >= AvailableUIScales.Length)
+            int[] availableScales = this.GetAvailableUIScales();
+            int index = this.GetUIScaleIndex(availableScales) + step;
+            if (index < 0 || index >= availableScales.Length)
             {
                 return;
             }
-            Setting.Current.UIScale = AvailableUIScales[index];
+            Setting.Current.UIScale = availableScales[index];
             TextManager.RefreshFontResolution();
             Session.ChangeDisplay(false);
         }
@@ -4293,26 +4343,18 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                 if (!Platform.IsMobilePlatForm)
                 {
-                    btnSmallResolution.Enable = btnLargeResolution.Enable = true;
-
-                    if (AvaliableResolutions.First() == Setting.Current.Resolution)
-                    {
-                        btnSmallResolution.Enable = false;
-                    }
-
-                    if (AvaliableResolutions.Last() == Setting.Current.Resolution)
-                    {
-                        btnLargeResolution.Enable = false;
-                    }
+                    btnSmallResolution.Enable = this.GetStepResolution(-1) != null;
+                    btnLargeResolution.Enable = this.GetStepResolution(1) != null;
 
                     btnSmallResolution.Update();
 
                     btnLargeResolution.Update();
 
                     this.LayoutUIScaleRow();
-                    int scaleIndex = this.GetUIScaleIndex();
+                    int[] availableScales = this.GetAvailableUIScales();
+                    int scaleIndex = this.GetUIScaleIndex(availableScales);
                     btnSmallUIScale.Enable = scaleIndex > 0;
-                    btnLargeUIScale.Enable = scaleIndex < AvailableUIScales.Length - 1;
+                    btnLargeUIScale.Enable = scaleIndex < availableScales.Length - 1;
                     btnSmallUIScale.Update();
                     btnLargeUIScale.Update();
                 }
@@ -4943,7 +4985,8 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                     btnSmallUIScale.Alpha = alpha;
                     btnSmallUIScale.Draw();
                     // 数值放在两个按钮正中间
-                    string scaleText = UIScaleText(AvailableUIScales[this.GetUIScaleIndex()]);
+                    int[] availableScales = this.GetAvailableUIScales();
+                    string scaleText = UIScaleText(availableScales[this.GetUIScaleIndex(availableScales)]);
                     float textLeft = btnSmallUIScale.Position.X + btnSmallUIScale.Width;
                     float textWidth = TextManager.MeasureText(scaleText, SettingTextScale).X;
                     CacheManager.DrawString(Session.Current.Font, scaleText, new Vector2(textLeft + (btnLargeUIScale.Position.X - textLeft - textWidth) / 2, UIScaleTop + SettingTextOffsetY), Color.White * alpha, 0f, Vector2.Zero, SettingTextScale, SpriteEffects.None, 1f);

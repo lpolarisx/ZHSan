@@ -141,6 +141,120 @@ namespace GameManager
 
         private static bool IsDesktop => Platform.PlatFormType == PlatFormType.Win || Platform.PlatFormType == PlatFormType.Desktop;
 
+        public static readonly string[] AllDesktopResolutions = new string[]
+        {
+            "1024*768", "1280*720", "1368*768", "1440*900", "1920*1080", "2560*1440", "3840*2160"
+        };
+
+        public static readonly int[] AllDesktopUIScales = new int[] { 100, 150, 200 };
+
+        // 开启界面缩放后，游戏内逻辑分辨率至少保留 1280*720，避免低分辨率叠加高缩放导致界面溢出
+        private const int MinScaledLogicalWidth = 1280;
+        private const int MinScaledLogicalHeight = 720;
+
+        public static bool TryParseResolution(string resolution, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            if (string.IsNullOrEmpty(resolution))
+            {
+                return false;
+            }
+            string[] parts = resolution.Split('*');
+            return parts.Length == 2
+                && int.TryParse(parts[0].Trim(), out width)
+                && int.TryParse(parts[1].Trim(), out height)
+                && width > 0
+                && height > 0;
+        }
+
+        public static string[] GetAvailableDesktopResolutions()
+        {
+            if (!IsDesktop || Platform.Current == null || !Platform.Current.GetCurrentDisplaySize(out int maxW, out int maxH))
+            {
+                return AllDesktopResolutions;
+            }
+
+            var filtered = new List<string>(AllDesktopResolutions.Length);
+            foreach (string res in AllDesktopResolutions)
+            {
+                if (TryParseResolution(res, out int w, out int h) && w <= maxW && h <= maxH)
+                {
+                    filtered.Add(res);
+                }
+            }
+
+            if (filtered.Count == 0)
+            {
+                filtered.Add(maxW + "*" + maxH);
+            }
+
+            return filtered.ToArray();
+        }
+
+        public static string ClampDesktopResolution(string resolution)
+        {
+            string target = string.IsNullOrEmpty(resolution) ? Platform.PreferResolution : resolution;
+            string[] available = GetAvailableDesktopResolutions();
+
+            int maxW = 0;
+            int maxH = 0;
+            bool hasDisplaySize = IsDesktop && Platform.Current != null
+                && Platform.Current.GetCurrentDisplaySize(out maxW, out maxH);
+
+            if (TryParseResolution(target, out int w, out int h))
+            {
+                if (!hasDisplaySize || (w <= maxW && h <= maxH))
+                {
+                    return target;
+                }
+            }
+
+            return available.Length > 0 ? available[available.Length - 1] : Platform.PreferResolution;
+        }
+
+        public static int[] GetAvailableDesktopUIScales(int width, int height)
+        {
+            var result = new List<int>(AllDesktopUIScales.Length);
+            foreach (int scale in AllDesktopUIScales)
+            {
+                if (scale <= 100 || (width * 100 >= MinScaledLogicalWidth * scale && height * 100 >= MinScaledLogicalHeight * scale))
+                {
+                    result.Add(scale);
+                }
+            }
+            if (result.Count == 0)
+            {
+                result.Add(100);
+            }
+            return result.ToArray();
+        }
+
+        public static int[] GetAvailableDesktopUIScales()
+        {
+            string res = ClampDesktopResolution(Resolution);
+            if (TryParseResolution(res, out int w, out int h))
+            {
+                return GetAvailableDesktopUIScales(w, h);
+            }
+            return new int[] { 100 };
+        }
+
+        public static int ClampDesktopUIScale(int width, int height, int? scale)
+        {
+            int requested = scale ?? 100;
+            int[] available = GetAvailableDesktopUIScales(width, height);
+            int best = available[0];
+            foreach (int candidate in available)
+            {
+                if (candidate <= requested)
+                {
+                    best = candidate;
+                }
+            }
+            return best;
+        }
+
         public static float UIScale
         {
             get
@@ -379,7 +493,8 @@ namespace GameManager
 
         public static void ChangeDisplay(bool setScale)
         {
-            Platform.Current.SetFullScreen(Setting.Current.DisplayMode == "Full");
+            bool isFullScreen = Setting.Current.DisplayMode == "Full";
+            Platform.Current.SetFullScreen(isFullScreen);
 
             Platform.Current.SetOrientations();
 
@@ -397,34 +512,54 @@ namespace GameManager
 
             int width = 0;
             int height = 0;
+            int backBufferWidth = 0;
+            int backBufferHeight = 0;
 
             //Session.Resolution = "925*520";
 
             if (Platform.PlatFormType == PlatFormType.Win || Platform.PlatFormType == PlatFormType.Desktop)
             {
-                if (String.IsNullOrEmpty(Session.Resolution))
+                // 分辨率不超过当前显示器最大分辨率，防止窗口撑出屏幕外无法切回
+                Session.Resolution = ClampDesktopResolution(Session.Resolution);
+
+                if (!TryParseResolution(Session.Resolution, out width, out height))
                 {
                     Session.Resolution = Platform.PreferResolution;
+                    TryParseResolution(Session.Resolution, out width, out height);
                 }
 
-                width = int.Parse(Session.Resolution.Split('*')[0]);
-                height = int.Parse(Session.Resolution.Split('*')[1]);
+                // 界面缩放随当前分辨率自动钳制，防止低分辨率叠加高缩放把界面挤出屏幕
+                int clampedScale = ClampDesktopUIScale(width, height, Setting.Current.UIScale);
+                if ((Setting.Current.UIScale ?? 100) != clampedScale)
+                {
+                    Setting.Current.UIScale = clampedScale;
+                    TextManager.RefreshFontResolution();
+                }
 
-                //Session.RealResolution = Session.Resolution = Platform.PreferResolution;
+                backBufferWidth = width;
+                backBufferHeight = height;
 
-                //InputManager.ScaleDraw = new Vector2(1, 1);
-
-                //Session.MainGame.SpriteScale1 = Matrix.CreateScale(screenscalex1, screenscaley1, 1);
-
-                //InputManager.Scale = new Vector2(screenscalex1, screenscaley1);
-
+                // 窗口模式下确保窗口客户区连同标题栏都能完全落入屏幕可用区域（避开任务栏）
+                if (!isFullScreen && Platform.Current != null
+                    && Platform.Current.GetCurrentDisplayUsableBounds(out _, out _, out int usableW, out int usableH))
+                {
+                    Platform.Current.GetWindowBorderSizes(out int bt, out int bl, out int bb, out int br);
+                    int maxClientW = Math.Max(640, usableW - bl - br);
+                    int maxClientH = Math.Max(480, usableH - bt - bb);
+                    if (backBufferWidth > maxClientW || backBufferHeight > maxClientH)
+                    {
+                        float fitRatio = Math.Min((float)maxClientW / backBufferWidth, (float)maxClientH / backBufferHeight);
+                        backBufferWidth = Math.Max(640, (int)Math.Floor(backBufferWidth * fitRatio));
+                        backBufferHeight = Math.Max(480, (int)Math.Floor(backBufferHeight * fitRatio));
+                    }
+                }
             }
             else if (Platform.PlatFormType == PlatFormType.Android || Platform.PlatFormType == PlatFormType.iOS || Platform.PlatFormType == PlatFormType.UWP)
             {
                 //Platform.Current.PreparePhone();
 
-                width = Session.MainGame.fullScreenDestination.Width;  // int.Parse(Platform.PreferResolution.Split('*')[0]);
-                height = Session.MainGame.fullScreenDestination.Height;  // int.Parse(Platform.PreferResolution.Split('*')[1]);
+                width = backBufferWidth = Session.MainGame.fullScreenDestination.Width;  // int.Parse(Platform.PreferResolution.Split('*')[0]);
+                height = backBufferHeight = Session.MainGame.fullScreenDestination.Height;  // int.Parse(Platform.PreferResolution.Split('*')[1]);
             }
 
             float slope = Convert.ToSingle(width) / Convert.ToSingle(height);
@@ -456,11 +591,11 @@ namespace GameManager
 
             Session.RealResolution = Platform.PreferResolution = Session.Resolution;
 
-            screenscalex1 = Convert.ToSingle(width) / 1280f;
-            screenscaley1 = Convert.ToSingle(height) / 720f;
+            screenscalex1 = Convert.ToSingle(backBufferWidth) / 1280f;
+            screenscaley1 = Convert.ToSingle(backBufferHeight) / 720f;
 
-            screenscalex2 = Convert.ToSingle(width) / Session.ResolutionX;  // 1120f;
-            screenscaley2 = Convert.ToSingle(height) / Session.ResolutionY;  // 630f;
+            screenscalex2 = Convert.ToSingle(backBufferWidth) / Session.ResolutionX;  // 1120f;
+            screenscaley2 = Convert.ToSingle(backBufferHeight) / Session.ResolutionY;  // 630f;
             if (IsDesktop)
             {
                 // 逻辑分辨率取整过，直接用缩放倍数，横竖一致不变形
@@ -500,11 +635,30 @@ namespace GameManager
             Session.MainGame.SpriteScale1 = Matrix.CreateScale(screenscalex1, screenscaley1, 1);
             Session.MainGame.SpriteScale2 = Matrix.CreateScale(screenscalex2, screenscaley2, 1);
 
-            Platform.SetGraphicsWidthHeight(width, height);
+            Platform.SetGraphicsWidthHeight(backBufferWidth, backBufferHeight);
 
             Platform.Current.ProcessViewChanged();
 
             Platform.GraphicsApplyChanges();
+
+            if (IsDesktop)
+            {
+                if (!isFullScreen)
+                {
+                    Platform.Current.EnsureWindowInUsableBounds();
+                }
+
+                // 按实际生效的视口尺寸同步主菜单缩放与鼠标坐标，避免系统钳制窗口或全屏回退后画面裁切
+                if (Platform.GraphicsDevice != null)
+                {
+                    int actualWidth = Platform.GraphicsDevice.Viewport.Width;
+                    int actualHeight = Platform.GraphicsDevice.Viewport.Height;
+                    if (actualWidth > 0 && actualHeight > 0)
+                    {
+                        ChangeStartDisplay(actualWidth, actualHeight);
+                    }
+                }
+            }
 
             InputManager.SWidth = Session.ResolutionX;
             InputManager.SHeight = Session.ResolutionY;
@@ -513,11 +667,13 @@ namespace GameManager
 
         public static void ChangeStartDisplay(int width, int height)
         {
-            float screenscalex1 = 1f;
-            float screenscaley1 = 1f;
+            if (width <= 0 || height <= 0)
+            {
+                return;
+            }
 
-            screenscalex1 = Convert.ToSingle(width) / 1280f;
-            screenscaley1 = Convert.ToSingle(height) / 720f;
+            float screenscalex1 = Convert.ToSingle(width) / 1280f;
+            float screenscaley1 = Convert.ToSingle(height) / 720f;
 
             InputManager.Scale1 = new Vector2(screenscalex1, screenscaley1);
 

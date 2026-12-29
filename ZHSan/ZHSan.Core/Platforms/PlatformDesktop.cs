@@ -25,6 +25,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Drawing2D;
 using Platforms;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using GameGlobal;
 
 namespace Platforms
@@ -197,6 +198,210 @@ namespace Platforms
         public override void SetFullScreen(bool full)
         {
             GraphicsDeviceManager.IsFullScreen = full;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SdlRect
+        {
+            public int X;
+            public int Y;
+            public int W;
+            public int H;
+        }
+
+        [DllImport("SDL2", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int SDL_GetWindowDisplayIndex(IntPtr window);
+
+        [DllImport("SDL2", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int SDL_GetDisplayBounds(int displayIndex, out SdlRect rect);
+
+        [DllImport("SDL2", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int SDL_GetDisplayUsableBounds(int displayIndex, out SdlRect rect);
+
+        [DllImport("SDL2", CallingConvention = CallingConvention.Cdecl)]
+        private static extern int SDL_GetWindowBordersSize(IntPtr window, out int top, out int left, out int bottom, out int right);
+
+        [DllImport("SDL2", CallingConvention = CallingConvention.Cdecl)]
+        private static extern void SDL_GetWindowPosition(IntPtr window, out int x, out int y);
+
+        [DllImport("SDL2", CallingConvention = CallingConvention.Cdecl)]
+        private static extern void SDL_SetWindowPosition(IntPtr window, int x, int y);
+
+        [DllImport("SDL2", CallingConvention = CallingConvention.Cdecl)]
+        private static extern void SDL_GetWindowSize(IntPtr window, out int w, out int h);
+
+        private int GetCurrentSdlDisplayIndex()
+        {
+            try
+            {
+                if (MainGame != null && MainGame.Window != null && MainGame.Window.Handle != IntPtr.Zero)
+                {
+                    int index = SDL_GetWindowDisplayIndex(MainGame.Window.Handle);
+                    if (index >= 0)
+                    {
+                        return index;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return 0;
+        }
+
+        public override bool GetCurrentDisplaySize(out int width, out int height)
+        {
+            try
+            {
+                int displayIndex = GetCurrentSdlDisplayIndex();
+                if (SDL_GetDisplayBounds(displayIndex, out SdlRect bounds) == 0 && bounds.W > 0 && bounds.H > 0)
+                {
+                    width = bounds.W;
+                    height = bounds.H;
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                DisplayMode mode = GraphicsDevice?.Adapter?.CurrentDisplayMode ?? GraphicsAdapter.DefaultAdapter?.CurrentDisplayMode;
+                if (mode != null && mode.Width > 0 && mode.Height > 0)
+                {
+                    width = mode.Width;
+                    height = mode.Height;
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+
+            width = 0;
+            height = 0;
+            return false;
+        }
+
+        public override bool GetCurrentDisplayUsableBounds(out int x, out int y, out int width, out int height)
+        {
+            try
+            {
+                int displayIndex = GetCurrentSdlDisplayIndex();
+                if (SDL_GetDisplayUsableBounds(displayIndex, out SdlRect usable) == 0 && usable.W > 0 && usable.H > 0)
+                {
+                    x = usable.X;
+                    y = usable.Y;
+                    width = usable.W;
+                    height = usable.H;
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+
+            x = 0;
+            y = 0;
+            return GetCurrentDisplaySize(out width, out height);
+        }
+
+        public override bool GetWindowBorderSizes(out int top, out int left, out int bottom, out int right)
+        {
+            try
+            {
+                if (MainGame != null && MainGame.Window != null && MainGame.Window.Handle != IntPtr.Zero)
+                {
+                    if (SDL_GetWindowBordersSize(MainGame.Window.Handle, out top, out left, out bottom, out right) == 0
+                        && (top > 0 || left > 0 || bottom > 0 || right > 0))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                top = 32;
+                left = 8;
+                bottom = 8;
+                right = 8;
+                return true;
+            }
+            if (OperatingSystem.IsMacOS())
+            {
+                top = 28;
+                left = 0;
+                bottom = 0;
+                right = 0;
+                return true;
+            }
+
+            top = 32;
+            left = 4;
+            bottom = 4;
+            right = 4;
+            return false;
+        }
+
+        public override void EnsureWindowInUsableBounds()
+        {
+            try
+            {
+                if (MainGame == null || MainGame.Window == null || MainGame.Window.Handle == IntPtr.Zero)
+                {
+                    return;
+                }
+                if (GraphicsDeviceManager != null && GraphicsDeviceManager.IsFullScreen)
+                {
+                    return;
+                }
+                if (!GetCurrentDisplayUsableBounds(out int ux, out int uy, out int uw, out int uh))
+                {
+                    return;
+                }
+
+                GetWindowBorderSizes(out int bt, out int bl, out int bb, out int br);
+                SDL_GetWindowPosition(MainGame.Window.Handle, out int wx, out int wy);
+                SDL_GetWindowSize(MainGame.Window.Handle, out int ww, out int wh);
+                if (ww <= 0 || wh <= 0)
+                {
+                    return;
+                }
+
+                int newX = wx;
+                int newY = wy;
+
+                if (newX + ww + br > ux + uw)
+                {
+                    newX = ux + uw - ww - br;
+                }
+                if (newX - bl < ux)
+                {
+                    newX = ux + bl;
+                }
+
+                if (newY + wh + bb > uy + uh)
+                {
+                    newY = uy + uh - wh - bb;
+                }
+                if (newY - bt < uy)
+                {
+                    newY = uy + bt;
+                }
+
+                if (newX != wx || newY != wy)
+                {
+                    SDL_SetWindowPosition(MainGame.Window.Handle, newX, newY);
+                }
+            }
+            catch
+            {
+            }
         }
 
         public override string GetDeviceInfo()

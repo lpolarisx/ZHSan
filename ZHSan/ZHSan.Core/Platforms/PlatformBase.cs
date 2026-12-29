@@ -177,6 +177,34 @@ namespace Platforms
 
         }
 
+        public virtual bool GetCurrentDisplaySize(out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            return false;
+        }
+
+        public virtual bool GetCurrentDisplayUsableBounds(out int x, out int y, out int width, out int height)
+        {
+            x = 0;
+            y = 0;
+            return GetCurrentDisplaySize(out width, out height);
+        }
+
+        public virtual bool GetWindowBorderSizes(out int top, out int left, out int bottom, out int right)
+        {
+            top = 0;
+            left = 0;
+            bottom = 0;
+            right = 0;
+            return false;
+        }
+
+        public virtual void EnsureWindowInUsableBounds()
+        {
+
+        }
+
         public virtual void SetOrientations()
         {
             //Session.Current.graphics.SupportedOrientations = DisplayOrientation.LandscapeLeft | DisplayOrientation.LandscapeRight;

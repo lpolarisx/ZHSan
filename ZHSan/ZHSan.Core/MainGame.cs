@@ -234,9 +234,15 @@ namespace WorldOfTheThreeKingdoms
         {
             if (mainGameScreen == null)
             {
-                int width = Platform.GraphicsDevice.Viewport.Width;
-                int height = Platform.GraphicsDevice.Viewport.Height;
-                Session.ChangeStartDisplay(width, height);                
+                if (Platform.GraphicsDevice != null)
+                {
+                    int width = Platform.GraphicsDevice.Viewport.Width;
+                    int height = Platform.GraphicsDevice.Viewport.Height;
+                    if (width > 0 && height > 0)
+                    {
+                        Session.ChangeStartDisplay(width, height);
+                    }
+                }
             }
             else
             {
