@@ -4127,6 +4127,13 @@ namespace GameObjects
                 }
                 
                 faction.TransferingMilitaries = StaticMethods.LoadFromString(Militaries, faction.TransferingMilitariesString).Values.ToList();
+                foreach (var military in faction.TransferingMilitaries)
+                {
+                    if (military != null)
+                    {
+                        military.BelongedFaction = faction;
+                    }
+                }
 
                 // e.AddRange(faction.LoadMilitariesFromString(this.Militaries, faction.MilitariesString.NullToString()));
 

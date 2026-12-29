@@ -5434,6 +5434,30 @@ namespace GameObjects
             TransferingMilitaries.Remove(military);
         }
 
+        private void ReturnTransferingMilitaryToSafeArchitecture(Military military)
+        {
+            if (military == null || military.BelongedArchitecture != null) return;
+
+            Architecture fallback = null;
+            if (military.StartingArchitecture != null && military.StartingArchitecture.BelongedFaction == this)
+            {
+                fallback = military.StartingArchitecture;
+            }
+            else if (this.Capital != null && this.Capital.BelongedFaction == this)
+            {
+                fallback = this.Capital;
+            }
+            else
+            {
+                fallback = this.Architectures.FirstOrDefault(a => a != null && a.BelongedFaction == this);
+            }
+
+            if (fallback != null)
+            {
+                fallback.AddMilitary(military);
+            }
+        }
+
         private void MilitaryDayEvent()
         {
             foreach (var military in TransferingMilitaries.ToList())
@@ -5444,19 +5468,20 @@ namespace GameObjects
                     continue;
                 }
 
+                if (this.Destroyed || this.Architectures.Count == 0)
+                {
+                    HandleMilitary(military);
+                    continue;
+                }
+
+                military.BelongedFaction = this;
                 military.ArrivingDays--;
 
                 var targetArchitecture = military.TargetArchitecture;
                 if (targetArchitecture == null)
                 {
-                    // 目标城池缺失或编队已重复清理时，有效则退回出发城池，否则直接移出运输列表
-                    if (military.StartingArchitecture != null
-                        && military.StartingArchitecture.BelongedFaction == this
-                        && military.BelongedArchitecture == null)
-                    {
-                        military.StartingArchitecture.AddMilitary(military);
-                    }
-
+                    // 目标城池缺失时退回本势力安全城池，避免编队丢失
+                    ReturnTransferingMilitaryToSafeArchitecture(military);
                     HandleMilitary(military);
                     continue;
                 }
@@ -5465,44 +5490,28 @@ namespace GameObjects
 
                 if (military.ArrivingDays <= 0)
                 {
-                    if (military.StartingArchitecture != null 
-                        && belongedFaction != null 
-                        && belongedFaction == this 
-                        && military.BelongedArchitecture == null)                                            
-                    {                       
-                        targetArchitecture.AddMilitary(military);
-                        Session.MainGame.mainGameScreen.TransferMilitaryArrivesAtArchitecture(military, targetArchitecture);                       
-                    }
-                   
-                    HandleMilitary(military);
-                }
-                else 
-                {
-                    if (military.StartingArchitecture != null 
-                        && belongedFaction != null 
-                        && belongedFaction != this) //运兵过程中目标建筑被占领，停止运输，编队返回出发建筑
-                    {
-                        if (military.StartingArchitecture.BelongedFaction != null && military.BelongedArchitecture == null)
-                        {
-                            military.StartingArchitecture.AddMilitary(military);
-                        }
-
-                        HandleMilitary(military);
-                    }
-                    else if (military.StartingArchitecture != null 
-                            && military.StartingArchitecture.BelongedFaction != null
-                            && belongedFaction != null 
-                            && targetArchitecture.IsSurrounded())   //运兵过程中目标建筑被围城，停止运兵,编队返回出发建筑
+                    if (belongedFaction == this)
                     {
                         if (military.BelongedArchitecture == null)
                         {
-                            military.StartingArchitecture.AddMilitary(military);
+                            targetArchitecture.AddMilitary(military);
+                            Session.MainGame.mainGameScreen.TransferMilitaryArrivesAtArchitecture(military, targetArchitecture);
                         }
-                       
-                        HandleMilitary(military);
                     }
-                    else if (military.StartingArchitecture != null && military.StartingArchitecture.BelongedFaction == null) //势力灭亡，停止运兵，编队暂时消失
+                    else
                     {
+                        // 到达当天目标城恰好失守或变空城时，退回本势力出发城或首都，防止编队蒸发
+                        ReturnTransferingMilitaryToSafeArchitecture(military);
+                    }
+
+                    HandleMilitary(military);
+                }
+                else
+                {
+                    if (belongedFaction != this || targetArchitecture.IsSurrounded())
+                    {
+                        // 运兵过程中目标建筑易主或被围城时，仅退回仍属于本势力的出发城或首都，避免送给敌国
+                        ReturnTransferingMilitaryToSafeArchitecture(military);
                         HandleMilitary(military);
                     }
                 }

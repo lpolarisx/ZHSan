@@ -4829,23 +4829,30 @@ namespace GameObjects
 
         public void TransportReturn()
         {
-            if (StartingArchitecture != null 
-                && StartingArchitecture.BelongedFaction == BelongedFaction 
-                && StartingArchitecture != transportReturningTo)
+            if (StartingArchitecture != null
+                && StartingArchitecture.BelongedFaction == BelongedFaction
+                && StartingArchitecture != transportReturningTo
+                && transportReturningTo != null)
             {
                 var personList = Persons.ToList();
 
                 Architecture returnTo = StartingArchitecture;
                 Architecture goTo = transportReturningTo;
-                Military army = Army;
+                Military armyToReturn = Army?.ShelledMilitary ?? Army;
                 Enter(goTo, false);
 
                 foreach (var person in personList)
                 {
-                    person.MoveToArchitecture(returnTo);
+                    if (person != null && person.Alive && person.LocationArchitecture != returnTo)
+                    {
+                        person.MoveToArchitecture(returnTo);
+                    }
                 }
-                goTo.RemoveMilitary(army);
-                returnTo.AddMilitary(army);
+                if (armyToReturn != null && goTo.Militaries.Contains(armyToReturn))
+                {
+                    goTo.RemoveMilitary(armyToReturn);
+                    returnTo.AddMilitary(armyToReturn);
+                }
             }
             else
             {
@@ -4870,41 +4877,52 @@ namespace GameObjects
 
         public void Enter(Architecture a)
         {
-            if (this.IsTransport && this.StartingArchitecture.BelongedSection.AIDetail.AutoRun)
+            if (a == null) return;
+
+            bool canReturnToStart = this.StartingArchitecture != null
+                && this.StartingArchitecture.BelongedFaction == this.BelongedFaction
+                && this.StartingArchitecture != a;
+            bool startAutoRun = this.StartingArchitecture?.BelongedSection?.AIDetail?.AutoRun == true;
+
+            if (this.IsTransport && startAutoRun)
             {
                 transportReturningTo = a;
                 this.TransportReturn();
             }
             else
             {
-                this.Enter(a, this.IsTransport && this.StartingArchitecture.BelongedFaction == this.BelongedFaction && this.StartingArchitecture != a);
+                bool shouldAskPlayer = this.IsTransport
+                    && canReturnToStart
+                    && Session.Current.Scenario.CurrentPlayer != null
+                    && Session.Current.Scenario.IsCurrentPlayer(this.BelongedFaction)
+                    && !startAutoRun;
+                this.Enter(a, shouldAskPlayer);
             }
         }
 
         public void Enter(Architecture arch, bool doAsk)
         {
+            if (arch == null) return;
+
             if (doAsk && Session.Current.Scenario.CurrentPlayer != null)
             {
                 eventManager.Publish(new TransportArrivedEvent(this, arch));
             }
             else if (arch.BelongedFaction == BelongedFaction)
             {
-                var list = new List<Person>();
+                var startingArch = StartingArchitecture;
+                var faction = BelongedFaction;
+                var returnToArch = transportReturningTo;
+                bool moveCrossSectionBack = Session.Current.Scenario.IsPlayer(faction)
+                    && startingArch != null
+                    && startingArch.BelongedFaction == faction
+                    && startingArch.BelongedSection != arch.BelongedSection
+                    && startingArch != returnToArch;
 
                 foreach (Person person in Persons)
                 {
                     person.LocationArchitecture = arch;
                     person.LocationTroop = null;
-                    if (Session.Current.Scenario.IsPlayer(BelongedFaction) 
-                        && StartingArchitecture != null 
-                        && StartingArchitecture.BelongedFaction == BelongedFaction 
-                        && StartingArchitecture.BelongedSection != arch.BelongedSection 
-                        && StartingArchitecture != transportReturningTo)
-                    {
-                        person.MoveToArchitecture(StartingArchitecture);
-                    }
-
-                    person.ApplyInfluence();
                 }
 
                 if (this.IsConstructing)
@@ -4926,8 +4944,10 @@ namespace GameObjects
                 }
                 else
                 {
-                    Army.Quantity = Math.Min(Army.Quantity, Army.ShelledMilitary.Kind.MaxScale);
-                    arch.AddMilitary(Army.ShelledMilitary);
+                    var innerMilitary = Army.ShelledMilitary;
+                    innerMilitary.Quantity = Math.Min(Army.Quantity, innerMilitary.Kind.MaxScale);
+                    innerMilitary.ShellingMilitary = null;
+                    arch.AddMilitary(innerMilitary);
                     Session.Current.Scenario.Militaries.Remove(Army.ID);
                 }
 
@@ -4952,13 +4972,17 @@ namespace GameObjects
                 {
                     p.LocationTroop = null;
                     p.LocationArchitecture = arch;
-                    p.WorkKind = p.OldWorkKind;
-                    p.ApplyInfluence();
-                }
-
-                foreach (var p in persons)
-                {
-                    p.RecallFollowingNvGuans();
+                    if (moveCrossSectionBack)
+                    {
+                        p.MoveToArchitecture(startingArch);
+                        p.ApplyInfluence();
+                    }
+                    else
+                    {
+                        p.WorkKind = p.OldWorkKind;
+                        p.ApplyInfluence();
+                        p.RecallFollowingNvGuans();
+                    }
                 }
                 Session.Current.Scenario.ClearPersonStatusCache();
                 ExtensionInterface.call("EnterArchitecture", new Object[] { Session.Current.Scenario, this, arch });

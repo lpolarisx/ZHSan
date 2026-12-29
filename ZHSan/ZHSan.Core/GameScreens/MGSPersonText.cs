@@ -1351,8 +1351,14 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         public override void AskWhenTransportArrived(Troop transport, Architecture destination)
         {
-            if ((Session.Current.Scenario.CurrentPlayer == null) || (Session.Current.Scenario.IsCurrentPlayer(transport.BelongedFaction) &&
-                transport.BelongedFaction == transport.StartingArchitecture.BelongedFaction && !transport.StartingArchitecture.BelongedSection.AIDetail.AutoRun))
+            if (transport == null || destination == null) return;
+
+            bool canAsk = Session.Current.Scenario.IsCurrentPlayer(transport.BelongedFaction)
+                && transport.StartingArchitecture != null
+                && transport.BelongedFaction == transport.StartingArchitecture.BelongedFaction
+                && transport.StartingArchitecture.BelongedSection?.AIDetail?.AutoRun != true;
+
+            if (canAsk)
             {
                 transport.transportReturningTo = destination;
                 this.Plugins.tupianwenziPlugin.SetConfirmationDialog(this.Plugins.ConfirmationDialogPlugin, new GameDelegates.VoidFunction(transport.TransportReturn), new GameDelegates.VoidFunction(transport.TransportEnter));
@@ -1362,6 +1368,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                 transport.TextResultString = transport.StartingArchitecture.Name;
                 this.Plugins.tupianwenziPlugin.SetGameObjectBranch(transport.Leader, transport, TextMessageKind.TransportReturn, "TransportReturn");
                 this.Plugins.tupianwenziPlugin.IsShowing = true;
+            }
+            else
+            {
+                transport.Enter(destination, false);
             }
         }
 

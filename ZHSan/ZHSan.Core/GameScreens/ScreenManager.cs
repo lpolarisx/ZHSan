@@ -763,6 +763,10 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
                     foreach (Military military in this.CurrentMilitaries)
                     {
+                        int fundCost = Math.Max(0, (int)(military.TransferFundCost(distance) * (1 - this.CurrentArchitecture.TroopTransportFundRate)));
+                        int foodCost = Math.Max(0, (int)(military.TransferFoodCost(distance) * (1 - this.CurrentArchitecture.TroopTransportFoodRate)));
+                        int arrivingDays = Math.Max(1, (int)(military.TransferDays(distance) * (1 - this.CurrentArchitecture.TroopTransportDayRate)));
+
                         string failReason = null;
                         if (this.CurrentArchitecture.IsSurrounded())
                         {
@@ -772,13 +776,13 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         {
                             failReason = targetArchitecture.Name + "被包围，无法运兵";
                         }
-                        else if (this.CurrentArchitecture.Fund < military.TransferFundCost(distance))
+                        else if (this.CurrentArchitecture.Fund < fundCost)
                         {
-                            failReason = military.Name + "：资金不足，需要" + military.TransferFundCost(distance) + "，现有" + this.CurrentArchitecture.Fund;
+                            failReason = military.Name + "：资金不足，需要" + fundCost + "，现有" + this.CurrentArchitecture.Fund;
                         }
-                        else if (this.CurrentArchitecture.Food < military.TransferFoodCost(distance))
+                        else if (this.CurrentArchitecture.Food < foodCost)
                         {
-                            failReason = military.Name + "：粮草不足，需要" + military.TransferFoodCost(distance) + "，现有" + this.CurrentArchitecture.Food;
+                            failReason = military.Name + "：粮草不足，需要" + foodCost + "，现有" + this.CurrentArchitecture.Food;
                         }
 
                         if (failReason != null)
@@ -790,12 +794,12 @@ namespace WorldOfTheThreeKingdoms.GameScreens
                         }
                         else
                         {
-                            this.CurrentArchitecture.DecreaseFund(military.TransferFundCost(distance));
-                            this.CurrentArchitecture.DecreaseFood(military.TransferFoodCost(distance));
+                            this.CurrentArchitecture.DecreaseFund(fundCost);
+                            this.CurrentArchitecture.DecreaseFood(foodCost);
+                            military.BelongedFaction = this.CurrentArchitecture.BelongedFaction;
                             military.StartingArchitecture = this.CurrentArchitecture;
                             military.TargetArchitecture = targetArchitecture;
-                            //military.ArrivingDays = Math.Max(1, military.TransferDays(distance));
-                            military.ArrivingDays = Math.Max(1, military.TransferDays(distance));
+                            military.ArrivingDays = arrivingDays;
                             this.CurrentArchitecture.RemoveMilitary(military);
                             this.CurrentArchitecture.BelongedFaction.TransferingMilitaries.Add(military);
                             Session.MainGame.mainGameScreen.PlayNormalSound("Content/Sound/Tactics/Outside");//移至此处防止运输失败有声音

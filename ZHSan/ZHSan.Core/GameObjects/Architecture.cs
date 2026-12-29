@@ -1230,8 +1230,16 @@ namespace GameObjects
 
         public void AddMilitary(Military military)
         {
-            Militaries.Add(military);
+            if (military == null) return;
+            if (!Militaries.Contains(military))
+            {
+                Militaries.Add(military);
+            }
             military.BelongedArchitecture = this;
+            if (BelongedFaction != null)
+            {
+                military.BelongedFaction = BelongedFaction;
+            }
         }
 
         private List<Person> SelectSubOfficersToTroop(Troop troop)
@@ -11499,7 +11507,11 @@ namespace GameObjects
 
                 foreach (var military in Militaries)
                 {
-                    if (!military.Kind.IsTransport && military.Quantity > 0 && military.Kind.Movable)
+                    if (!military.Kind.IsTransport
+                        && military.Quantity > 0
+                        && military.Kind.Movable
+                        && !military.IsDeployed
+                        && !TroopDetail.EngineerBlueprint.IsFieldConstructOnlyKind(military.RealKindID))
                     {
                         result.Add(military);
                     }
