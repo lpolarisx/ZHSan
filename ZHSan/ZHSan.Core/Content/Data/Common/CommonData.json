@@ -91429,7 +91429,7 @@
           "CastTargetString": 3,
           "Chance": 10,
           "Combativity": 15,
-          "Description": "使敌方陷入混乱状态",
+          "Description": "使敌方陷入混乱状态，无法行动与反击",
           "Friendly": false,
           "InfluencesString": "391",
           "RequireInfluenceToUse": false,

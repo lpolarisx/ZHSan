@@ -8575,7 +8575,7 @@ namespace GameObjects
                 {
                     foreach (var troop in a.DefensiveLegion.Troops.ToList())
                     {
-                        if (troop.Destroyed || legion.Troops.Count == 0) continue;
+                        if (troop.Destroyed || troop.Status == TroopStatus.Chaos || legion.Troops.Count == 0) continue;
 
                         troop.AttackTroop(StaticMethods.GetRandomItem(legion.Troops));
                         troop.ApplyDamageList();
@@ -8585,7 +8585,7 @@ namespace GameObjects
                 bool occupied = false;
                 foreach (var troop in legion.Troops.ToList())
                 {
-                    if (troop.Destroyed) continue;
+                    if (troop.Destroyed || troop.Status == TroopStatus.Chaos) continue;
 
                     if (a.Endurance > 0)
                     {

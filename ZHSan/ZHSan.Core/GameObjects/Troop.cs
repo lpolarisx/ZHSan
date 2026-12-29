@@ -163,6 +163,8 @@ namespace GameObjects
         public Legion BelongedLegion;
         public bool CanAttackAfterRout;
         private bool usedExtraAttackAfterRoutThisTurn;
+        private bool inCurrentQueueTurn;
+        private bool actedThisTurn;
         public int ChanceDecrementOfCriticalStrike;
         public int ChanceDecrementOfCriticalStrikeByViewArea;
         public int ChanceDecrementOfCriticalStrikeInViewArea;
@@ -2464,7 +2466,12 @@ namespace GameObjects
                 }
                 if (orientationTroop != null)
                 {
-                    if (orientationTroop.CanAttackAfterRout && !orientationTroop.usedExtraAttackAfterRoutThisTurn)
+                    if (!orientationTroop.Destroyed
+                        && orientationTroop.Status != TroopStatus.Chaos
+                        && !orientationTroop.ProhibitAllAction
+                        && !orientationTroop.IsConstructing
+                        && orientationTroop.CanAttackAfterRout
+                        && !orientationTroop.usedExtraAttackAfterRoutThisTurn)
                     {
                         orientationTroop.usedExtraAttackAfterRoutThisTurn = true;
                         orientationTroop.OperationDone = false;
@@ -2569,7 +2576,10 @@ namespace GameObjects
                     }
                     this.BelongedFaction.Destroy();
                 }
-                if ((this.OrientationTroop != null) && !this.ProhibitAllAction)
+                if (this.OrientationTroop != null && !this.OrientationTroop.Destroyed
+                    && this.OrientationTroop.Status != TroopStatus.Chaos
+                    && !this.OrientationTroop.ProhibitAllAction
+                    && !this.OrientationTroop.IsConstructing)
                 {
                     bool canExtra = (this.OrientationTroop.CanAttackAfterRout || this.OrientationTroop.StuntCanAttackAfterRout)
                         && !this.OrientationTroop.usedExtraAttackAfterRoutThisTurn;
@@ -2586,6 +2596,10 @@ namespace GameObjects
                     {
                         OrientationTroop.AttackedTroopList.Clear();
                     }
+                }
+                else if (this.OrientationTroop != null)
+                {
+                    this.OrientationTroop.OperationDone = true;
                 }
             }
             ExtensionInterface.call("BeRouted", new Object[] { Session.Current.Scenario, this });
@@ -3943,7 +3957,7 @@ namespace GameObjects
 
         public bool CounterAttackAvailFromAnyPosition(Troop troop)
         {
-            return !troop.Destroyed && troop.CounterOffence && BeCountered && (troop.Offence > 0) && !BaseNoCounterAttack && !NoCounterAttack;
+            return !troop.Destroyed && troop.Status != TroopStatus.Chaos && troop.CounterOffence && BeCountered && (troop.Offence > 0) && !BaseNoCounterAttack && !NoCounterAttack;
         }
 
         public bool CounterAttackAvail(Troop troop)
@@ -4766,6 +4780,13 @@ namespace GameObjects
 
         public void DoCombatAction()
         {
+            if (this.Destroyed || this.IsConstructing || this.Status == TroopStatus.Chaos)
+            {
+                this.OperationDone = true;
+                this.HasToDoCombatAction = false;
+                return;
+            }
+
             switch (this.Will)
             {
                 case TroopWill.行军:
@@ -4980,6 +5001,9 @@ namespace GameObjects
 
         public void FinalizeInQueue()
         {
+            this.inCurrentQueueTurn = false;
+            this.actedThisTurn = false;
+            this.HasToDoCombatAction = false;
             this.ResetOutburstParametres();
             if (this.CurrentCombatMethod != null)
             {
@@ -8526,6 +8550,9 @@ namespace GameObjects
 
         public void InitializeInQueue()
         {
+            this.inCurrentQueueTurn = true;
+            this.actedThisTurn = false;
+            this.HasToDoCombatAction = false;
             this.Moved = false;
             this.QueueEnded = false;
             this.WaitOnce = false;
@@ -10904,7 +10931,7 @@ namespace GameObjects
             {
                 if (isOffence)
                 {
-                    envItems.Add(new CombatStatBreakdownItem("混乱状态", "-50% (×0.50)", -1));
+                    envItems.Add(new CombatStatBreakdownItem("混乱状态", "-50% (无法行动/反击)", -1));
                 }
                 else if (!this.DefenceNoChangeOnChaos)
                 {
@@ -11822,13 +11849,22 @@ namespace GameObjects
             if (!this.Destroyed && (!this.NeverBeIntoChaos && !this.OutburstNeverBeIntoChaos))
             {
                 bool deepChaos = this.Status == TroopStatus.Chaos;
+                // 本回合已经完成行动后才被致乱，当天结算 DayEvent 会立刻扣 1 天，这里补 1 天保证至少完整受控 days 回合
+                bool alreadyActedThisTurn = this.inCurrentQueueTurn
+                    && (this.actedThisTurn || (this.Moved && this.MovabilityLeft <= 0 && !this.HasToDoCombatAction && (this.OperationDone || this.QueueEnded)));
                 this.Status = TroopStatus.Chaos;
                 if (this.ChaosLastOneDay)
                 {
                     days = 1;
                 }
+                if (!deepChaos && alreadyActedThisTurn)
+                {
+                    days += 1;
+                }
                 this.ChaosDayLeft += days;
                 this.OperationDone = true;
+                this.HasToDoCombatAction = false;
+                this.QueueEnded = false;
                 this.MovabilityLeft = -1;
                 this.ClearPendingStratagem();
                 this.RefreshOffence();
@@ -11847,6 +11883,8 @@ namespace GameObjects
                 this.Status = TroopStatus.Rumour;
                 this.ChaosDayLeft += days;
                 this.OperationDone = true;
+                this.HasToDoCombatAction = false;
+                this.QueueEnded = false;
                 this.MovabilityLeft = -1;
                 this.CutRoutewayDays = 0;
                 ExtensionInterface.call("GoIntoRumour", new Object[] { Session.Current.Scenario, this });
@@ -11862,6 +11900,8 @@ namespace GameObjects
                 this.Status = TroopStatus.Attract;
                 this.ChaosDayLeft += days;
                 this.OperationDone = true;
+                this.HasToDoCombatAction = false;
+                this.QueueEnded = false;
                 this.MovabilityLeft = -1;
                 this.CutRoutewayDays = 0;
                 this.ForceTroopTargetId = caster.ID;
@@ -12148,6 +12188,8 @@ namespace GameObjects
             this.Status = TroopStatus.Chaos;
             this.ChaosDayLeft += days;
             this.OperationDone = true;
+            this.HasToDoCombatAction = false;
+            this.QueueEnded = false;
             this.MovabilityLeft = -1;
             this.ClearPendingStratagem();
             this.RefreshOffence();
@@ -12237,6 +12279,7 @@ namespace GameObjects
             }
 
             this.AttackStarted = false;
+            this.actedThisTurn = true;
             OperationDone = true;
             if (architecture == this.TargetArchitecture)
             {
@@ -12313,12 +12356,13 @@ namespace GameObjects
                 }
             }
 
+            this.actedThisTurn = true;
             OperationDone = true;
             if (troop == this.TargetTroop)
             {
                 this.MovabilityLeft = -1;
             }
-            if (this.BaseAttackEveryAround || this.AttackEveryAround)
+            if ((this.BaseAttackEveryAround || this.AttackEveryAround) && !this.Destroyed && this.Status != TroopStatus.Chaos)
             {
                 AttackedTroopList.Add(troop);
                 this.OperationDone = false;
@@ -12328,6 +12372,7 @@ namespace GameObjects
 
         private void StartCastSelf()
         {
+            this.actedThisTurn = true;
             OperationDone = true;
             this.StratagemApplyed = true;
             this.StratagemTargetTroop = null;
@@ -12358,6 +12403,7 @@ namespace GameObjects
         {
             if (troop != null)
             {
+                this.actedThisTurn = true;
                 OperationDone = true;
                 this.StratagemApplyed = true;
                 this.StratagemTargetTroop = troop;
@@ -12424,10 +12470,11 @@ namespace GameObjects
 
         public bool ToDoCombatAction()
         {
-            if (IsConstructing)
+            if (Destroyed || IsConstructing || Status == TroopStatus.Chaos)
             {
                 OperationDone = true;
-                QueueEnded = true;
+                HasToDoCombatAction = false;
+                QueueEnded = false;
                 return false;
             }
             if (OperationDone)
@@ -13475,7 +13522,7 @@ namespace GameObjects
             }
         }
 
-        public bool CounterOffence => !IsConstructing && Army.Kind.CounterOffence;
+        public bool CounterOffence => !IsConstructing && Status != TroopStatus.Chaos && Army.Kind.CounterOffence;
 
         public string CounterOffenceString => Army.Kind.CounterOffenceString;
 

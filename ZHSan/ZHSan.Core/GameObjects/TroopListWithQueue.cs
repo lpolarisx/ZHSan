@@ -112,6 +112,8 @@ namespace GameObjects
                 {
                     CurrentTroop.MovabilityLeft = -1;
                     CurrentTroop.OperationDone = true;
+                    CurrentTroop.HasToDoCombatAction = false;
+                    CurrentTroop.QueueEnded = false;
                     CurrentTroop = null;
                     return;
                 }
@@ -128,6 +130,8 @@ namespace GameObjects
                 {
                     CurrentTroop.MovabilityLeft = -1;
                     CurrentTroop.OperationDone = true;
+                    CurrentTroop.HasToDoCombatAction = false;
+                    CurrentTroop.QueueEnded = false;
                     CurrentTroop = null;
                 }
                 else if (CurrentTroop.StepNotFinished || CurrentTroop.MovabilityLeft <= 0)
@@ -158,6 +162,9 @@ namespace GameObjects
                         {
                             item.MovabilityLeft = -1;
                             item.OperationDone = true;
+                            item.HasToDoCombatAction = false;
+                            item.QueueEnded = false;
+                            continue;
                         }
 
                         if (!item.Destroyed)
@@ -191,6 +198,8 @@ namespace GameObjects
                         {
                             item.MovabilityLeft = -1;
                             item.OperationDone = true;
+                            item.HasToDoCombatAction = false;
+                            item.QueueEnded = false;
                         }
                        
                         if (!item.OperationDone && item.OffenceOnlyBeforeMove && item.Position != item.PreviousPosition)
@@ -229,7 +238,7 @@ namespace GameObjects
                     var list = new List<Troop>();
                     foreach (var troop in Session.Current.Scenario.Troops.Values)
                     {
-                        if (troop.QueueEnded)
+                        if (troop.QueueEnded && !troop.Destroyed && !troop.IsConstructing && !troop.OperationDone && troop.Status != TroopStatus.Chaos)
                         {
                             list.Add(troop);
                         }
@@ -274,10 +283,14 @@ namespace GameObjects
                 //((troop.CurrentStratagem==null && troop.CanAttack(troop.TargetTroop))
                 //|| (troop.CurrentStratagem != null && troop.CanStratagem(troop.TargetTroop))))//ai//取消见面能打就站桩
             {
-                if (troop.BaseAttackEveryAround || troop.AttackEveryAround)
+                if ((troop.BaseAttackEveryAround || troop.AttackEveryAround) && !troop.Destroyed && troop.Status != TroopStatus.Chaos)
                 {//修复雷霆战法攻击方式
                     foreach (Troop troop2 in troop.GetAllOtherTroopsInView())
                     {
+                        if (troop.Destroyed || troop.Status == TroopStatus.Chaos)
+                        {
+                            break;
+                        }
                         if ((!troop.AttackedTroopList.Contains(troop2)) && troop.CanAttack(troop2) && (!troop.TroopNoAccidentalInjury || !troop.IsFriendly(troop2.BelongedFaction)))
                         {
                             troop.AttackTroop(troop2);

@@ -1415,9 +1415,9 @@ Color="4294375158" />
         <Leaf Text="状态。没有技能影响的情况下，成功后的天数为随机一到三天。" Color="4294375158" />
         <Leaf Text="\n" Color="4294375158" />
         <Leaf Text="\n" Color="4294375158" />
-        <Leaf Text="　　在混乱状态下，部队的" Color="4294375158" />
-        <Leaf Text="攻击力" Color="4285458214" />
-        <Leaf Text="将减少一半，" Color="4294375158" />
+        <Leaf Text="　　在混乱状态下，部队" Color="4294375158" />
+        <Leaf Text="无法行动且无法反击" Color="4285458214" />
+        <Leaf Text="，" Color="4294375158" />
         <Leaf Text="防御力" Color="4285458214" />
         <Leaf Text="将减少两成。" Color="4294375158" />
     </Branch>
