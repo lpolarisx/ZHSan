@@ -969,6 +969,8 @@ namespace TabListPlugin
             {
                 obj2.Selected = false;
             }
+            this.SelectedItem = null;
+            this.SelectedItemList = new List<GameObject>();
             // 换了列表后所有对象都未选中，全选按钮也要恢复，否则下次打开还显示“取消全选”
             this.SellectAllTexture = CacheManager.GetTempTexture(@"Content\Textures\GameComponents\TabList\Data\CheckBox.png");
             this.selectallstring = " 全 选 ";
@@ -984,6 +986,8 @@ namespace TabListPlugin
                     obj2.Selected = true;
                 }
             }
+            this.SelectedItemList = this.GetSelectedList();
+            this.SelectedItem = this.gameObjectList.FirstOrDefault(g => g.Selected);
         }
 
         public void SetSelectedTab(string tabName)

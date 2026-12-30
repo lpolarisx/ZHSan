@@ -635,31 +635,42 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private void FrameFunction_Architecture_AfterSelectMarryablePerson()
         {
-            var person = CurrentArchitecture.Persons.FirstOrDefault(x => x.Selected);
+            var person = Session.MainGame.mainGameScreen.Plugins.TabListPlugin.SelectedItem as Person;
             if (person != null)
             {
-                CurrentPerson = person;
-                Session.MainGame.mainGameScreen.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.SelectMarryTo, false, true, true, false, CurrentPerson.MakeMarryable(), null, "选择对象", "");
+                person.Selected = false;
+                var candidates = person.MakeMarryable();
+                if (candidates.Count > 0)
+                {
+                    CurrentPerson = person;
+                    Session.MainGame.mainGameScreen.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.SelectMarryTo, false, true, true, false, candidates, null, "选择对象", "");
+                }
             }
         }
 
         private void FrameFunction_Architecture_AfterSelectMarryablePerson2()
         {
-            var person = CurrentArchitecture.Persons.FirstOrDefault(x => x.Selected);
+            var person = Session.MainGame.mainGameScreen.Plugins.TabListPlugin.SelectedItem as Person;
             if (person != null)
             {
-                CurrentPerson = person;
-                Session.MainGame.mainGameScreen.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.SelectMarryTo, false, true, true, false, CurrentPerson.MakeMarryable2(), null, "选择纳妾对象", "");
+                person.Selected = false;
+                var candidates = person.MakeMarryable2();
+                if (candidates.Count > 0)
+                {
+                    CurrentPerson = person;
+                    Session.MainGame.mainGameScreen.ShowTabListInFrame(UndoneWorkKind.Frame, FrameKind.Person, FrameFunction.SelectMarryTo, false, true, true, false, candidates, null, "选择纳妾对象", "");
+                }
             }
         }
         private void FrameFunction_Architecture_AfterSelectMarryTo()
         {
-            var persons = CurrentArchitecture.Persons.Where(x => x.Selected).ToList();
-            if (persons.Count == 2)
+            var marryPerson = Session.MainGame.mainGameScreen.Plugins.TabListPlugin.SelectedItem as Person;
+            if (CurrentPerson != null && marryPerson != null && CurrentPerson != marryPerson)
             {
-                var marryPerson = CurrentPerson == persons[0] ? persons[1] : persons[0];
+                marryPerson.Selected = false;
                 CurrentPerson.Marry(marryPerson, CurrentArchitecture.BelongedFaction.Leader);
             }
+            CurrentPerson = null;
             ClearSelected();
         }
 
@@ -690,9 +701,17 @@ namespace WorldOfTheThreeKingdoms.GameScreens
 
         private void ClearSelected()
         {
+            if (CurrentArchitecture == null) return;
             foreach (var person in CurrentArchitecture.Persons)
             {
                 person.Selected = false;
+            }
+            foreach (var captive in CurrentArchitecture.Captives)
+            {
+                if (captive.CaptivePerson != null)
+                {
+                    captive.CaptivePerson.Selected = false;
+                }
             }
         }
 
